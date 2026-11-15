@@ -5,20 +5,20 @@ import type { Template } from '../server/templates.ts'
 import { Lamp, ago, button, clock, post, primary, useJson } from './ui.tsx'
 
 type Repo = { name: string; path: string }
-type Review = { commits: string[]; uncommitted: string[]; diff: string; merge: { into: string; conflicts: string[] } | null }
+type Review = { commits: string[]; uncommitted: string[]; diff: string; merge: { into: string; conflicts: string[] } | null; findings: string }
 
 const STATUS: Record<Run['status'], string> = { running: 'Working', waiting: 'Waiting for you', finished: 'Finished', failed: 'Failed', stopped: 'Stopped' }
 const lampOf = (run: Run) => (run.status === 'waiting' ? 'wait' : run.status === 'running' ? 'run' : 'off')
 const code = 'font-mono text-[13px]'
 
-// With an order, the project and the task come from the order.
-export function StartDialog({ repos, current, order, onClose, onStarted }: { repos: Repo[]; current?: string; order?: Order; onClose: () => void; onStarted: (run: Run) => void }) {
+// With an order, the project and the task come from the order. With after, the run carries on in that run's folder.
+export function StartDialog({ repos, current, order, after, onClose, onStarted }: { repos: Repo[]; current?: string; order?: Order; after?: Run; onClose: () => void; onStarted: (run: Run) => void }) {
   const ref = useRef<HTMLDialogElement>(null)
-  const [repo, setRepo] = useState(order?.repo ?? current ?? repos[0]?.path ?? '')
-  const [tool, setTool] = useState<Tool>(order?.to ?? 'Claude Code')
+  const [repo, setRepo] = useState(order?.repo ?? after?.repo ?? current ?? repos[0]?.path ?? '')
+  const [tool, setTool] = useState<Tool>(order?.to ?? after?.tool ?? 'Claude Code')
   const [model, setModel] = useState(order?.model ?? '')
-  const [task, setTask] = useState('')
-  const [picked, setPicked] = useState('')
+  const [task, setTask] = useState(after ? 'Fix the findings in review.md, most severe first. Leave review.md as it is.' : '')
+  const [picked, setPicked] = useState(after ? 'bug-fixer' : '')
   const templates = useJson<Template[]>(order ? null : `/api/templates?path=${encodeURIComponent(repo)}`).data ?? []
   const chosen = templates.find((t) => t.id === picked)
   // A template can suggest a tool and model. They fill the fields, which you can still change.
@@ -36,14 +36,14 @@ export function StartDialog({ repos, current, order, onClose, onStarted }: { rep
   useEffect(() => {
     ref.current?.showModal()
   }, [])
-  const name = order?.project ?? repos.find((r) => r.path === repo)?.name ?? 'the project'
+  const name = order?.project ?? after?.project ?? repos.find((r) => r.path === repo)?.name ?? 'the project'
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     setBusy(true)
     setError('')
     try {
-      onStarted(await (order ? post<Run>('/api/orders/run', { repo, branch: order.branch, sha: order.sha, tool, model }) : post<Run>('/api/runs', { repo, tool, model, task, template: picked || undefined })))
+      onStarted(await (order ? post<Run>('/api/orders/run', { repo, branch: order.branch, sha: order.sha, tool, model }) : post<Run>('/api/runs', { repo, tool, model, task, template: picked || undefined, after: after?.id })))
     } catch (err) {
       setError((err as Error).message)
       setBusy(false)
@@ -53,9 +53,11 @@ export function StartDialog({ repos, current, order, onClose, onStarted }: { rep
   return (
     <dialog ref={ref} onClose={onClose} aria-labelledby="start-title" className="m-auto w-[min(640px,calc(100%-2rem))] border-2 border-ink bg-sheet p-5 text-ink backdrop:bg-black/45">
       <form onSubmit={submit} className="grid gap-3">
-        <h2 id="start-title" className="text-xl font-extrabold">{order ? 'Run this order' : 'Start an agent'}</h2>
+        <h2 id="start-title" className="text-xl font-extrabold">{order ? 'Run this order' : after ? 'Fix these findings' : 'Start an agent'}</h2>
         {order ? (
           <p><span className="font-semibold">Project</span> {order.project}, from {order.author}</p>
+        ) : after ? (
+          <p><span className="font-semibold">Project</span> {after.project}</p>
         ) : (
           <label className="grid gap-1 font-semibold">
             Project
@@ -101,6 +103,8 @@ export function StartDialog({ repos, current, order, onClose, onStarted }: { rep
           <p className="font-semibold">What happens</p>
           {order ? (
             <p>The agent works on the order's own branch, <span className={code}>{order.branch}</span>, in a new folder beside the project: <span className={code}>{name}.worktrees</span>. Your own checkout isn't touched.</p>
+          ) : after ? (
+            <p>The agent carries on in the earlier run's folder and branch, <span className={code}>{after.branch}</span>, with that run's changes still there. Review then shows both runs' changes together. Your own checkout isn't touched.</p>
           ) : (
             <p>A new branch, <span className={code}>omni/…</span>, starts from {name}'s current commit, in a new folder beside it: <span className={code}>{name}.worktrees</span>. Your own checkout isn't touched.</p>
           )}
@@ -149,8 +153,9 @@ export function RunList({ selected, onSelect }: { selected?: string; onSelect: (
 
 const LINE_STYLE: Record<Line['kind'], string> = { say: 'whitespace-pre-wrap', tool: `${code} text-ink-2 break-all`, error: 'font-semibold text-stop break-words', note: 'text-ink-2' }
 
-export function RunPanel({ id, onClose, onSent }: { id: string; onClose: () => void; onSent?: () => void }) {
+export function RunPanel({ id, onClose, onSent, onOpen }: { id: string; onClose: () => void; onSent?: () => void; onOpen?: (id: string) => void }) {
   const [run, setRun] = useState<Run>()
+  const [fixing, setFixing] = useState(false)
   const [lines, setLines] = useState<Line[]>([])
   const [gone, setGone] = useState(false)
   const [error, setError] = useState('')
@@ -226,7 +231,11 @@ export function RunPanel({ id, onClose, onSent }: { id: string; onClose: () => v
               {review.merge.conflicts.length ? `Conflicts with ${review.merge.into} in: ${review.merge.conflicts.join(', ')}. Merge it yourself and decide each one.` : `Merges cleanly into ${review.merge.into}.`}
             </p>
           )}
-          <button onClick={remove} className={`${button} mt-2`}>Remove folder</button>
+          <div className="mt-2 flex gap-2">
+            {!run.order && review.findings &&<button onClick={() => setFixing(true)} className={primary}>Fix these findings</button>}
+            <button onClick={remove} className={button}>Remove folder</button>
+          </div>
+          {fixing && <StartDialog repos={[]} after={run} onClose={() => setFixing(false)} onStarted={(r) => (setFixing(false), onOpen?.(r.id))} />}
           {run.order && (
             <div className="mt-2 flex items-center gap-2">
               <button onClick={() => send(run)} disabled={sent === 'Sent.'} className={primary}>Send back</button>
@@ -235,6 +244,12 @@ export function RunPanel({ id, onClose, onSent }: { id: string; onClose: () => v
           )}
           <ul className={`${code} mt-1`}>{review.commits.map((c) => <li key={c}>{c}</li>)}</ul>
           {review.uncommitted.length > 0 && <ul className={`${code} mt-1 text-ink-2`}>{review.uncommitted.map((c) => <li key={c}>{c}</li>)}</ul>}
+          {review.findings && (
+            <details className="mt-2" open>
+              <summary className="cursor-pointer font-semibold">review.md</summary>
+              <pre className={`${code} mt-1 max-h-96 overflow-auto border border-rule p-2 text-[12px] whitespace-pre-wrap`}>{review.findings}</pre>
+            </details>
+          )}
           {review.diff && <pre className={`${code} mt-2 max-h-96 overflow-auto border border-rule p-2 text-[12px] whitespace-pre`}>{review.diff}</pre>}
         </>
       )}

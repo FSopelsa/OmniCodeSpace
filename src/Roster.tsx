@@ -137,7 +137,7 @@ export function Roster({ selected, onSelect, orders }: { selected?: string; onSe
         </section>
       </div>
     </div>
-    {selected && <RunPanel key={selected} id={selected} onClose={() => onSelect(undefined)} onSent={() => orders.check()} />}
+    {selected && <RunPanel key={selected} id={selected} onClose={() => onSelect(undefined)} onSent={() => orders.check()} onOpen={onSelect} />}
     </div>
   )
 }

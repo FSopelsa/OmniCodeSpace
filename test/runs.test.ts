@@ -154,7 +154,17 @@ test('a run gets its own branch and worktree, waits for your click to push, and 
   assert.match(review.commits[0], /^[0-9a-f]+ Add hello$/)
   assert.match(review.diff, /hello\.txt/)
   assert.match(review.diff, /review\.md[\s\S]*\+Found one bug/)
+  // Read from the folder too, for projects that git-ignore it.
+  assert.equal(review.findings, 'Found one bug\n')
   assert.equal(await git(repo, 'rev-parse', 'HEAD'), base, 'the main checkout stays where it was')
+
+  // A follow-up run carries on in the same folder and branch, so it finds review.md, but only one runs there at a time.
+  const fix = await startRun(repo, { tool: 'Claude Code', task: 'Fix the findings', after: run.id }, address(), fake('hang'))
+  assert.deepEqual([fix.worktree, fix.branch, fix.base], [run.worktree, run.branch, run.base])
+  await assert.rejects(startRun(repo, { tool: 'Claude Code', task: 'Again', after: run.id }, address(), fake('quick')), /still working/)
+  await assert.rejects(startRun(root, { tool: 'Claude Code', task: 'Again', after: run.id }, address(), fake('quick')), /another project/)
+  stopRun(fix.id)
+  await until(fix.id, (r) => r.status === 'stopped')
 })
 
 test('a template goes ahead of the task, the run names it, and only listed templates are accepted', async () => {

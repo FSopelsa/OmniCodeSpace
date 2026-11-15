@@ -110,7 +110,7 @@ async function write(path: string, body: any, req: IncomingMessage) {
       const repo = await knownRepo(body.repo)
       // The page names a template by id, and only a listed template's file is read.
       const picked = body.template ? await template(repo, body.template) : undefined
-      return startRun(repo, { tool: body.tool, task: body.task, model: body.model, template: picked }, self)
+      return startRun(repo, { tool: body.tool, task: body.task, model: body.model, template: picked, after: body.after }, self)
     }
     case '/todo':
       return editTodo(await knownRepo(body.repo), body)
