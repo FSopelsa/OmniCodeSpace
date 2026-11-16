@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { ownerOf, readState } from '../server/everywhere.ts'
+import { ownerOf, readState, skip, turnOff, turnOn } from '../server/everywhere.ts'
 import { git } from '../server/git.ts'
 
 const work = mkdtempSync(join(tmpdir(), 'omni-everywhere-'))
@@ -52,4 +52,81 @@ test('a repo is on, off or skipped, and whose it is', async () => {
   assert.equal((await readState(repo)).state, 'skipped')
   await git(repo, 'config', '--local', 'alias.omni', '!node x')
   assert.equal((await readState(repo)).state, 'on') // on wins over skipped
+})
+
+const commitCount = (dir: string) => git(dir, 'rev-list', '--count', 'HEAD').then(Number)
+
+test('turn on commits only the notes, including new files, in a repo with no commits yet', async () => {
+  const dir = join(work, 'unborn')
+  await makeRepo(dir)
+  writeFileSync(join(dir, 'other.txt'), 'mine')
+  const done = await turnOn(dir)
+  assert.equal(done.committed, true)
+  assert.equal(done.reason, '')
+  assert.deepEqual((await git(dir, 'log', '-1', '--name-only', '--format=')).split('\n').sort(), ['AGENTS.md', 'CLAUDE.md'])
+  assert.match(await git(dir, 'log', '-1', '--format=%B'), /^Agent: OmniCodeSpace$/m)
+  assert.equal(await git(dir, 'status', '--porcelain'), '?? other.txt')
+  assert.equal(await git(dir, 'config', '--local', 'omni.orders'), 'true')
+  assert.equal((await readState(dir)).state, 'on')
+})
+
+test('turn on leaves the notes uncommitted when you had edits in them', async () => {
+  const dir = join(work, 'edited')
+  await makeRepo(dir)
+  writeFileSync(join(dir, 'AGENTS.md'), '# Mine\n')
+  await git(dir, 'add', '.')
+  await git(dir, 'commit', '-m', 'first')
+  writeFileSync(join(dir, 'AGENTS.md'), '# Mine\n\nedited\n')
+  const done = await turnOn(dir)
+  assert.equal(done.committed, false)
+  assert.match(done.reason, /uncommitted changes of yours/)
+  assert.equal(await commitCount(dir), 1)
+})
+
+test('turn on reports a failing commit and keeps the repo on', async () => {
+  const dir = join(work, 'hooked')
+  await makeRepo(dir)
+  const hooks = join(work, 'failing-hooks')
+  mkdirSync(hooks)
+  writeFileSync(join(hooks, 'pre-commit'), '#!/bin/sh\necho lint failed >&2\nexit 1\n')
+  chmodSync(join(hooks, 'pre-commit'), 0o755)
+  await git(dir, 'config', '--local', 'core.hooksPath', hooks)
+  // Makes git print a line-ending warning first, as it does on Windows, so the reason must skip it.
+  await git(dir, 'config', '--local', 'core.autocrlf', 'true')
+  const done = await turnOn(dir)
+  assert.equal(done.committed, false)
+  assert.equal(done.reason, 'git commit failed: lint failed')
+  assert.equal((await readState(dir)).state, 'on')
+})
+
+test('turn on leaves the notes uncommitted on a detached HEAD', async () => {
+  const dir = join(work, 'detached')
+  await makeRepo(dir)
+  await git(dir, 'commit', '--allow-empty', '-m', 'first')
+  await git(dir, 'checkout', '--detach')
+  const done = await turnOn(dir)
+  assert.equal(done.committed, false)
+  assert.match(done.reason, /detached/)
+  assert.equal(await commitCount(dir), 1)
+})
+
+test('turn off commits the removal and is remembered as skipped', async () => {
+  const dir = join(work, 'off')
+  await makeRepo(dir)
+  await turnOn(dir)
+  const done = await turnOff(dir)
+  assert.equal(done.committed, true)
+  assert.equal(await git(dir, 'log', '-1', '--format=%s'), 'Turn off OmniCodeSpace')
+  assert.deepEqual((await git(dir, 'log', '-1', '--name-only', '--format=')).split('\n').sort(), ['AGENTS.md', 'CLAUDE.md'])
+  assert.equal(await git(dir, 'status', '--porcelain'), '')
+  assert.deepEqual(await readState(dir), { state: 'skipped', own: true })
+})
+
+test('turn on clears a skip', async () => {
+  const dir = join(work, 'unskip')
+  await makeRepo(dir)
+  await skip(dir)
+  assert.equal((await readState(dir)).state, 'skipped')
+  await turnOn(dir)
+  assert.equal((await readState(dir)).state, 'on')
 })

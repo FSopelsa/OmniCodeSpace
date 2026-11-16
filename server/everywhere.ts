@@ -1,4 +1,11 @@
-import { git } from './git.ts'
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { promisify } from 'node:util'
+import { disable, enable } from './enable.ts'
+import { failure, git } from './git.ts'
+
+const run = promisify(execFile)
 
 export type State = 'on' | 'off' | 'skipped'
 
@@ -20,4 +27,55 @@ export async function readState(repo: string, owner = ''): Promise<{ state: Stat
     state: config.has('alias.omni') ? 'on' : config.get('omni.skip') === 'true' ? 'skipped' : 'off',
     own: remotes.length === 0 || (!!owner && remoteOwner.toLowerCase() === owner.toLowerCase()),
   }
+}
+
+export type Done = { repo: string; committed: boolean; reason: string }
+
+const NOTES = ['AGENTS.md', 'CLAUDE.md']
+
+// Why the notes can't be committed right now, or '' when they can. Read before enable or disable touches the files.
+async function blocker(folder: string) {
+  const repo = await git(folder, 'rev-parse', '--show-toplevel')
+  if (await git(repo, 'status', '--porcelain', '--', ...NOTES)) return 'AGENTS.md or CLAUDE.md already had uncommitted changes of yours'
+  if (!(await git(repo, 'symbolic-ref', '-q', 'HEAD').catch(() => ''))) return 'HEAD is detached'
+  const marks = (await git(repo, 'rev-parse', ...['MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD'].flatMap((name) => ['--git-path', name]))).split('\n')
+  return marks.some((mark) => existsSync(resolve(repo, mark))) ? 'a merge, rebase or cherry-pick is in progress' : ''
+}
+
+// Commits only the notes enable or disable changed, deletions included, so nothing else you staged or edited goes in.
+async function commitNotes(repo: string, changed: string[], blocked: string, subject: string, why: string): Promise<Done> {
+  const files = NOTES.filter((name) => changed.includes(name))
+  if (!files.length) return { repo, committed: false, reason: '' }
+  if (blocked) return { repo, committed: false, reason: blocked }
+  try {
+    await git(repo, 'add', '-A', '--', ...files)
+    // Not git(): a hook or a signing prompt must not hold this up for its 2 minutes.
+    await run('git', ['-C', repo, 'commit', '-m', subject, '-m', `Agent: OmniCodeSpace\nWhy: ${why}`, '--', ...files], { timeout: 15_000 })
+    return { repo, committed: true, reason: '' }
+  } catch (e: any) {
+    // git's line-ending warning comes first on Windows and says nothing about why the commit failed.
+    const detail = failure(e).split('\n').find((line) => line && !line.startsWith('warning:')) ?? `exit code ${e.code}`
+    return { repo, committed: false, reason: `git commit failed: ${detail}` }
+  }
+}
+
+export async function skip(folder: string) {
+  await git(folder, 'config', '--local', 'omni.skip', 'true')
+}
+
+export async function turnOn(folder: string): Promise<Done> {
+  const blocked = await blocker(folder)
+  const { repo, changed } = await enable(folder, { orders: true })
+  // Exit code 5 is git saying there was no skip to remove.
+  await git(repo, 'config', '--local', '--unset', 'omni.skip').catch((e) => {
+    if (e.code !== 5) throw e
+  })
+  return commitNotes(repo, changed, blocked, 'Turn on OmniCodeSpace catch-up and orders', "Keeps this repo's agents caught up and able to take orders")
+}
+
+export async function turnOff(folder: string): Promise<Done & { kept: string[] }> {
+  const blocked = await blocker(folder)
+  const { repo, changed, kept } = await disable(folder)
+  await skip(repo)
+  return { ...(await commitNotes(repo, changed, blocked, 'Turn off OmniCodeSpace', 'The owner chose to leave this repo out')), kept }
 }
