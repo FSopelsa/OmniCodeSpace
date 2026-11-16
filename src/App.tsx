@@ -221,9 +221,13 @@ function Everywhere() {
   )
 }
 
-// A click's result in words. Done with no commit and no reason means the notes needed no change.
-const said = (word: string, done: Done, already: string) =>
-  done.committed ? `${word}, and committed its notes.` : done.reason ? `${word}. Its notes are uncommitted, because ${done.reason.replace(/\.$/, '')}.` : `${word}. Its notes were already ${already}.`
+// A click's result in words. Done with no commit and no reason means the notes needed no change, unless Turn off left notes you had edited.
+const said = (word: string, done: Done & { kept?: string[] }, already: string) => {
+  const left = done.kept?.length ? ` Left your edited notes: ${done.kept.join(', ')}.` : ''
+  if (done.committed) return `${word}, and committed its notes.${left}`
+  if (done.reason) return `${word}. Its notes are uncommitted, because ${done.reason.replace(/\.$/, '')}.${left}`
+  return left ? `${word}.${left}` : `${word}. Its notes were already ${already}.`
+}
 
 function Placement({ path, state, onState }: { path: string; state: State; onState: (state: State) => void }) {
   const [text, setText] = useState('')
@@ -231,7 +235,7 @@ function Placement({ path, state, onState }: { path: string; state: State; onSta
   const act = async (what: 'on' | 'skip' | 'off') => {
     setBusy(true)
     try {
-      const done = await post<Done>(`/api/everywhere/${what}`, { repo: path })
+      const done = await post<Done & { kept?: string[] }>(`/api/everywhere/${what}`, { repo: path })
       setText(what === 'on' ? said('Turned on', done, 'in place') : what === 'off' ? said('Turned off', done, 'removed') : '')
       // Turning off leaves the repo skipped, so it isn't turned on again at the next session.
       onState(what === 'on' ? 'on' : 'skipped')

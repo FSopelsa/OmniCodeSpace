@@ -104,7 +104,7 @@ Every repo in the app's list that isn't on says `off` or `skipped` after its nam
 
 - **Turn on with orders** turns the repo on and commits its notes. On a `skipped` repo it also lifts the skip.
 - **Not this one** marks an `off` repo as `skipped` on this computer, so sessions stop mentioning it. The mark lives in the repo's own git config, so it isn't pushed.
-- **Turn off** does what `disable` does, commits the removal of the notes, and marks the repo `skipped` so it isn't turned on again.
+- **Turn off** does what `disable` does, commits the removal of the notes, and marks the repo `skipped` so it isn't turned on again. A note you edited stays, and the app names it.
 
 ### How it decides what's new
 
