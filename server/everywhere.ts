@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { disable, enable } from './enable.ts'
-import { failure, git } from './git.ts'
+import { NO_HOOKS, git } from './git.ts'
 
 const run = promisify(execFile)
 
@@ -43,19 +43,21 @@ async function blocker(folder: string) {
 }
 
 // Commits only the notes enable or disable changed, deletions included, so nothing else you staged or edited goes in.
-async function commitNotes(repo: string, changed: string[], blocked: string, subject: string, why: string): Promise<Done> {
+async function commitNotes(repo: string, changed: string[], blocked: string, subject: string, why: string, timeout = 15_000): Promise<Done> {
   const files = NOTES.filter((name) => changed.includes(name))
   if (!files.length) return { repo, committed: false, reason: '' }
   if (blocked) return { repo, committed: false, reason: blocked }
   try {
     await git(repo, 'add', '-A', '--', ...files)
-    // Not git(): a hook or a signing prompt must not hold this up for its 2 minutes.
-    await run('git', ['-C', repo, 'commit', '-m', subject, '-m', `Agent: OmniCodeSpace\nWhy: ${why}`, '--', ...files], { timeout: 15_000 })
+    // Not git(): a signing prompt must not hold this up for its 2 minutes. No hooks, like the app's other commits; signing stays as the repo has it.
+    await run('git', [...NO_HOOKS, '-C', repo, 'commit', '-m', subject, '-m', `Agent: OmniCodeSpace\nWhy: ${why}`, '--', ...files], { timeout })
     return { repo, committed: true, reason: '' }
   } catch (e: any) {
-    // git's line-ending warning comes first on Windows and says nothing about why the commit failed.
-    const detail = failure(e).split('\n').find((line) => line && !line.startsWith('warning:')) ?? `exit code ${e.code}`
-    return { repo, committed: false, reason: `git commit failed: ${detail}` }
+    // The kill can leave git's lock file behind on Windows, and this never deletes it.
+    if (e.killed) return { repo, committed: false, reason: `git commit failed: it timed out after ${timeout / 1000} s. If git now says .git/index.lock exists, delete that file.` }
+    // Only git's own words, since e.message holds the whole command line. Its line-ending warning comes first on Windows and says nothing about the failure.
+    const detail = String(e.stderr ?? '').split('\n').find((line) => line.trim() && !line.startsWith('warning:')) ?? `exit code ${e.code}`
+    return { repo, committed: false, reason: `git commit failed: ${detail.trim()}` }
   }
 }
 
@@ -63,14 +65,15 @@ export async function skip(folder: string) {
   await git(folder, 'config', '--local', 'omni.skip', 'true')
 }
 
-export async function turnOn(folder: string): Promise<Done> {
+// timeout is for tests only.
+export async function turnOn(folder: string, timeout?: number): Promise<Done> {
   const blocked = await blocker(folder)
   const { repo, changed } = await enable(folder, { orders: true })
   // Exit code 5 is git saying there was no skip to remove.
   await git(repo, 'config', '--local', '--unset', 'omni.skip').catch((e) => {
     if (e.code !== 5) throw e
   })
-  return commitNotes(repo, changed, blocked, 'Turn on OmniCodeSpace catch-up and orders', "Keeps this repo's agents caught up and able to take orders")
+  return commitNotes(repo, changed, blocked, 'Turn on OmniCodeSpace catch-up and orders', "Keeps this repo's agents caught up and able to take orders", timeout)
 }
 
 export async function turnOff(folder: string): Promise<Done & { kept: string[] }> {

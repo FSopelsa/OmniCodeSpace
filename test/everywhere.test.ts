@@ -18,7 +18,8 @@ async function makeRepo(dir: string) {
 }
 
 before(() => makeRepo(repo))
-after(() => rmSync(work, { recursive: true, force: true }))
+// The retries cover the timed-out commit's signer script, which can outlive its test for a moment.
+after(() => rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 }))
 
 test('reads the owner from GitHub URLs only', () => {
   assert.equal(ownerOf('https://github.com/FSopelsa/OmniCodeSpace.git'), 'FSopelsa')
@@ -83,20 +84,47 @@ test('turn on leaves the notes uncommitted when you had edits in them', async ()
   assert.equal(await commitCount(dir), 1)
 })
 
-test('turn on reports a failing commit and keeps the repo on', async () => {
+// Signing is the one step of a commit that these repos can make fail or stall without a hook.
+async function signWith(dir: string, script: string) {
+  const file = join(work, `signer-${dir.split(/[\\/]/).pop()}`)
+  writeFileSync(file, `#!/bin/sh\n${script}\n`)
+  chmodSync(file, 0o755)
+  await git(dir, 'config', '--local', 'gpg.program', file)
+  await git(dir, 'config', '--local', 'commit.gpgsign', 'true')
+}
+
+test('turn on commits even when the repo has a failing pre-commit hook', async () => {
   const dir = join(work, 'hooked')
   await makeRepo(dir)
   const hooks = join(work, 'failing-hooks')
   mkdirSync(hooks)
-  writeFileSync(join(hooks, 'pre-commit'), '#!/bin/sh\necho lint failed >&2\nexit 1\n')
+  writeFileSync(join(hooks, 'pre-commit'), '#!/bin/sh\nexit 1\n')
   chmodSync(join(hooks, 'pre-commit'), 0o755)
   await git(dir, 'config', '--local', 'core.hooksPath', hooks)
+  assert.equal((await turnOn(dir)).committed, true)
+})
+
+test('turn on reports a failing commit and keeps the repo on', async () => {
+  const dir = join(work, 'unsigned')
+  await makeRepo(dir)
+  await signWith(dir, 'exit 1')
   // Makes git print a line-ending warning first, as it does on Windows, so the reason must skip it.
   await git(dir, 'config', '--local', 'core.autocrlf', 'true')
   const done = await turnOn(dir)
   assert.equal(done.committed, false)
-  assert.equal(done.reason, 'git commit failed: lint failed')
+  assert.match(done.reason, /^git commit failed: (error|fatal): /)
+  assert.doesNotMatch(done.reason, /warning|Command failed/)
   assert.equal((await readState(dir)).state, 'on')
+})
+
+test('turn on says so when the commit takes too long', async () => {
+  const dir = join(work, 'slow')
+  await makeRepo(dir)
+  await signWith(dir, 'sleep 3')
+  const done = await turnOn(dir, 500)
+  assert.equal(done.committed, false)
+  assert.match(done.reason, /timed out after 0\.5 s.*index\.lock/)
+  assert.doesNotMatch(done.reason, /Command failed/)
 })
 
 test('turn on leaves the notes uncommitted on a detached HEAD', async () => {
