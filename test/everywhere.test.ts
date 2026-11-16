@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { LOGIN, check, ownerOf, readState, skip, turnOff, turnOn } from '../server/everywhere.ts'
+import { LOGIN, check, install, installedOwner, ownerOf, readState, skip, turnOff, turnOn } from '../server/everywhere.ts'
 import { git } from '../server/git.ts'
 
 const CLI = join(import.meta.dirname, '..', 'server', 'cli.ts')
@@ -266,4 +266,45 @@ test('omni auto prints hook JSON and never blocks a session', async () => {
   const codex = spawnSync(process.execPath, [CLI, 'auto', '--agent', 'codex', '--owner', 'FSopelsa'], { cwd: other, encoding: 'utf8' })
   assert.equal(codex.status, 0)
   assert.match(codex.stdout, /^This repo isn't in OmniCodeSpace yet/)
+})
+
+test('setup adds the hook and the Codex note once, keeping what was there', async () => {
+  const home = join(work, 'home-keep')
+  mkdirSync(join(home, '.claude'), { recursive: true })
+  mkdirSync(join(home, '.codex'))
+  writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ theme: 'dark', hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'mine' }] }] } }))
+  writeFileSync(join(home, '.codex', 'AGENTS.md'), '# Mine\r\n')
+  assert.equal(installedOwner(home), '')
+  assert.equal((await install('FSopelsa', home)).changed.length, 2)
+  assert.deepEqual((await install('FSopelsa', home)).changed, [])
+
+  const config = JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'))
+  const commands: string[] = config.hooks.SessionStart.flatMap((group: any) => group.hooks.map((hook: any) => hook.command))
+  assert.equal(config.theme, 'dark')
+  assert.ok(commands.includes('mine'))
+  assert.equal(commands.filter((command) => command.includes('auto --agent claude-code --owner FSopelsa')).length, 1)
+
+  const codex = readFileSync(join(home, '.codex', 'AGENTS.md'), 'utf8')
+  assert.ok(codex.startsWith('# Mine\r\n'))
+  assert.ok(!/(?<!\r)\n/.test(codex), 'the Codex file keeps its CRLF line endings')
+  assert.equal(codex.split('auto --agent codex --owner FSopelsa').length - 1, 1)
+  assert.equal(installedOwner(home), 'FSopelsa')
+})
+
+test('setup with another login replaces the old one, and refuses a bad login', async () => {
+  const home = join(work, 'home-swap')
+  await install('FSopelsa', home)
+  await install('Other', home)
+  assert.equal(installedOwner(home), 'Other')
+  for (const file of ['.claude/settings.json', '.codex/AGENTS.md']) assert.ok(!readFileSync(join(home, file), 'utf8').includes('FSopelsa'), file)
+  await assert.rejects(install('bad login; rm', home), /GitHub login/)
+  assert.equal(installedOwner(home), 'Other')
+})
+
+test('setup leaves a settings file that is not valid JSON alone', async () => {
+  const home = join(work, 'home-broken')
+  mkdirSync(join(home, '.claude'), { recursive: true })
+  writeFileSync(join(home, '.claude', 'settings.json'), '{ "theme": ')
+  await assert.rejects(install('FSopelsa', home), /isn't valid JSON, so it was left alone/)
+  assert.equal(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'), '{ "theme": ')
 })

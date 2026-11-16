@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util'
 import { disable, enable } from './enable.ts'
-import { check } from './everywhere.ts'
+import { check, install } from './everywhere.ts'
 import { arrive, catchup, markSeen } from './git.ts'
 
 const USAGE = `Usage, from inside any git repo:
@@ -12,6 +12,7 @@ const USAGE = `Usage, from inside any git repo:
   omni arrive --agent <name>    Print any news, then record the agent as up to date
   omni hook --agent <name>      The same, for a session-start hook that passes JSON on stdin
   omni auto --agent <name> --owner <login>   Turn this repo on if it's yours and off (for session-start hooks)
+  omni setup --owner <login>        Turn your repos on by default when a session opens (once per PC)
 
 Add --repo <path> to point at another repo.`
 
@@ -22,7 +23,7 @@ const { positionals, values } = parseArgs({
 const [command] = positionals
 const repo = values.repo ?? process.cwd()
 
-if (command !== 'enable' && command !== 'disable' && (!values.agent || !['catchup', 'seen', 'arrive', 'hook', 'auto'].includes(command))) {
+if (command === 'setup' ? !values.owner : command !== 'enable' && command !== 'disable' && (!values.agent || !['catchup', 'seen', 'arrive', 'hook', 'auto'].includes(command))) {
   console.error(USAGE)
   process.exit(2)
 }
@@ -57,6 +58,9 @@ try {
     const line = await check(agent === 'claude-code' ? ((await hookInput()).cwd ?? repo) : repo, agent, values.owner ?? '')
     if (agent !== 'claude-code') process.stdout.write(line)
     else if (line) process.stdout.write(JSON.stringify({ systemMessage: line, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: line } }))
+  } else if (command === 'setup') {
+    const { changed } = await install(values.owner!)
+    console.log(changed.length ? `Set up for ${values.owner}, changing: ${changed.join(', ')}` : `Already set up for ${values.owner}.`)
   } else if (command === 'arrive') {
     process.stdout.write(await arrive(repo, agent))
   } else if (command === 'catchup') {

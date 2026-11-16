@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { disable, enable } from './enable.ts'
+import { CLI, disable, enable } from './enable.ts'
 import { NO_HOOKS, failure, git } from './git.ts'
 
 const run = promisify(execFile)
@@ -105,4 +106,61 @@ export async function check(folder: string, agent: string, owner: string): Promi
   } catch (e) {
     return `Couldn't turn on OmniCodeSpace here: ${failure(e).replace(/\.$/, '')}. Turn on with orders in the app does it from outside this session.`
   }
+}
+
+const hooksOf = (config: any): any[] => (config.hooks?.SessionStart ?? []).flatMap((group: any) => group.hooks ?? [])
+
+// The owner the session-start hook was set up for, or '' when it isn't set up.
+export function installedOwner(home = homedir()): string {
+  try {
+    const config = JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'))
+    return hooksOf(config).map((hook) => / auto --agent claude-code --owner (\S+)/.exec(hook.command)?.[1]).find(Boolean) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+// Once per PC: a user-wide Claude Code hook and a Codex note that run omni auto at every session start. Both are the owner's own files, so everything else in them stays.
+export async function install(owner: string, home = homedir()): Promise<{ changed: string[] }> {
+  if (!LOGIN.test(owner)) throw new Error("That isn't a GitHub login.")
+  const changed: string[] = []
+
+  const settings = join(home, '.claude', 'settings.json')
+  let config: any = {}
+  if (existsSync(settings)) {
+    try {
+      config = JSON.parse(readFileSync(settings, 'utf8'))
+    } catch {
+      throw new Error(`${settings} isn't valid JSON, so it was left alone. Fix it and run this again.`)
+    }
+  }
+  const command = `node "${CLI}" auto --agent claude-code --owner ${owner}`
+  const old = hooksOf(config).find((hook) => hook.command?.includes(' auto --agent claude-code'))
+  if (old?.command !== command) {
+    if (old) old.command = command
+    else ((config.hooks ??= {}).SessionStart ??= []).push({ hooks: [{ type: 'command', command, timeout: 30 }] })
+    mkdirSync(dirname(settings), { recursive: true })
+    writeFileSync(settings, `${JSON.stringify(config, null, 2)}\n`)
+    changed.push('~/.claude/settings.json')
+  }
+
+  const agents = join(home, '.codex', 'AGENTS.md')
+  const current = existsSync(agents) ? readFileSync(agents, 'utf8') : ''
+  const line = `At the start of a session, run \`node "${CLI}" auto --agent codex --owner ${owner}\` once. If it prints a line, tell the owner. If it fails, carry on.`
+  const note = /^.* auto --agent codex.*$/m
+  if (note.exec(current)?.[0] !== line) {
+    // Only what is added takes the file's newline style, so a mixed file keeps its own lines as they were.
+    const eol = current.includes('\r\n') ? '\r\n' : '\n'
+    const section = `## OmniCodeSpace\n\n${line}\n`.replace(/\n/g, eol)
+    mkdirSync(dirname(agents), { recursive: true })
+    writeFileSync(agents, note.test(current) ? current.replace(note, () => line) : `${current ? current.trimEnd() + eol + eol : ''}${section}`)
+    changed.push('~/.codex/AGENTS.md')
+  }
+  return { changed }
+}
+
+// Needs a signed-in gh, so it has no test.
+export async function guessLogin(): Promise<string> {
+  const login = await run('gh', ['api', 'user', '--jq', '.login'], { timeout: 5_000 }).then(({ stdout }) => stdout.trim(), () => '')
+  return LOGIN.test(login) ? login : ''
 }
