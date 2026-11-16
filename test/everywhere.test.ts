@@ -9,20 +9,36 @@ import { git } from '../server/git.ts'
 const work = mkdtempSync(join(tmpdir(), 'omni-everywhere-'))
 const repo = join(work, 'shop')
 
-before(async () => {
-  mkdirSync(repo)
-  await git(repo, 'init', '-b', 'main')
-  await git(repo, 'config', '--local', 'user.name', 'Test')
-  await git(repo, 'config', '--local', 'user.email', 'test@example.com')
-  await git(repo, 'config', '--local', 'commit.gpgsign', 'false')
-})
+async function makeRepo(dir: string) {
+  mkdirSync(dir)
+  await git(dir, 'init', '-b', 'main')
+  await git(dir, 'config', '--local', 'user.name', 'Test')
+  await git(dir, 'config', '--local', 'user.email', 'test@example.com')
+  await git(dir, 'config', '--local', 'commit.gpgsign', 'false')
+}
+
+before(() => makeRepo(repo))
 after(() => rmSync(work, { recursive: true, force: true }))
 
 test('reads the owner from GitHub URLs only', () => {
   assert.equal(ownerOf('https://github.com/FSopelsa/OmniCodeSpace.git'), 'FSopelsa')
   assert.equal(ownerOf('git@github.com:Loamasa/us-mobile.git'), 'Loamasa')
   assert.equal(ownerOf('ssh://git@github.com/FSopelsa/x'), 'FSopelsa')
+  assert.equal(ownerOf('ssh://git@github.com:22/FSopelsa/x'), 'FSopelsa')
   assert.equal(ownerOf('https://gitlab.com/FSopelsa/x.git'), '')
+  // github.com must be the host, not part of another host or of a path.
+  assert.equal(ownerOf('https://notgithub.com/FSopelsa/x.git'), '')
+  assert.equal(ownerOf('https://github.com.evil.example/FSopelsa/x'), '')
+  assert.equal(ownerOf('https://evil.example/github.com/FSopelsa/x'), '')
+})
+
+test('without an origin, the first remote decides whose repo it is', async () => {
+  const other = join(work, 'upstream-only')
+  await makeRepo(other)
+  await git(other, 'remote', 'add', 'upstream', 'https://github.com/FSopelsa/shop.git')
+  assert.equal((await readState(other, 'FSopelsa')).own, true)
+  await git(other, 'remote', 'set-url', 'upstream', 'git@github.com:Loamasa/shop.git')
+  assert.equal((await readState(other, 'FSopelsa')).own, false)
 })
 
 test('a repo is on, off or skipped, and whose it is', async () => {
