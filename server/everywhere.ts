@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { disable, enable } from './enable.ts'
-import { NO_HOOKS, git } from './git.ts'
+import { NO_HOOKS, failure, git } from './git.ts'
 
 const run = promisify(execFile)
 
@@ -81,4 +81,28 @@ export async function turnOff(folder: string): Promise<Done & { kept: string[] }
   const { repo, changed, kept } = await disable(folder)
   await skip(repo)
   return { ...(await commitNotes(repo, changed, blocked, 'Turn off OmniCodeSpace', 'The owner chose to leave this repo out')), kept }
+}
+
+// The login goes into a hook command line, so it must be one.
+export const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/
+
+// What a session start does in this folder: turn on an own repo that is off, or note why not. '' means say nothing.
+export async function check(folder: string, agent: string, owner: string): Promise<string> {
+  const [repo, gitDir, commonDir] = await git(folder, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-dir', '--git-common-dir').then((out) => out.split('\n'), () => [])
+  // A linked worktree shares its main repo's config, so turning it on would turn on the main repo too.
+  if (!repo || gitDir !== commonDir) return ''
+  const { state, own } = await readState(repo, LOGIN.test(owner) ? owner : '')
+  if (state !== 'off') return ''
+  if (!own) return `This repo isn't in OmniCodeSpace, and it was cloned from someone else, so it wasn't turned on. Turn on with orders in the app adds it, and Not this one stops this note.`
+  // Codex keeps .git read-only in its sandbox, so enable would fail partway.
+  if (agent === 'codex') return `This repo isn't in OmniCodeSpace yet. Turn on with orders in the app adds it (Codex's sandbox can't), and Not this one stops this note.`
+  try {
+    const { committed, reason } = await turnOn(repo)
+    const undo = 'Undo: Turn off in the app, or omni disable.'
+    if (committed) return `Turned on OmniCodeSpace here (catch-up and orders) and committed its notes. ${undo}`
+    if (reason) return `Turned on OmniCodeSpace here (catch-up and orders). Its notes in AGENTS.md and CLAUDE.md are uncommitted, because ${reason}. ${undo}`
+    return `Turned on OmniCodeSpace here (catch-up and orders). Its notes were already in place. ${undo}`
+  } catch (e) {
+    return `Couldn't turn on OmniCodeSpace here: ${failure(e).replace(/\.$/, '')}. Turn on with orders in the app does it from outside this session.`
+  }
 }

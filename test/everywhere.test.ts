@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { ownerOf, readState, skip, turnOff, turnOn } from '../server/everywhere.ts'
+import { LOGIN, check, ownerOf, readState, skip, turnOff, turnOn } from '../server/everywhere.ts'
 import { git } from '../server/git.ts'
 
+const CLI = join(import.meta.dirname, '..', 'server', 'cli.ts')
 const work = mkdtempSync(join(tmpdir(), 'omni-everywhere-'))
 const repo = join(work, 'shop')
 
@@ -157,4 +159,111 @@ test('turn on clears a skip', async () => {
   assert.equal((await readState(dir)).state, 'skipped')
   await turnOn(dir)
   assert.equal((await readState(dir)).state, 'on')
+})
+
+test('a login is a GitHub login or it is not used', () => {
+  for (const ok of ['FSopelsa', 'a', 'a-b', 'a1-2b', 'a'.repeat(39)]) assert.ok(LOGIN.test(ok), ok)
+  for (const bad of ['', '-a', 'a-', 'a--b', 'a b', 'a"b', 'a/b', 'a'.repeat(40)]) assert.ok(!LOGIN.test(bad), bad)
+})
+
+// A repo with a commit, so it can have linked worktrees.
+async function committedRepo(dir: string) {
+  await makeRepo(dir)
+  await git(dir, 'commit', '--allow-empty', '-m', 'first')
+}
+
+test('the check is quiet when on, skipped, in a linked worktree, or outside a repo', async () => {
+  const on = join(work, 'quiet-on')
+  await makeRepo(on)
+  await turnOn(on)
+  assert.equal(await check(on, 'claude-code', 'FSopelsa'), '')
+
+  const skipped = join(work, 'quiet-skipped')
+  await makeRepo(skipped)
+  await skip(skipped)
+  assert.equal(await check(skipped, 'claude-code', 'FSopelsa'), '')
+
+  const main = join(work, 'quiet-main')
+  await committedRepo(main)
+  const linked = join(work, 'quiet-linked')
+  await git(main, 'worktree', 'add', linked)
+  assert.equal(await check(linked, 'claude-code', 'FSopelsa'), '')
+  assert.equal((await readState(main)).state, 'off')
+
+  assert.equal(await check(mkdtempSync(join(work, 'plain-')), 'claude-code', 'FSopelsa'), '')
+})
+
+test('the check turns on an own repo from a subfolder and says so', async () => {
+  const dir = join(work, 'auto-own')
+  await makeRepo(dir)
+  mkdirSync(join(dir, 'sub'))
+  assert.match(await check(join(dir, 'sub'), 'claude-code', 'FSopelsa'), /^Turned on OmniCodeSpace here .* committed its notes/)
+  assert.equal((await readState(dir)).state, 'on')
+})
+
+test('the check says so when the notes were already in place', async () => {
+  const dir = join(work, 'auto-placed')
+  await makeRepo(dir)
+  await turnOn(dir)
+  // Like a repo cloned on another PC: the notes are committed, this PC's alias is not set.
+  await git(dir, 'config', '--local', '--unset', 'alias.omni')
+  assert.match(await check(dir, 'claude-code', 'FSopelsa'), /^Turned on OmniCodeSpace here .* Its notes were already in place\./)
+  assert.equal((await readState(dir)).state, 'on')
+})
+
+test('the check says why the notes are uncommitted', async () => {
+  const dir = join(work, 'auto-detached')
+  await committedRepo(dir)
+  await git(dir, 'checkout', '--detach')
+  assert.match(await check(dir, 'claude-code', 'FSopelsa'), /^Turned on OmniCodeSpace here .* uncommitted, because HEAD is detached\./)
+})
+
+test('the check says so when enable fails', async () => {
+  const dir = join(work, 'auto-broken')
+  await makeRepo(dir)
+  mkdirSync(join(dir, '.claude'))
+  writeFileSync(join(dir, '.claude', 'settings.local.json'), '{ not json')
+  const line = await check(dir, 'claude-code', 'FSopelsa')
+  assert.match(line, /^Couldn't turn on OmniCodeSpace here: .*isn't valid JSON.*outside this session\.$/)
+  assert.doesNotMatch(line, /\.\./)
+})
+
+test('the check only notes a repo cloned from someone else', async () => {
+  const dir = join(work, 'auto-theirs')
+  await makeRepo(dir)
+  await git(dir, 'remote', 'add', 'origin', 'git@github.com:Loamasa/x.git')
+  const before = await git(dir, 'status', '--porcelain')
+  assert.match(await check(dir, 'claude-code', 'FSopelsa'), /cloned from someone else/)
+  assert.equal((await readState(dir)).state, 'off')
+  assert.equal(await git(dir, 'status', '--porcelain'), before)
+  // Without a valid login nothing is known to be the owner's.
+  await git(dir, 'remote', 'set-url', 'origin', 'https://github.com/-bad/x.git')
+  assert.match(await check(dir, 'claude-code', '-bad'), /cloned from someone else/)
+})
+
+test('the check only reminds in Codex', async () => {
+  const dir = join(work, 'auto-codex')
+  await makeRepo(dir)
+  assert.match(await check(dir, 'codex', 'FSopelsa'), /Codex's sandbox can't/)
+  assert.equal((await readState(dir)).state, 'off')
+})
+
+test('omni auto prints hook JSON and never blocks a session', async () => {
+  const dir = join(work, 'cli-auto')
+  await makeRepo(dir)
+  const auto = (input: string) => spawnSync(process.execPath, [CLI, 'auto', '--agent', 'claude-code', '--owner', 'FSopelsa'], { input, encoding: 'utf8' })
+  const turnedOn = auto(JSON.stringify({ cwd: dir }))
+  assert.equal(turnedOn.status, 0)
+  const out = JSON.parse(turnedOn.stdout)
+  assert.match(out.systemMessage, /^Turned on/)
+  assert.deepEqual(out.hookSpecificOutput, { hookEventName: 'SessionStart', additionalContext: out.systemMessage })
+  // Now on, so there is nothing to say.
+  assert.equal(auto(JSON.stringify({ cwd: dir })).stdout, '')
+  assert.equal(auto('not json').status, 0)
+
+  const other = join(work, 'cli-codex')
+  await makeRepo(other)
+  const codex = spawnSync(process.execPath, [CLI, 'auto', '--agent', 'codex', '--owner', 'FSopelsa'], { cwd: other, encoding: 'utf8' })
+  assert.equal(codex.status, 0)
+  assert.match(codex.stdout, /^This repo isn't in OmniCodeSpace yet/)
 })
