@@ -19,3 +19,4 @@
 - [ ] Review: show non-ASCII conflict file names unescaped (core.quotePath=false)
 - [ ] Tests: cover removing an order run's folder, and the merge check in an empty checkout
 - [ ] Lamps: a Claude chat that ends in a local slash command shows Working until it goes quiet
+- [ ] Codex: turn repos on from Codex sessions too, if its sandbox ever allows .git writes

@@ -6,6 +6,7 @@ import { homedir, hostname } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { catchup, findRepos, history, repoDetail, repoSummary, worktrees } from './git.ts'
 import { ORDER_BRANCH, checkOrders, dismissOrder, runOrder, sendOrder } from './orders.ts'
+import { guessLogin, install, installedOwner, readState, skip, turnOff, turnOn } from './everywhere.ts'
 import { schedules } from './schedules.ts'
 import { allSessions, claudeLimits, codexLimits, lastScan, projectOf, sessionsIn } from './sessions.ts'
 import { readBand } from './band.ts'
@@ -51,16 +52,23 @@ async function route(url: URL) {
   switch (url.pathname) {
     case '/repos': {
       const repos = await findRepos(roots())
-      return { roots: roots(), repos: await Promise.all(repos.map(repoSummary)) }
+      // A repo whose config can't be read shows as off, so one broken folder doesn't blank the list.
+      return { roots: roots(), repos: await Promise.all(repos.map(async (r) => ({ ...(await repoSummary(r)), state: await readState(r).then((s) => s.state, () => 'off') }))) }
     }
     case '/repo': {
       const repo = await knownRepo(path)
       const detail = await repoDetail(repo)
       return {
         ...detail,
+        state: (await readState(repo)).state,
         sessions: sessionsIn(await allSessions(), detail.worktrees.map((w) => w.path).concat(repo)),
         instructions: await instructions(repo),
       }
+    }
+    case '/everywhere': {
+      // gh is only asked while there is nothing set up to read the login from.
+      const owner = installedOwner()
+      return { owner, guess: owner ? '' : await guessLogin() }
     }
     case '/roster': {
       const [repos, sessions] = await Promise.all([findRepos(roots()), allSessions()])
@@ -122,6 +130,15 @@ async function write(path: string, body: any, req: IncomingMessage) {
       return removeRun(body.id)
     case '/runs/answer':
       return answerRun(body.id, body.allow === true)
+    case '/everywhere/on':
+      return turnOn(await knownRepo(body.repo))
+    case '/everywhere/skip':
+      await skip(await knownRepo(body.repo))
+      return {}
+    case '/everywhere/off':
+      return turnOff(await knownRepo(body.repo))
+    case '/everywhere/setup':
+      return install(String(body.owner ?? ''))
     case '/orders/check':
       return checkOrders({ repos: await findRepos(roots()), api: self, now: body.now === true })
     case '/orders/run':
