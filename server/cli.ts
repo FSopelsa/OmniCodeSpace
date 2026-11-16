@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util'
 import { disable, enable } from './enable.ts'
-import { check, install } from './everywhere.ts'
+import { check, install, skip } from './everywhere.ts'
 import { arrive, catchup, markSeen } from './git.ts'
 
 const USAGE = `Usage, from inside any git repo:
@@ -43,8 +43,11 @@ try {
     console.log('New sessions there catch up from now on. Review AGENTS.md and commit it if you want to keep the note.')
   } else if (command === 'disable') {
     const { repo: root, changed, kept } = await disable(repo)
+    // Without this, the next session start would turn the repo straight back on.
+    await skip(root)
     console.log(changed.length ? `Turned off catch-up in ${root}, changing: ${changed.join(', ')}` : `Catch-up was already off in ${root}.`)
     if (kept.length) console.log(`Left alone because you edited them: ${kept.join(', ')}`)
+    console.log("New sessions won't turn it back on. omni enable, or Turn on with orders in the app, turns it on again.")
   } else if (command === 'hook') {
     const { session_id, cwd, source, prompt_cache_likely_expired, estimated_cache_write_usd } = await hookInput()
     const brief = await arrive(cwd ?? repo, agent, { id: session_id, source })

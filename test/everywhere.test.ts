@@ -63,12 +63,14 @@ test('turn on commits only the notes, including new files, in a repo with no com
   const dir = join(work, 'unborn')
   await makeRepo(dir)
   writeFileSync(join(dir, 'other.txt'), 'mine')
+  await git(dir, 'add', 'other.txt')
   const done = await turnOn(dir)
   assert.equal(done.committed, true)
   assert.equal(done.reason, '')
   assert.deepEqual((await git(dir, 'log', '-1', '--name-only', '--format=')).split('\n').sort(), ['AGENTS.md', 'CLAUDE.md'])
   assert.match(await git(dir, 'log', '-1', '--format=%B'), /^Agent: OmniCodeSpace$/m)
-  assert.equal(await git(dir, 'status', '--porcelain'), '?? other.txt')
+  // A file you had staged stays staged and out of the notes commit.
+  assert.equal(await git(dir, 'status', '--porcelain'), 'A  other.txt')
   assert.equal(await git(dir, 'config', '--local', 'omni.orders'), 'true')
   assert.equal((await readState(dir)).state, 'on')
 })
@@ -215,7 +217,9 @@ test('the check says why the notes are uncommitted', async () => {
   const dir = join(work, 'auto-detached')
   await committedRepo(dir)
   await git(dir, 'checkout', '--detach')
-  assert.match(await check(dir, 'claude-code', 'FSopelsa'), /^Turned on OmniCodeSpace here .* uncommitted, because HEAD is detached\./)
+  const line = await check(dir, 'claude-code', 'FSopelsa')
+  assert.match(line, /^Turned on OmniCodeSpace here .* uncommitted, because HEAD is detached\./)
+  assert.doesNotMatch(line, /\.\./)
 })
 
 test('the check says so when enable fails', async () => {
@@ -266,6 +270,21 @@ test('omni auto prints hook JSON and never blocks a session', async () => {
   const codex = spawnSync(process.execPath, [CLI, 'auto', '--agent', 'codex', '--owner', 'FSopelsa'], { cwd: other, encoding: 'utf8' })
   assert.equal(codex.status, 0)
   assert.match(codex.stdout, /^This repo isn't in OmniCodeSpace yet/)
+})
+
+test('omni disable leaves the repo skipped, so the next session does not turn it back on', async () => {
+  const dir = join(work, 'cli-disable')
+  await makeRepo(dir)
+  await turnOn(dir)
+  const out = spawnSync(process.execPath, [CLI, 'disable', '--repo', dir], { encoding: 'utf8' })
+  assert.equal(out.status, 0)
+  assert.match(out.stdout, /won't turn it back on/)
+  assert.equal((await readState(dir)).state, 'skipped')
+  // The deleted notes are still uncommitted, and the check must neither touch them nor blame them on you.
+  const before = await git(dir, 'status', '--porcelain')
+  assert.match(before, /AGENTS\.md/)
+  assert.equal(await check(dir, 'claude-code', 'FSopelsa'), '')
+  assert.equal(await git(dir, 'status', '--porcelain'), before)
 })
 
 test('setup adds the hook and the Codex note once, keeping what was there', async () => {

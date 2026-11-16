@@ -341,6 +341,7 @@ export function App() {
   const [starting, setStarting] = useState(false)
   const [theme, setTheme] = useState(savedTheme)
   // What this page just turned on, off or skipped, so the list needn't wait for its next read.
+  // shortcut: the clicked state overrides the polled one until a reload, so a change made outside the page meanwhile isn't shown. Drop a repo's entry once a read returns its state if that matters.
   const [turned, setTurned] = useState<Record<string, State>>({})
   const orders = useOrders()
   const waiting = orders.data?.orders.filter((o) => o.state === 'open' || o.state === 'ready').length ?? 0

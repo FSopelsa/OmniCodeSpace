@@ -101,7 +101,7 @@ export async function check(folder: string, agent: string, owner: string): Promi
     const { committed, reason } = await turnOn(repo)
     const undo = 'Undo: Turn off in the app, or omni disable.'
     if (committed) return `Turned on OmniCodeSpace here (catch-up and orders) and committed its notes. ${undo}`
-    if (reason) return `Turned on OmniCodeSpace here (catch-up and orders). Its notes in AGENTS.md and CLAUDE.md are uncommitted, because ${reason}. ${undo}`
+    if (reason) return `Turned on OmniCodeSpace here (catch-up and orders). Its notes in AGENTS.md and CLAUDE.md are uncommitted, because ${reason.replace(/\.$/, '')}. ${undo}`
     return `Turned on OmniCodeSpace here (catch-up and orders). Its notes were already in place. ${undo}`
   } catch (e) {
     return `Couldn't turn on OmniCodeSpace here: ${failure(e).replace(/\.$/, '')}. Turn on with orders in the app does it from outside this session.`

@@ -94,6 +94,14 @@ test('only repos with orders on are fetched, and one failing repo does not hide 
   assert.ok(orders.every((o) => o.project === 'shop'), 'lib has orders off')
 })
 
+test('a repo with orders on but no origin gives no error', async () => {
+  const local = join(root, 'projects', 'local')
+  await git(root, 'init', '-q', '-b', 'main', local)
+  await git(local, 'config', 'omni.orders', 'true')
+  const { errors } = await checkOrders({ repos: [local], api, now: true, cmd: fake })
+  assert.deepEqual(errors, [])
+})
+
 test('running an order commits a report, and Send back clears it', async () => {
   await push('omni/orders/run-1', 'Add done.txt', 'Omni-To: Claude Code', 'Omni-Status: open')
   await checkOrders({ repos, api, now: true, cmd: fake })
