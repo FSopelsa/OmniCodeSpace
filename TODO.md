@@ -19,3 +19,6 @@
 - [ ] Review: show non-ASCII conflict file names unescaped (core.quotePath=false)
 - [ ] Tests: cover removing an order run's folder, and the merge check in an empty checkout
 - [ ] Lamps: a Claude chat that ends in a local slash command shows Working until it goes quiet
+- [ ] Codex: turn repos on from Codex sessions too, if its sandbox ever allows .git writes
+- [ ] On everywhere: skip a gitignored AGENTS.md or CLAUDE.md in the notes commit instead of failing and leaving the other note staged
+- [ ] On everywhere: Turn off deletes and commits a CLAUDE.md that holds only @AGENTS.md even when you wrote it; remember in git config that enable created it

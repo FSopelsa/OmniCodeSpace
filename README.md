@@ -82,7 +82,29 @@ To turn it off again:
 node path/to/OmniCodeSpace/server/cli.ts disable --repo path/to/your/repo
 ```
 
-This removes the hook, the alias, the orders setting, every ref under `refs/omni/` and the notes `enable` added. A note you edited stays, and the command names it.
+This removes the hook, the alias, the orders setting, every ref under `refs/omni/` and the notes `enable` added. A note you edited stays, and the command names it. It also marks the repo `skipped` in its git config, so the automatic turn-on described below leaves it off. `enable`, or **Turn on with orders** in the app, turns it on again.
+
+### Turning repos on by default
+
+`enable` is per repo. To have your own repos turn on by themselves instead, set up your computer once with your GitHub login:
+
+```bash
+node path/to/OmniCodeSpace/server/cli.ts setup --owner your-github-login
+```
+
+The app does the same with **Set up on this PC** above its repo list, prefilled from `gh` when GitHub's CLI is signed in. Setup adds a session-start hook to `~/.claude/settings.json` and a note to `~/.codex/AGENTS.md`, and keeps everything else in those files. To undo setup, remove that hook from `~/.claude/settings.json` and the OmniCodeSpace section from `~/.codex/AGENTS.md`. Setup records the path of the checkout it ran from, so run it from the copy of OmniCodeSpace you keep.
+
+From then on, when a Claude Code session opens in a repo that is off, the repo is turned on with orders, the same as `enable --orders`. Only the `AGENTS.md` and `CLAUDE.md` notes are committed, and the session is told what happened. If the notes can't be committed, for example because you already had uncommitted changes in those files, they're left uncommitted and the session says why.
+
+- **Cloned repos are never turned on automatically.** A repo counts as yours when it has no remote yet, or when its `origin` (or its first remote, if there is no `origin`) is on your GitHub account. A repo cloned from someone else, or hosted somewhere else, only gets a note in the session.
+- **Codex only gets a note.** Its sandbox keeps `.git` read-only, so it can't turn a repo on. Use the app instead.
+- **Linked worktrees are left alone,** since they share their main repo's settings.
+
+Every repo in the app's list that isn't on says `off` or `skipped` after its name, and its page shows what to do about it:
+
+- **Turn on with orders** turns the repo on and commits its notes. On a `skipped` repo it also lifts the skip.
+- **Not this one** marks an `off` repo as `skipped` on this computer, so sessions and the app leave the repo alone. The mark lives in the repo's own git config, so it isn't pushed.
+- **Turn off** does what `disable` does, and also commits the removal of the notes. A note you edited stays, and the app names it.
 
 ### How it decides what's new
 
@@ -215,7 +237,9 @@ Each project has one to-do list, `TODO.md` at its root, shared through git like 
 - Session logs can contain anything you or an agent typed, including secrets. The app shows their metadata (title, model, branch, folder, tokens), never the conversation.
 - The Data tab reads ponytail's per-project CSV files in `~/.config/ponytail/band/`, if they exist, and shows their task names, which ponytail takes from your prompts. It never writes there.
 - To show what agents can touch, the app reads Claude Code's and Codex's settings files. MCP servers appear by name only. Their commands, arguments and environment values, where keys often live, never reach the browser.
-- The web app writes when you start an agent: it adds a branch and a worktree folder, and runs the tool there. The To-do tab writes `TODO.md`, and commits and pushes it when you click. In repos with orders turned on, it also fetches order branches from `origin`, starts questions, commits each order's `report.md`, and pushes an order branch when you click Send back. The command line writes too: `enable` makes the changes listed above, and `seen`, `arrive` and `hook` move refs under `refs/omni/`.
+- The web app writes when you start an agent: it adds a branch and a worktree folder, and runs the tool there. The To-do tab writes `TODO.md`, and commits and pushes it when you click. In repos with orders turned on, it also fetches order branches from `origin`, starts questions, commits each order's `report.md`, and pushes an order branch when you click Send back. The repo buttons run `enable` or `disable` and commit the notes, and **Set up on this PC** edits the two user-level files named above. The command line writes too: `enable` makes the changes listed above, and `seen`, `arrive` and `hook` move refs under `refs/omni/`.
+- Once you've run setup, every Claude Code session start runs `omni auto`. In a repo of yours that is off, it changes the repo's local git config, adds the notes to `AGENTS.md` and `CLAUDE.md`, writes `.claude/settings.local.json`, adds a line to `.git/info/exclude`, and commits the notes on the checked-out branch without running the repo's git hooks. Repos you left out, repos cloned from someone else and linked worktrees are not touched.
+- Setup (`omni setup`, or **Set up on this PC**) edits `~/.claude/settings.json` and `~/.codex/AGENTS.md`. While setup isn't done, the app also asks GitHub's CLI (`gh`), if it's installed, for your GitHub login, which sends a request to GitHub.
 - Remote URLs are shown without any login they contain.
 - Briefs go into the agent's conversation, so whichever model provider that tool uses receives them, as it does everything else in the session.
 

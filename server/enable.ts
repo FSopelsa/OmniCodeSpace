@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { dirname, join, resolve } from 'node:path'
 import { git } from './git.ts'
 
-const CLI = join(import.meta.dirname, 'cli.ts').replaceAll('\\', '/')
+export const CLI = join(import.meta.dirname, 'cli.ts').replaceAll('\\', '/')
 const CLAUDE_FILE = '.claude/settings.local.json'
 const CLAUDE_COMMAND = 'git omni hook --agent claude-code'
 const CODEX_COMMAND = 'git omni arrive --agent codex'

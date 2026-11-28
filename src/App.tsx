@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { Done, State } from '../server/everywhere.ts'
 import type { Commit, Worktree } from '../server/git.ts'
 import type { Limits, Session } from '../server/sessions.ts'
 import type { AgentDef, Named, Setup } from '../server/setup.ts'
@@ -10,9 +11,9 @@ import { StartDialog } from './Runs.tsx'
 import { TodoView } from './Todo.tsx'
 import { Tracks } from './Tracks.tsx'
 import { AgentInfo, Names, agentRows, usedHere } from './parts.tsx'
-import { LAMP_LABEL, Lamp, THEMES, ago, applyTheme, busiest, button, count, modelName, primary, savedTheme, sessionLamp, sessionName, useJson, type Theme } from './ui.tsx'
+import { LAMP_LABEL, Lamp, THEMES, ago, applyTheme, busiest, button, count, modelName, post, primary, savedTheme, sessionLamp, sessionName, useJson, type Theme } from './ui.tsx'
 
-type Summary = { name: string; path: string; branch: string; last: string; changed: number }
+type Summary = { name: string; path: string; branch: string; last: string; changed: number; state: State }
 type Detail = Summary & {
   commits: Commit[]
   worktrees: Worktree[]
@@ -196,7 +197,67 @@ function Inspector({ repo, commit }: { repo: Detail; commit?: Commit }) {
   )
 }
 
-function RepoView({ path }: { path: string }) {
+// Once per PC. Read once, not polled, because an unset owner makes the server ask gh.
+function Everywhere() {
+  const { data } = useJson<{ owner: string; guess: string }>('/api/everywhere')
+  const [typed, setTyped] = useState<string>()
+  const [saved, setSaved] = useState('')
+  const [error, setError] = useState('')
+  if (!data) return null
+  const owner = saved || data.owner
+  if (owner) return <p className="mt-2 text-sm text-ink-2">Your repos ({owner}) turn on when a Claude Code session opens in them.</p>
+  const login = typed ?? data.guess
+  const setUp = () => post('/api/everywhere/setup', { owner: login }).then(() => setSaved(login), (e) => setError(e.message))
+  return (
+    <div className="mt-2 text-sm">
+      <p className="text-ink-2">New repos don't turn on by themselves on this PC yet.</p>
+      <label className="mt-2 flex flex-col gap-1">
+        Your GitHub login
+        <input value={login} onChange={(e) => setTyped(e.target.value)} className="rounded-sm border border-ink-2 bg-transparent px-2 py-0.5" />
+      </label>
+      <button onClick={setUp} className={`${button} mt-2`}>Set up on this PC</button>
+      {error && <p className="mt-2" role="alert">{error}</p>}
+    </div>
+  )
+}
+
+// A click's result in words. Done with no commit and no reason means the notes needed no change, unless Turn off left notes you had edited.
+const said = (word: string, done: Done & { kept?: string[] }, already: string) => {
+  const left = done.kept?.length ? ` Left your edited notes: ${done.kept.join(', ')}.` : ''
+  if (done.committed) return `${word}, and committed its notes.${left}`
+  if (done.reason) return `${word}. Its notes are uncommitted, because ${done.reason.replace(/\.$/, '')}.${left}`
+  return left ? `${word}.${left}` : `${word}. Its notes were already ${already}.`
+}
+
+function Placement({ path, state, onState }: { path: string; state: State; onState: (state: State) => void }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const act = async (what: 'on' | 'skip' | 'off') => {
+    setBusy(true)
+    try {
+      const done = await post<Done & { kept?: string[] }>(`/api/everywhere/${what}`, { repo: path })
+      setText(what === 'on' ? said('Turned on', done, 'in place') : what === 'off' ? said('Turned off', done, 'removed') : '')
+      // Turning off leaves the repo skipped, so it isn't turned on again at the next session.
+      onState(what === 'on' ? 'on' : 'skipped')
+    } catch (e) {
+      setText((e as Error).message)
+    }
+    setBusy(false)
+  }
+  return (
+    <span className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      {state === 'off' && <span className="text-ink-2">Not in OmniCodeSpace.</span>}
+      {state === 'skipped' && <span className="text-ink-2">Left out of OmniCodeSpace on this PC.</span>}
+      {state !== 'on' && <button onClick={() => act('on')} disabled={busy} className={primary}>Turn on with orders</button>}
+      {state === 'off' && <button onClick={() => act('skip')} disabled={busy} className={button}>Not this one</button>}
+      {state === 'on' && <button onClick={() => act('off')} disabled={busy} className={button}>Turn off</button>}
+      {text && <span role="status" className="text-ink-2">{text}</span>}
+    </span>
+  )
+}
+
+// override is the state this page just set, shown at once instead of at the next read.
+function RepoView({ path, override, onState }: { path: string; override?: State; onState: (state: State) => void }) {
   const { data: repo, error } = useJson<Detail>(`/api/repo?path=${encodeURIComponent(path)}`, 5000)
   const [sha, setSha] = useState<string>()
   const [typed, setTyped] = useState('')
@@ -213,6 +274,7 @@ function RepoView({ path }: { path: string }) {
           <span className="text-ink-2">
             {repo.branch || 'detached'}{repo.changed > 0 && `, ${repo.changed} uncommitted ${repo.changed === 1 ? 'file' : 'files'}`}
           </span>
+          <Placement path={repo.path} state={override ?? repo.state} onState={onState} />
         </div>
         {repo.commits.length === 0 ? (
           <p className="bg-panel p-5">This repo has no commits yet. Tracks appear after the first commit.</p>
@@ -278,9 +340,12 @@ export function App() {
   const [run, setRun] = useState<string>()
   const [starting, setStarting] = useState(false)
   const [theme, setTheme] = useState(savedTheme)
+  // What this page just turned on, off or skipped, so the list needn't wait for its next read.
+  // shortcut: the clicked state overrides the polled one until a reload, so a change made outside the page meanwhile isn't shown. Drop a repo's entry once a read returns its state if that matters.
+  const [turned, setTurned] = useState<Record<string, State>>({})
   const orders = useOrders()
   const waiting = orders.data?.orders.filter((o) => o.state === 'open' || o.state === 'ready').length ?? 0
-  const repos = [...(data?.repos ?? [])].sort((a, b) => b.last.localeCompare(a.last))
+  const repos = (data?.repos ?? []).map((r) => ({ ...r, state: turned[r.path] ?? r.state })).sort((a, b) => b.last.localeCompare(a.last))
   const current = path ?? repos[0]?.path
 
   return (
@@ -328,6 +393,7 @@ export function App() {
       <div className="grid min-h-0 grid-cols-1 lg:grid-cols-[220px_1fr]">
         <nav aria-label="Projects" className="border-b border-rule p-4 lg:overflow-y-auto lg:border-r lg:border-b-0">
           <h2 className="font-extrabold">This PC</h2>
+          <Everywhere />
           {error && <p className="mt-2">{error}</p>}
           {data && repos.length === 0 && <p className="mt-2 text-ink-2">No git repos in {data.roots.join(', ')}. Set OMNI_ROOTS to the folders that hold your projects.</p>}
           <ul className="mt-1">
@@ -336,15 +402,16 @@ export function App() {
                 <button
                   onClick={() => setPath(r.path)}
                   aria-current={r.path === current}
-                  className={`w-full truncate rounded-sm px-2 py-1 text-left ${r.path === current ? 'bg-panel font-bold' : ''}`}
+                  className={`flex w-full items-baseline gap-2 rounded-sm px-2 py-1 text-left ${r.path === current ? 'bg-panel font-bold' : ''}`}
                 >
-                  {r.name}
+                  <span className="truncate">{r.name}</span>
+                  {r.state !== 'on' && <span className="flex-none text-sm font-normal text-ink-2">{r.state}</span>}
                 </button>
               </li>
             ))}
           </ul>
         </nav>
-        {!current ? <div /> : view === 'map' ? <MapView key={current} path={current} /> : view === 'todo' ? <TodoView key={current} path={current} /> : view === 'data' ? <DataView key={current} path={current} /> : <RepoView key={current} path={current} />}
+        {!current ? <div /> : view === 'map' ? <MapView key={current} path={current} /> : view === 'todo' ? <TodoView key={current} path={current} /> : view === 'data' ? <DataView key={current} path={current} /> : <RepoView key={current} path={current} override={turned[current]} onState={(s) => setTurned((all) => ({ ...all, [current]: s }))} />}
       </div>
       )}
     </div>

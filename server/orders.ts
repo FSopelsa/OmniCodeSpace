@@ -44,7 +44,8 @@ const failed = new Map<string, string>()
 async function fetchOrders(repo: string) {
   lastFetch.set(repo, Date.now())
   try {
-    await git(repo, 'fetch', '--prune', 'origin', '+refs/heads/omni/orders/*:refs/remotes/origin/omni/orders/*', '+refs/heads/claude/*:refs/remotes/origin/claude/*')
+    // No origin yet means nothing to fetch and no error, so orders start working once the repo gets one.
+    if (await git(repo, 'remote', 'get-url', 'origin').then(() => true, () => false)) await git(repo, 'fetch', '--prune', 'origin', '+refs/heads/omni/orders/*:refs/remotes/origin/omni/orders/*', '+refs/heads/claude/*:refs/remotes/origin/claude/*')
     fetchErrors.delete(repo)
   } catch (e) {
     fetchErrors.set(repo, failure(e))
