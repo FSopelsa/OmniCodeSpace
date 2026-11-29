@@ -15,9 +15,11 @@ const code = 'font-mono text-[13px]'
 export function StartDialog({ repos, current, order, after, onClose, onStarted }: { repos: Repo[]; current?: string; order?: Order; after?: Run; onClose: () => void; onStarted: (run: Run) => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const [repo, setRepo] = useState(order?.repo ?? after?.repo ?? current ?? repos[0]?.path ?? '')
-  const [tool, setTool] = useState<Tool>(order?.to ?? after?.tool ?? 'Claude Code')
+  // A fix starts with Claude Code, not the reviewer's tool: the bug fixer commits, and Codex can't.
+  const [tool, setTool] = useState<Tool>(order?.to ?? 'Claude Code')
   const [model, setModel] = useState(order?.model ?? '')
-  const [task, setTask] = useState(after ? 'Fix the findings in review.md, most severe first. Leave review.md as it is.' : '')
+  // Deleting review.md once all is fixed keeps the report off the branch, and a later Review stops offering a fix.
+  const [task, setTask] = useState(after ? "Fix the findings in review.md, most severe first. Don't commit review.md. Delete it once every finding is fixed." : '')
   const [picked, setPicked] = useState(after ? 'bug-fixer' : '')
   const templates = useJson<Template[]>(order ? null : `/api/templates?path=${encodeURIComponent(repo)}`).data ?? []
   const chosen = templates.find((t) => t.id === picked)
@@ -31,6 +33,11 @@ export function StartDialog({ repos, current, order, after, onClose, onStarted }
   }
   // Model names belong to one tool, such as sonnet to Claude Code, so a new tool starts from its default.
   const switchTool = (t: Tool) => (setTool(t), setModel(''))
+  // A fix starts as the bug fixer, so its suggested tool and model apply once the templates have loaded.
+  const loaded = templates.length > 0
+  useEffect(() => {
+    if (after && loaded) pick('bug-fixer')
+  }, [loaded])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {

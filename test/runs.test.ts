@@ -126,6 +126,23 @@ test('a run can use an existing branch, another folder, and a callback that ends
   const done = await until(run.id, (r) => r.status === 'finished')
   assert.ok(ended, 'onEnd ran before the status changed')
   assert.ok(done.lines.some((l) => l.text.includes(root)), 'the agent ran in cwd')
+  // An order run's work goes back as a report, so no follow-up run starts on its branch.
+  await assert.rejects(startRun(repo, { tool: 'Claude Code', task: 'Fix', after: run.id }, address(), fake('quick')), /order/)
+})
+
+test("a review.md the project already had at the run's base is not this run's findings", async () => {
+  await git(repo, 'branch', 'old-review', base)
+  const wt = `${repo}.worktrees/old-review-setup`
+  await git(repo, 'worktree', 'add', wt, 'old-review')
+  writeFileSync(join(wt, 'review.md'), 'Old report\n')
+  await git(wt, 'add', 'review.md')
+  await git(wt, '-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'Old review')
+  await git(repo, 'worktree', 'remove', wt)
+  const run = await startRun(repo, { tool: 'Claude Code', task: 'x', branch: 'old-review' }, address(), fake('quick'))
+  await until(run.id, (r) => r.status === 'finished')
+  assert.equal((await reviewRun(run.id)).findings, '')
+  writeFileSync(join(run.worktree, 'review.md'), 'New report\n')
+  assert.equal((await reviewRun(run.id)).findings, 'New report\n')
 })
 
 test('a run gets its own branch and worktree, waits for your click to push, and can be reviewed', async () => {
@@ -148,13 +165,15 @@ test('a run gets its own branch and worktree, waits for your click to push, and 
   assert.match(text, /Gate said: .*"permissionDecision":"allow"/)
   assert.deepEqual(listRuns().find((r) => r.id === run.id)?.lines, [])
 
-  // A file the agent left uncommitted, as Codex must, shows in the diff too.
+  // A file the agent left uncommitted, as Codex must, shows in the diff too, even with a name git would quote.
   writeFileSync(join(run.worktree, 'review.md'), 'Found one bug\n')
+  writeFileSync(join(run.worktree, 'café ö.md'), 'new\n')
   const review = await reviewRun(run.id)
   assert.match(review.commits[0], /^[0-9a-f]+ Add hello$/)
   assert.match(review.diff, /hello\.txt/)
-  assert.match(review.diff, /review\.md[\s\S]*\+Found one bug/)
-  // Read from the folder too, for projects that git-ignore it.
+  assert.match(review.diff, /\+new/)
+  // review.md shows once, as the findings, read from the folder for projects that git-ignore it.
+  assert.doesNotMatch(review.diff, /Found one bug/)
   assert.equal(review.findings, 'Found one bug\n')
   assert.equal(await git(repo, 'rev-parse', 'HEAD'), base, 'the main checkout stays where it was')
 
@@ -300,6 +319,8 @@ test('a record with odd fields is skipped, and a run another live server owns st
   writeFileSync(join(store, 'eeeeee.json'), JSON.stringify({ ...sample, id: 'eeeeee', status: 'running', lines: [], server: other.pid }))
   await loadRuns([repo])
   assert.ok(!listRuns().some((r) => r.id === 'dddddd' || r.id === 'eeeeee'))
+  // Hidden, but its folder still counts as busy.
+  await assert.rejects(removeRun(sample.id), /still working/)
   other.kill()
   await new Promise((resolve) => other.on('exit', resolve))
   await loadRuns([repo])

@@ -230,8 +230,10 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
   if (opts.after) {
     const { run: prev } = find(opts.after)
     if (prev.repo !== repo) throw new Error('That run is in another project.')
+    // An order run's work goes back with its report, and a follow-up without the order would leave work unreported.
+    if (prev.order) throw new Error('That run carries out an order. Send it back instead.')
     if (!existsSync(prev.worktree)) throw new Error("That run's folder has been removed.")
-    if (working(prev.worktree)) throw new Error('A run is still working in this folder. Stop it first.')
+    if (await working(repo, prev.worktree)) throw new Error('A run is still working in this folder. Stop it first.')
     // The earlier run's base, so Review shows both runs' changes together.
     ;({ base, branch, worktree } = prev)
   } else if (opts.branch) {
@@ -293,7 +295,18 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
   return run
 }
 
-const working = (worktree: string) => [...runs.values()].some(({ run: r }) => r.worktree === worktree && (r.status === 'running' || r.status === 'waiting'))
+const active = (r: { status?: unknown }) => r.status === 'running' || r.status === 'waiting'
+
+async function working(repo: string, worktree: string) {
+  if ([...runs.values()].some(({ run: r }) => r.worktree === worktree && active(r))) return true
+  // loadRuns leaves out runs another live copy of the app is working on, so their records are checked here.
+  const dir = join(repo, '.git', 'omni', 'runs')
+  for (const name of await readdir(dir).catch(() => [] as string[])) {
+    const r = await readFile(join(dir, name), 'utf8').then(JSON.parse).catch(() => null)
+    if (r?.worktree === worktree && active(r) && typeof r.server === 'number' && r.server !== process.pid && alive(r.server)) return true
+  }
+  return false
+}
 
 function find(id: unknown) {
   const live = runs.get(String(id))
@@ -356,27 +369,38 @@ async function mergeCheck(run: Run) {
 }
 
 // Codex can't commit, so the files it adds, such as a reviewer's review.md, are untracked, and plain git diff leaves them out.
+// review.md is left out, since Review shows it on its own as the findings.
 async function untracked(worktree: string) {
-  const files = (await git(worktree, 'ls-files', '--others', '--exclude-standard').catch(() => '')).split('\n').filter(Boolean)
+  // -z, so names with non-ASCII letters or spaces come out as they are, not C-quoted.
+  const files = (await git(worktree, 'ls-files', '-z', '--others', '--exclude-standard').catch(() => '')).split('\0').filter((f) => f && f !== 'review.md')
   // shortcut: the first 20 new files, enough for an agent's report and a few new sources; list the rest if runs add more.
   // --no-index exits 1 when the files differ, which they always do here, so the diff is in the error's stdout.
   const diffs = await Promise.all(files.slice(0, 20).map((f) => git(worktree, 'diff', '--no-index', '--no-ext-diff', '--no-color', '--', '/dev/null', f).catch((e) => String(e.stdout ?? '').trimEnd())))
   return diffs.filter(Boolean).join('\n')
 }
 
+// The review.md this run's branch wrote or changed. Read from the folder, since a project may git-ignore it and then it isn't in the diff.
+// One the project already had at the run's base is an old report, not this run's findings.
+async function findings(run: Run) {
+  const text = await readFile(join(run.worktree, 'review.md'), 'utf8').catch(() => '')
+  if (!text) return ''
+  const before = await git(run.worktree, 'show', `${run.base}:review.md`).catch(() => null)
+  const same = (a: string, b: string) => a.replaceAll('\r\n', '\n').trimEnd() === b.replaceAll('\r\n', '\n').trimEnd()
+  return before !== null && same(before, text) ? '' : text.slice(0, MAX_DIFF)
+}
+
 export async function reviewRun(id: unknown) {
   const { run } = find(id)
-  const [commits, status, tracked, added, merge, findings] = await Promise.all([
+  const [commits, status, [tracked, added], merge, report] = await Promise.all([
     git(run.repo, 'log', '--format=%h %s', `${run.base}..${run.branch}`),
     git(run.worktree, 'status', '--short').catch(() => ''),
-    git(run.worktree, 'diff', '--no-ext-diff', '--no-color', '--stat', '--patch', run.base).catch(() => ''),
-    untracked(run.worktree),
+    // New files only go in when the tracked diff leaves room, since the rest is cut anyway.
+    git(run.worktree, 'diff', '--no-ext-diff', '--no-color', '--stat', '--patch', run.base).catch(() => '').then(async (t) => [t, t.length < MAX_DIFF ? await untracked(run.worktree) : '']),
     mergeCheck(run),
-    // Read from the folder, since a project may git-ignore review.md and then it isn't in the diff.
-    readFile(join(run.worktree, 'review.md'), 'utf8').then((t) => t.slice(0, MAX_DIFF), () => ''),
+    findings(run),
   ])
   const diff = [tracked, added].filter(Boolean).join('\n')
-  return { commits: commits ? commits.split('\n') : [], uncommitted: status ? status.split('\n') : [], diff: diff.length > MAX_DIFF ? `${diff.slice(0, MAX_DIFF)}\n\nCut short. Run git diff ${run.base.slice(0, 7)} in the worktree for the rest.` : diff, merge, findings }
+  return { commits: commits ? commits.split('\n') : [], uncommitted: status ? status.split('\n') : [], diff: diff.length > MAX_DIFF ? `${diff.slice(0, MAX_DIFF)}\n\nCut short. Run git diff ${run.base.slice(0, 7)} in the worktree for the rest, and git status for new files.` : diff, merge, findings: report }
 }
 
 // Removes the run's folder and its record. The branch stays, and git refuses a folder with uncommitted work.
@@ -384,7 +408,7 @@ export async function removeRun(id: unknown) {
   const live = find(id)
   const { run } = live
   // Order runs on the same branch share a folder.
-  if (working(run.worktree)) throw new Error('A run is still working in this folder. Stop it first.')
+  if (await working(run.repo, run.worktree)) throw new Error('A run is still working in this folder. Stop it first.')
   if (existsSync(run.worktree)) {
     await git(run.repo, 'worktree', 'remove', run.worktree).catch((e) => {
       throw new Error(/modified or untracked/.test(e.message) ? 'The folder has uncommitted changes. Commit or copy what you need, then remove it with git worktree remove --force.' : e.message)
