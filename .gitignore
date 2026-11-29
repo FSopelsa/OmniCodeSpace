@@ -1,7 +1,9 @@
 node_modules
 dist
+.idea
 
 .projectmem/events.jsonl
 .projectmem/watch.pid
 .projectmem/watch.log
 .projectmem/structure.json
+.projectmem/summary.md
