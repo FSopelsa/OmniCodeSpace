@@ -280,7 +280,7 @@ Step 2 showed where the cost really sits. The brief itself is small. What costs 
 |---|---|---|
 | 1 | **Handover note** added to the brief: a hand-written best note (the upper bound), mattpocock's `handoff` skill, and a custom skill if those two show what to change | Anthropic's progress-note pattern. Claude Code issue [#11455](https://github.com/anthropics/claude-code/issues/11455) asks for it (27 👍, open). mattpocock/skills has 311k stars. claudetto's n=2 is the only measurement, and it is mixed |
 | 2 | **Range pointer + extracts:** the brief cut to the named range, the changed lines of dependency files, and `Why:`, `Gotcha:`, `Next:` trailers | Dependency files change in 10–24% of commits in your repos (below). Step 2's starter swap was caught in 1 run with the brief and 2 without. git-prism (5 stars) also puts dependency changes first |
-| 3 | **Code index on or off**, outside the brief | CodeGraph (76k stars) and Serena (31k). Claude Code's docs say symbol navigation cuts file reads, but the savings figures are the projects' own. **Run 23 Nov, 3 runs per arm:** the agent never used the index, no saving (below) |
+| 3 | **Code index on or off**, outside the brief | CodeGraph (76k stars) and Serena (31k). Claude Code's docs say symbol navigation cuts file reads, but the savings figures are the projects' own. **Run 23 Nov, 2–3 runs per arm:** no saving. On a catch-up the agent never used the index, on a code question it did and took fewer turns, but cost the same (below) |
 | later | A cheap model writes the summary, fit the brief to the task, learn from the session logs | Weakest backing, no independent saving found. "Brief only when it pays" is built, see step 2b |
 
 #### Results (3 Nov 2026)
@@ -322,11 +322,11 @@ Step 2 showed where the cost really sits. The brief itself is small. What costs 
 - The notes were added to the brief, not used alone. The hand-written one is the best case and I knew what came later. The skill's note also carried your `CLAUDE.md` preferences and a list of first steps to re-verify, which a purpose-built note would leave out.
 - I counted "knew what was new" by whether the answer named the last-seen commit and whether it hedged, not by the step 2 rubric, and I did not hide the arms. Errors and risks weren't scored.
 - Experiment 3 (code index) wasn't run in this round. It was run on 23 Nov, with fewer runs, see the next subsection.
-- List-price cost of the 50 runs was $3.94, plus $0.58 for writing the notes (two Sonnet sessions and a Haiku test of the skill), $4.52 in all. Experiment 3 added $1.08 (below), so $5.60 in all, over the $5.
+- List-price cost of the 50 runs was $3.94, plus $0.58 for writing the notes (two Sonnet sessions and a Haiku test of the skill), $4.52 in all. Experiment 3 added $1.08 and $1.42 (below), so $7.02 in all, over the $5.
 
 #### Experiment 3: code index on or off (23 Nov 2026)
 
-**The agent never used the index, so it saved nothing.** In all 6 runs with CodeGraph on, the agent made 0 calls to its tool. Catching up from git doesn't need symbol lookups, and the cost differences sit inside the run-to-run spread.
+**Part 1, the catch-up prompt: the agent never used the index, so it saved nothing.** In all 6 runs with CodeGraph on, the agent made 0 calls to its tool. Catching up from git doesn't need symbol lookups, and the cost differences sit inside the run-to-run spread.
 
 **Setup.** Same two repos, prompt, flags and no brief in either arm. I rebuilt the clones, because the first round's scripts, texts and run files had been cleared from the temp folder. Claude Code was 2.1.330, not 2.1.309. The arms differ in one thing: "on" had a CodeGraph index in the clone (JPA 75 files, Poklone 58) and its MCP server with the one tool `codegraph_explore`, allowed. "Off" had neither. Both arms ran with `--strict-mcp-config`, so the claude.ai connectors that loaded in a probe run were out of both. 3 runs per arm and repo, 12 in all, order alternating.
 
@@ -347,8 +347,31 @@ Step 2 showed where the cost really sits. The brief itself is small. What costs 
 - **Against the 30% bar:** no saving. JPA cost +41% and Poklone −7% at the median, and the spread in each cell is wider than either gap. The first run in each repo cost $0.17–0.20 in both arms (cold cache, 37–43k uncached tokens), against $0.04–0.08 for the rest.
 - **All tokens fell 18% in both repos with the index on.** I can't tie that to the index, since it was never used. JPA took 3 turns on against 3–4 off.
 - **Don't compare these cells with the first round's "without brief" column.** Off here costs $0.041 in JPA against $0.067 then, with a newer Claude Code, an empty MCP list and a different cache state.
-- **Limits:** 3 runs per cell. The prompt asks what changed, and an index has nothing to look up for that. A fair test of an index needs a question about the code or a coding task, which I didn't run. Serena and jCodeMunch weren't tried. The cost of this round was $1.08 at list price, over the $0.50 I had said, because the first round's baseline couldn't be reused.
+- **Limits:** 3 runs per cell. The prompt asks what changed, and an index has nothing to look up for that. Part 2 below asks a question about the code instead. A coding task wasn't run, and Serena and jCodeMunch weren't tried. The cost of part 1 was $1.08 at list price, over the $0.50 I had said, because the first round's baseline couldn't be reused.
 - **Side finding:** `codegraph serve --mcp` keeps running after `claude -p` exits and holds the index file open. My harness stopped those servers by path after each run.
+
+**Part 2, a question about the code: the index was used and cut the turns, but the runs cost the same.** The agent called `codegraph_explore` 1–2 times per run and took fewer turns in all 4 pairs. Cost didn't follow.
+
+**Setup.** Same clones, flags and arms, no brief, one read-only question per repo. JPA: trace a POST of a new order from the HTTP request to the database, naming the classes and methods, where each item's price is decided and which exceptions can be thrown. Poklone: how catching a creature in a battle works, from the player's choice to the creature joining the party, and what decides the chance. I scored each answer by 7 names from the source that a right answer must contain (for example `OrderMapper`, `calculateDiscount`, `CatchRules`, `returnToWorld`). 2 runs per arm and repo, 8 in all, not the 3 planned: my $1.20 cost cap stopped the third round. Run 1 in each cell hit a cold cache.
+
+| Run 1 (cold) / run 2 | Off | On |
+|---|---|---|
+| **JPA:** cost per run at list price | $0.227 / $0.122 | $0.246 / $0.117 |
+| JPA: turns | 7 / 13 | 5 / 5 |
+| JPA: tokens opened with `Read` | 3,675 / 7,532 | 0 / 0 |
+| JPA: uncached tokens | 48,877 / 19,937 | 52,604 / 21,288 |
+| JPA: names found (of 7) | 7 / 6 | 7 / 6 |
+| **Poklone:** cost per run at list price | $0.229 / $0.118 | $0.238 / $0.126 |
+| Poklone: turns | 11 / 10 | 7 / 8 |
+| Poklone: tokens opened with `Read` | 4,383 / 4,498 | 635 / 2,870 |
+| Poklone: uncached tokens | 47,683 / 18,120 | 51,353 / 20,555 |
+| Poklone: names found (of 7) | 7 / 7 | 7 / 7 |
+| `codegraph_explore` calls | – | JPA 1, 1. Poklone 2, 1 |
+
+- **Against the 30% bar:** no saving. On against off, cost was +8% and −4% in JPA, +4% and +7% in Poklone.
+- **Fewer turns, not fewer tokens.** Turns fell 20–62% in every pair and JPA's `Read` tokens went to 0. One `codegraph_explore` answer was 16–18k characters (about 4–6.5k tokens), uncached tokens rose 7–13%, and in Poklone the agent still opened files afterwards.
+- **Answers were no better.** Both arms found the same names: 7 and 6 of 7 in JPA (both arms missed `OrderRepository` in run 2), 7 of 7 in Poklone.
+- **Limits:** 2 runs per cell, so each gap is one or two pairs. Two small repos (54 and 69 source files), where grep and a few reads already finish in 7–13 turns. An index may pay in a larger codebase. One question each, scored by name matching, not by reading the answers for mistakes. The cost of part 2 was $1.42 at list price.
 
 #### Prior art, ranked by standing (3 Nov 2026)
 
