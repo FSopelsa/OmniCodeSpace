@@ -85,7 +85,7 @@ test('Codex saving changes only the part before the first table', () => {
     '',
     '[mcp_servers.x]',
     'command = "x"',
-    'model = "inner"',
+    '"model" = "inner"',
     '',
   ].join('\n')
   const now = readCodex(original)!

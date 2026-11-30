@@ -131,7 +131,9 @@ export function writeCodex(text: string, fields: CodexFields): string {
   if (text && !now) throw unsafe()
   const eol = text ? eolOf(text) : '\n'
   const lines = linesOf(text.replace(BOM, ''))
-  const end = codexHead(lines)!.end
+  const { keys, end } = codexHead(lines)!
+  // The reader skips quoted keys, which can alias the bare keys we write.
+  if ([...keys.keys()].some((key) => /^["']/.test(key))) throw unsafe()
   const head = lines.slice(0, end)
   for (const [field, key] of Object.entries(CODEX_KEYS) as [keyof CodexFields, string][]) {
     const value = values[field]

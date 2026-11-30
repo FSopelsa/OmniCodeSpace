@@ -87,6 +87,18 @@ test('a save or delete refuses when the file changed since it was listed', async
   assert.equal(saved.claude?.description, 'Mine')
 })
 
+test('saving refuses quoted TOML keys and leaves the agent file intact', async () => {
+  const where = { scope: 'user', name: 'quoted-model' } as const
+  const file = join(home, '.codex', 'agents', 'quoted-model.toml')
+  for (const key of ['"model"', "'model'", String.raw`"\u006Dodel"`]) {
+    const original = 'name = "quoted-model"\ndescription = "Teaches"\ndeveloper_instructions = "Teach."\n' + key + ' = "gpt-old"\n'
+    put(file, original)
+    const listed = await findAgent(where, home)
+    await assert.rejects(saveAgent(where, 'Codex', { ...fields, model: 'gpt-new' }, { stamp: listed.codex!.stamp }, home), /can't safely edit/)
+    assert.equal(readFileSync(file, 'utf8'), original)
+  }
+})
+
 test('required fields are enforced', async () => {
   await assert.rejects(saveAgent({ scope: 'user', name: 'quiet' }, 'Codex', { ...fields, instructions: ' ' }, { create: true }, home), /instructions/)
   await assert.rejects(saveAgent({ scope: 'user', name: 'quiet' }, 'Claude Code', { ...fields, description: ' ' }, { create: true }, home), /description/)
