@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
-import { createAgent, deleteAgent, findAgent, installAgent, listAgents, saveAgent } from '../server/agents.ts'
+import { createAgent, deleteAgent, findAgent, installAgent, isDefault, listAgents, saveAgent, setDefault } from '../server/agents.ts'
 
 const work = mkdtempSync(join(tmpdir(), 'omni-agents-'))
 const home = join(work, 'home')
@@ -16,7 +16,18 @@ function put(file: string, content: string | object) {
   writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content))
 }
 
-put(join(home, '.claude', 'settings.json'), { enabledPlugins: { 'p@market': true } })
+put(join(home, '.claude', 'settings.json'), { enabledPlugins: { 'p@market': true, 'quiet@synced': false } })
+// Synced from claude.ai: the manifest lists the current folders, and an older copy beside them is skipped.
+const synced = join(home, '.claude', 'plugins', 'synced', 'bucket')
+put(join(synced, 'manifest.json'), { plugins: [{ name: 'f1' }, { name: 'f2' }, { name: 'f3' }] })
+put(join(synced, 'f1', '.claude-plugin', 'plugin.json'), { name: 'cloud' })
+put(join(synced, 'f1', 'agents', 'planner.md'), '---\nname: planner\ndescription: Plans\n---\nPlan.\n')
+put(join(synced, 'f1~g2', '.claude-plugin', 'plugin.json'), { name: 'cloud' })
+put(join(synced, 'f1~g2', 'agents', 'old.md'), '---\nname: old\ndescription: Old\n---\nOld.\n')
+put(join(synced, 'f2', '.claude-plugin', 'plugin.json'), { name: 'quiet' })
+put(join(synced, 'f2', 'agents', 'hush.md'), '---\nname: hush\ndescription: Off in settings\n---\nHush.\n')
+put(join(synced, 'f3', '.claude-plugin', 'plugin.json'), { name: 'p' })
+put(join(synced, 'f3', 'agents', 'shadowed.md'), '---\nname: shadowed\ndescription: Loses to the installed p\n---\nNo.\n')
 put(join(home, '.claude', 'plugins', 'installed_plugins.json'), { plugins: { 'p@market': [{ scope: 'user', installPath: plugin }] } })
 put(join(plugin, 'agents', 'helper.md'), '---\nname: helper\ndescription: Helps\n---\nHelp.\n')
 put(join(home, '.claude', 'agents', 'reviewer.md'), '---\nname: reviewer\ndescription: My reviewer\n---\nReview my way.\n')
@@ -38,6 +49,29 @@ test('lists every scope, and the same name twice stays two rows', async () => {
   assert.deepEqual([x?.name, x?.repo, x?.codex?.instructions, x?.claude], ['x', repo, 'Do x.', undefined])
   const helper = all.find((a) => a.scope === 'plugin')
   assert.deepEqual([helper?.name, helper?.plugin, helper?.claude?.description], ['helper', 'p', 'Helps'])
+  assert.deepEqual(all.filter((a) => a.scope === 'plugin').map((a) => `${a.plugin}:${a.name}`).sort(), ['cloud:planner', 'p:helper'])
+})
+
+test('set as default writes the agent setting where Claude Code reads it, and unset clears only its own value', async () => {
+  const settings = join(home, '.claude', 'settings.json')
+  const helper = { scope: 'plugin' as const, plugin: 'p', name: 'helper' }
+  await setDefault(helper, true, home)
+  const written = JSON.parse(readFileSync(settings, 'utf8'))
+  assert.equal(written.agent, 'p:helper')
+  assert.equal(written.enabledPlugins['p@market'], true)
+  assert.equal(await isDefault(await findAgent(helper, home), home), true)
+
+  await setDefault({ scope: 'user', name: 'reviewer' }, false, home)
+  assert.equal(JSON.parse(readFileSync(settings, 'utf8')).agent, 'p:helper')
+  await setDefault(helper, false, home)
+  assert.equal('agent' in JSON.parse(readFileSync(settings, 'utf8')), false)
+
+  await saveAgent({ scope: 'project', repo, name: 'local' }, 'Claude Code', fields, { create: true }, home)
+  await setDefault({ scope: 'project', repo, name: 'local' }, true, home)
+  assert.equal(JSON.parse(readFileSync(join(repo, '.claude', 'settings.local.json'), 'utf8')).agent, 'local')
+  await assert.rejects(setDefault({ scope: 'project', repo, name: 'x' }, true, home), /Only Claude Code/)
+  await assert.rejects(setDefault({ scope: 'built-in', name: 'reviewer' }, true, home), /Install this agent first/)
+  rmSync(join(repo, '.claude', 'agents', 'local.md'))
 })
 
 test('an unreadable file lists read-only with its path', async () => {

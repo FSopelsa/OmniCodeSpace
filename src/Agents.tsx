@@ -35,7 +35,9 @@ const seedFrom = (v?: Version): Draft => ({ ...draftOf(v), model: '', effort: ''
 
 function Editor({ tool, draft, set, models, readOnly }: { tool: Tool; draft: Draft; set?: (d: Draft) => void; models: string[]; readOnly?: boolean }) {
   const id = useId()
-  const on = (key: keyof Draft) => (e: { target: { value: string } }) => set?.({ ...draft, [key]: e.target.value })
+  const fallback = useJson<Record<Tool, { model: string; effort: string }>>('/api/defaults').data?.[tool]
+  const yours = (value?: string) => (value ? `Empty means your default, ${value}.` : "Empty means the tool's default. Your settings don't name one.")
+  const on =(key: keyof Draft) => (e: { target: { value: string } }) => set?.({ ...draft, [key]: e.target.value })
   return (
     <div className="grid gap-3">
       <label className="grid gap-1 font-semibold">
@@ -44,14 +46,14 @@ function Editor({ tool, draft, set, models, readOnly }: { tool: Tool; draft: Dra
       </label>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="grid gap-1 font-semibold">
-          Model <span className={hint}>Empty means the tool's default.</span>
+          Model <span className={hint}>{yours(fallback?.model)}</span>
           <input value={draft.model} onChange={on('model')} readOnly={readOnly} list={`${id}-models`} className={input} />
           <datalist id={`${id}-models`}>{models.map((m) => <option key={m} value={m} />)}</datalist>
         </label>
         <label className="grid gap-1 font-semibold">
-          Effort <span className={hint}>Empty means the tool's default.</span>
+          Effort <span className={hint}>{yours(fallback?.effort)}</span>
           <select value={draft.effort} onChange={on('effort')} disabled={readOnly} className={input}>
-            <option value="">Tool's default</option>
+            <option value="">{fallback?.effort ? `Your default (${fallback.effort})` : "Tool's default"}</option>
             {EFFORTS.map((e) => <option key={e}>{e}</option>)}
           </select>
         </label>
@@ -167,6 +169,16 @@ function Detail({ agent, repos, models, mark, notice, onChange, onStart, onClone
   const builtIn = agent.scope === 'built-in'
   const missing = TOOLS.filter((t) => !versionOf(agent, t))
   const source = agent.claude ?? agent.codex
+  const where = agent.scope === 'project' ? `in ${repos.find((r) => r.path === agent.repo)?.name ?? agent.repo}` : 'in every project'
+  const makeDefault = async (on: boolean) => {
+    if (on && !confirm(`Start every new Claude Code session ${where} as ${fullName(agent)}? Its instructions replace Claude Code's own system prompt, and its tools and model apply. Runs Omni starts without an agent use it too.`)) return
+    try {
+      await post('/api/agents/default', { ...whereOf(agent), on })
+      onChange(on ? `${fullName(agent)} is now the default ${where}. New sessions start as it.` : `${fullName(agent)} is no longer the default.`)
+    } catch (e) {
+      onChange((e as Error).message)
+    }
+  }
   return (
     <div className="grid gap-4">
       <div>
@@ -178,7 +190,11 @@ function Detail({ agent, repos, models, mark, notice, onChange, onStart, onClone
       <div className="flex flex-wrap gap-2">
         <button onClick={() => onStart(whereOf(agent))} className={primary}>Start a run</button>
         {agent.scope === 'plugin' && <button onClick={() => onClone(agent)} className={button}>Clone</button>}
+        {!builtIn && agent.claude && (agent.isDefault
+          ? <button onClick={() => makeDefault(false)} className={button}>Stop using as default</button>
+          : <button onClick={() => makeDefault(true)} className={button}>Set as default</button>)}
       </div>
+      {agent.isDefault && <p className={hint}>Default {where}: new Claude Code sessions start as this agent.</p>}
       {TOOLS.map((t) => {
         const version = versionOf(agent, t)
         if (!version) return adding === t ? <VersionForm key={`add-${t}`} agent={agent} tool={t} seed={seedFrom(source)} models={models[t] ?? []} mark={mark} onChange={(n) => (setAdding(undefined), onChange(n))} /> : null
@@ -356,7 +372,7 @@ export function AgentsView({ repos, onStart, waiting }: { repos: Repo[]; onStart
                     <span className="min-w-0">
                       <span className="block truncate font-semibold">{fullName(a)}</span>
                       <span className="block truncate text-sm text-ink-2">{(a.claude ?? a.codex)?.description}</span>
-                      <span className="block text-sm text-ink-2">{[a.claude && 'Claude Code', a.codex && 'Codex'].filter(Boolean).join(', ')}</span>
+                      <span className="block text-sm text-ink-2">{[a.claude && 'Claude Code', a.codex && 'Codex', a.isDefault && 'default'].filter(Boolean).join(', ')}</span>
                     </span>
                   </button>
                 </li>

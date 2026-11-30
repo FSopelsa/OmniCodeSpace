@@ -10,7 +10,8 @@ import { claudePlugins, frontmatter, list, readJson } from './setup.ts'
 export type Scope = 'built-in' | 'user' | 'project' | 'plugin'
 export type Version = { tool: Tool; file: string; stamp: string; readable: boolean; description: string; model: string; effort: string; tools: string[]; instructions: string }
 // tool is a built-in's default tool.
-export type Agent = { name: string; scope: Scope; repo?: string; plugin?: string; tool?: Tool; claude?: Version; codex?: Version }
+// isDefault is filled in by the list route only: whether Claude Code starts sessions as this agent.
+export type Agent = { name: string; scope: Scope; repo?: string; plugin?: string; tool?: Tool; claude?: Version; codex?: Version; isDefault?: boolean }
 export type Where = { scope: Scope; repo?: string; plugin?: string; name: string }
 export type Fields = { description: string; model: string; effort: string; tools: string[]; instructions: string }
 
@@ -207,6 +208,43 @@ export async function deleteAgent(where: Where, tool: Tool, stamp: string, home 
   if (!version) throw fail(`This agent has no ${tool} file.`)
   if ((await stampOf(version.file)) !== stamp) throw stale(version.file)
   await unlink(version.file)
+}
+
+// Claude Code starts every session as the agent its `agent` setting names. Yours and plugin agents go in your user settings.
+// A project agent goes in that project's settings.local.json, which stays yours and uncommitted, since the agent exists only there.
+function defaultSlot(agent: Agent, home: string) {
+  const file = agent.scope === 'project' ? join(agent.repo!, '.claude', 'settings.local.json') : join(home, '.claude', 'settings.json')
+  return { file, value: agent.scope === 'plugin' ? `${agent.plugin}:${agent.name}` : agent.name }
+}
+
+async function readSettingsFile(file: string) {
+  const text = await readFile(file, 'utf8').catch(() => '')
+  if (!text.trim()) return {}
+  try {
+    return JSON.parse(text.replace(/^﻿/, ''))
+  } catch {
+    throw fail(`${file} isn't valid JSON, so Omni left it alone. Fix it and try again.`)
+  }
+}
+
+export async function isDefault(agent: Agent, home = homedir()) {
+  if (agent.scope === 'built-in' || !agent.claude) return false
+  const { file, value } = defaultSlot(agent, home)
+  return (await readSettingsFile(file).catch(() => ({}))).agent === value
+}
+
+// on: true makes the agent the default. on: false clears the setting, but only while it still names this agent.
+export async function setDefault(where: Where, on: boolean, home = homedir()) {
+  const agent = await findAgent(where, home)
+  if (agent.scope === 'built-in') throw fail('Install this agent first, then make the copy your default.')
+  if (!agent.claude) throw fail('Only Claude Code has a default agent. Add a Claude Code version first.')
+  const { file, value } = defaultSlot(agent, home)
+  const config = await readSettingsFile(file)
+  if (on) config.agent = value
+  else if (config.agent === value) delete config.agent
+  else return { on: false }
+  await replace(file, `${JSON.stringify(config, null, 2)}\n`)
+  return { on }
 }
 
 // Writes a built-in as ordinary agent files, without Omni's own keys, so each tool reads it as its own.
