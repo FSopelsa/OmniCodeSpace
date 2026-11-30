@@ -512,7 +512,7 @@ Asked for on 2026-11-05: visualization tools inside the app, flexible enough for
 
 2. **Make your own chart:** pick any dataset, get a chart chosen from its field types, change x, y, colour and mark, and save the spec.
 3. **File datasets:** CSV, JSON or JSONL dropped into `~/.omni/data/`, with size limits.
-4. **Hook events:** Claude Code's `Notification`, `Stop` and `PostToolUse` hooks append to `<git-common-dir>/omni/events.jsonl`. That gives real "waiting for you" lamps for chats you started yourself, and a collision matrix of worktrees and the files they change.
+4. **Hook events:** Claude Code's `Notification`, `Stop` and `PostToolUse` hooks append to `<git-common-dir>/omni/events.jsonl`. That gives real "waiting for you" lamps for chats you started yourself, and a collision matrix of worktrees and the files they change. **Built for the lamps, Claude Code only.** A per-PC switch in the app adds `UserPromptSubmit`, `PermissionRequest`, `Notification` and `Stop` hooks to `~/.claude/settings.json`. Chats outside a repo log to `~/.omni/events.jsonl`. `PostToolUse` waits for the collision view, and Codex for its `notify` setting; both are in `TODO.md`. Design: `docs/superpowers/specs/2026-11-30-event-log-design.md`.
 5. **Charts from agents:** an MCP tool or a spec in an order's report, drawn by the app, with the safeguards above.
 6. **DuckDB or Mosaic,** only if data outgrows memory.
 
@@ -560,7 +560,7 @@ Checked against the code on 2026-11-05, after the fixes in `docs/superpowers/pla
 
 - A branch label hides when there's no room for it. The commit list below always has the full names.
 - Only Claude Code and Codex logs are read, and repos are found two folders deep.
-- Lamps for chats you started yourself read the log: green while the agent has the turn, amber once it has ended its turn or you pressed Esc. Both go dark after 10 quiet minutes, so a chat waiting longer than that looks idle.
+- Lamps for chats you started yourself read the log: green while the agent has the turn, amber once it has ended its turn or you pressed Esc. With the hook switch on, a Claude chat waiting on a permission prompt is amber too, and stays amber until you answer. All other lamps go dark after 10 quiet minutes. After you allow a command, the lamp stays amber until that command finishes, because nothing is logged before then.
 - The API runs inside the Vite dev server, with no production build until step 15. Editing a server file keeps started runs and the page's token.
 - **A run has no time limit.** If the tool can't reach its API, it waits silently, as a Codex run did while your Headroom proxy on port 8787 was down. After 10 quiet minutes the run says so once and points at Stop.
 - **Orders arrive only while the app is open,** and at most every 5 minutes, unless you open the page or click Check now.

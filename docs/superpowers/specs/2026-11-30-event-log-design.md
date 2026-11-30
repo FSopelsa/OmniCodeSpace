@@ -55,7 +55,7 @@ The script imports only `node:fs`, `node:os` and `node:path`, so it starts fast.
 {"time":"2026-11-30T14:02:11.120Z","session":"<session_id>","event":"PermissionRequest"}
 ```
 
-`Notification` lines also carry `"type": "<notification_type>"`. The hook writes nothing else from the input.
+`Notification` lines also carry `"type": "<notification_type>"`. A hook fired inside a subagent adds `"agent": "<agent_id>"`, because that subagent's own log (`subagents/agent-<agent_id>.jsonl`) is where an answered prompt shows up. The hook writes nothing else from the input.
 
 To find the file, the script walks up from `cwd` to the first `.git`, without starting git:
 - When `.git` is a folder, that folder is the common dir.
@@ -68,7 +68,7 @@ It exports that lookup as `eventsFile(cwd)` for the reader. Any error is swallow
 
 - For each Claude Code session, `eventsFile(s.cwd)` gives the event file. Each file is read once per scan and cached by its mtime and size, like the logs.
 - shortcut: only the last 64 KB of each file is read, since live chats' events are near the end. Trim or rotate the file if lamps ever need older events.
-- **The rule:** compare the session's newest event with its newest log entry (`s.last`, taken from entry timestamps, not file time).
+- **The rule:** compare the session's newest event with its newest user or assistant entry (`s.said`, taken from entry timestamps, not file time). Changed after the real check: Claude Code also logs hook output and system notes, after `Stop` and around a prompt, and those don't mean the chat moved on.
   - When the event is the same age or newer, the event decides. `UserPromptSubmit` means working. `PermissionRequest`, `Notification` and `Stop` mean waiting.
   - When the log is newer, today's log guess decides. This is how answering a prompt turns the lamp green again: the tool's result gets logged after the event. It also covers Esc, which fires no `Stop`.
 - When the event says the chat is waiting on a prompt (`PermissionRequest` or `Notification`), `Session` gets `asking: true`. In `src/ui.tsx`, `sessionLamp` keeps an asking chat amber past the 10-minute limit. All other lamps still go dark after 10 quiet minutes.
@@ -104,5 +104,6 @@ On this PC, in a real Claude Code chat with the hooks on:
 
 ## Risks
 
-- A subagent's tool calls might go into the parent chat's log. If they do, a permission wait inside a subagent could turn the lamp green too early. The real-chat test should try this once.
+- A subagent's permission request carries the parent chat's session id, and its `agent_id`. The parent's log stays quiet both while the subagent waits and after you answer, so the reader also checks the subagent's own log. Found in review, then checked in a real run, where the event's `agent` matched the subagent's log name.
+- After you allow a command, the lamp stays amber until the command finishes. No hook fires at the moment you allow it, and the tool's result is only logged at the end.
 - A chat closed while a prompt is open stays amber until it drops out of the Roster's two-day window. `SessionEnd` could clear it later, if that turns out to bother you.
