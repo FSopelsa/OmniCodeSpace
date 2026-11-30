@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { CLI, disable, enable } from './enable.ts'
+import { EVENT_SCRIPT } from './event.ts'
 import { NO_HOOKS, failure, git } from './git.ts'
 
 const run = promisify(execFile)
@@ -120,27 +121,83 @@ export function installedOwner(home = homedir()): string {
   }
 }
 
+function readSettings(home: string): { settings: string; config: any } {
+  const settings = join(home, '.claude', 'settings.json')
+  if (!existsSync(settings)) return { settings, config: {} }
+  try {
+    return { settings, config: JSON.parse(readFileSync(settings, 'utf8')) }
+  } catch {
+    throw new Error(`${settings} isn't valid JSON, so it was left alone. Fix it and run this again.`)
+  }
+}
+
+function writeSettings(settings: string, config: any) {
+  mkdirSync(dirname(settings), { recursive: true })
+  writeFileSync(settings, `${JSON.stringify(config, null, 2)}\n`)
+}
+
+// The hook events behind the lamps of chats you started yourself. Notification only for the kinds that wait for you.
+export const EVENT_COMMAND = `node "${EVENT_SCRIPT}"`
+// StopFailure is how a turn ends on an API error, in place of Stop.
+const EVENTS = ['UserPromptSubmit', 'PermissionRequest', 'Notification', 'Stop', 'StopFailure']
+const NOTIFY = 'permission_prompt|elicitation_dialog|elicitation_url_dialog'
+const isEventHook = (hook: any) => typeof hook?.command === 'string' && hook.command.includes('server/event.ts')
+const eventHooks = (config: any, event: string): any[] => (config.hooks?.[event] ?? []).flatMap((group: any) => group.hooks ?? []).filter(isEventHook)
+
+export function eventsOn(home = homedir()) {
+  try {
+    const { config } = readSettings(home)
+    return EVENTS.some((event) => eventHooks(config, event).length > 0)
+  } catch {
+    return false
+  }
+}
+
+export async function installEvents(home = homedir()): Promise<{ changed: string[] }> {
+  const { settings, config } = readSettings(home)
+  let changed = false
+  for (const event of EVENTS) {
+    const old = eventHooks(config, event)
+    // An entry from a checkout in another folder points at the old script.
+    for (const hook of old.filter((hook) => hook.command !== EVENT_COMMAND)) {
+      hook.command = EVENT_COMMAND
+      changed = true
+    }
+    if (old.length) continue
+    ;((config.hooks ??= {})[event] ??= []).push({ ...(event === 'Notification' ? { matcher: NOTIFY } : {}), hooks: [{ type: 'command', command: EVENT_COMMAND, async: true }] })
+    changed = true
+  }
+  if (changed) writeSettings(settings, config)
+  return { changed: changed ? ['~/.claude/settings.json'] : [] }
+}
+
+export async function removeEvents(home = homedir()): Promise<{ changed: string[] }> {
+  const { settings, config } = readSettings(home)
+  let changed = false
+  for (const event of EVENTS) {
+    const groups: any[] | undefined = config.hooks?.[event]
+    if (!Array.isArray(groups) || !groups.some((group) => group.hooks?.some(isEventHook))) continue
+    const kept = groups.map((group) => ({ ...group, hooks: (group.hooks ?? []).filter((hook: any) => !isEventHook(hook)) })).filter((group) => group.hooks.length)
+    if (kept.length) config.hooks[event] = kept
+    else delete config.hooks[event]
+    changed = true
+  }
+  if (changed) writeSettings(settings, config)
+  return { changed: changed ? ['~/.claude/settings.json'] : [] }
+}
+
 // Once per PC: a user-wide Claude Code hook and a Codex note that run omni auto at every session start. Both are the owner's own files, so everything else in them stays.
 export async function install(owner: string, home = homedir()): Promise<{ changed: string[] }> {
   if (!LOGIN.test(owner)) throw new Error("That isn't a GitHub login.")
   const changed: string[] = []
 
-  const settings = join(home, '.claude', 'settings.json')
-  let config: any = {}
-  if (existsSync(settings)) {
-    try {
-      config = JSON.parse(readFileSync(settings, 'utf8'))
-    } catch {
-      throw new Error(`${settings} isn't valid JSON, so it was left alone. Fix it and run this again.`)
-    }
-  }
+  const { settings, config } = readSettings(home)
   const command = `node "${CLI}" auto --agent claude-code --owner ${owner}`
   const old = hooksOf(config).find((hook) => hook.command?.includes(' auto --agent claude-code'))
   if (old?.command !== command) {
     if (old) old.command = command
     else ((config.hooks ??= {}).SessionStart ??= []).push({ hooks: [{ type: 'command', command, timeout: 30 }] })
-    mkdirSync(dirname(settings), { recursive: true })
-    writeFileSync(settings, `${JSON.stringify(config, null, 2)}\n`)
+    writeSettings(settings, config)
     changed.push('~/.claude/settings.json')
   }
 

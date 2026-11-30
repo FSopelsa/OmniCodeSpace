@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { LOGIN, check, install, installedOwner, ownerOf, readState, skip, turnOff, turnOn } from '../server/everywhere.ts'
+import { EVENT_COMMAND, LOGIN, check, eventsOn, install, installEvents, installedOwner, ownerOf, readState, removeEvents, skip, turnOff, turnOn } from '../server/everywhere.ts'
 import { git } from '../server/git.ts'
 
 const CLI = join(import.meta.dirname, '..', 'server', 'cli.ts')
@@ -326,4 +326,51 @@ test('setup leaves a settings file that is not valid JSON alone', async () => {
   writeFileSync(join(home, '.claude', 'settings.json'), '{ "theme": ')
   await assert.rejects(install('FSopelsa', home), /isn't valid JSON, so it was left alone/)
   assert.equal(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'), '{ "theme": ')
+})
+
+const EVENTS = ['UserPromptSubmit', 'PermissionRequest', 'Notification', 'Stop', 'StopFailure']
+const settingsIn = (home: string) => JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'))
+const commandsOf = (groups: any[] = []): string[] => groups.flatMap((group) => group.hooks.map((hook: any) => hook.command))
+
+test('events switch adds its hook entries once and keeps the rest', async () => {
+  const home = join(work, 'home-events')
+  mkdirSync(join(home, '.claude'), { recursive: true })
+  writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ theme: 'dark', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'mine' }] }] } }))
+  await install('FSopelsa', home)
+  assert.equal(eventsOn(home), false)
+  assert.equal((await installEvents(home)).changed.length, 1)
+  assert.deepEqual((await installEvents(home)).changed, [])
+
+  const config = settingsIn(home)
+  for (const event of EVENTS) {
+    const ours = config.hooks[event].flatMap((group: any) => group.hooks).filter((hook: any) => hook.command === EVENT_COMMAND)
+    assert.equal(ours.length, 1, event)
+    assert.equal(ours[0].async, true, event)
+  }
+  assert.equal(config.hooks.Notification[0].matcher, 'permission_prompt|elicitation_dialog|elicitation_url_dialog')
+  assert.ok(commandsOf(config.hooks.Stop).includes('mine'))
+  assert.equal(config.theme, 'dark')
+  assert.equal(installedOwner(home), 'FSopelsa')
+  assert.equal(eventsOn(home), true)
+})
+
+test('events switch off removes only its entries', async () => {
+  const home = join(work, 'home-events')
+  assert.equal((await removeEvents(home)).changed.length, 1)
+  assert.deepEqual((await removeEvents(home)).changed, [])
+  const config = settingsIn(home)
+  assert.deepEqual(commandsOf(config.hooks.Stop), ['mine'])
+  for (const event of ['UserPromptSubmit', 'PermissionRequest', 'Notification', 'StopFailure']) assert.ok(!(event in config.hooks), event)
+  assert.equal(installedOwner(home), 'FSopelsa')
+  assert.equal(eventsOn(home), false)
+})
+
+test('events switch leaves a settings file that is not valid JSON alone', async () => {
+  const home = join(work, 'home-events-broken')
+  mkdirSync(join(home, '.claude'), { recursive: true })
+  writeFileSync(join(home, '.claude', 'settings.json'), '{ "theme": ')
+  await assert.rejects(installEvents(home), /isn't valid JSON, so it was left alone/)
+  await assert.rejects(removeEvents(home), /isn't valid JSON, so it was left alone/)
+  assert.equal(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'), '{ "theme": ')
+  assert.equal(eventsOn(home), false)
 })

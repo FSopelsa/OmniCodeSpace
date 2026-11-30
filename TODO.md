@@ -19,6 +19,9 @@
 - [ ] Review: show non-ASCII conflict file names unescaped (core.quotePath=false)
 - [ ] Tests: cover removing an order run's folder, and the merge check in an empty checkout
 - [ ] Lamps: a Claude chat that ends in a local slash command shows Working until it goes quiet
+- [ ] Event log: add a PostToolUse hook that logs the files each chat changes, once the view of worktrees touching the same files is built (PLAN.md data step 4)
+- [ ] Event log: Codex events through the notify setting in ~/.codex/config.toml
+- [ ] Runs: append each new line to a .jsonl record instead of rewriting the whole <id>.json every 2 seconds, if long runs make saving slow
 - [ ] Codex: turn repos on from Codex sessions too, if its sandbox ever allows .git writes
 - [ ] On everywhere: skip a gitignored AGENTS.md or CLAUDE.md in the notes commit instead of failing and leaving the other note staged
 - [ ] On everywhere: Turn off deletes and commits a CLAUDE.md that holds only @AGENTS.md even when you wrote it; remember in git config that enable created it

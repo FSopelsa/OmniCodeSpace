@@ -6,7 +6,7 @@ import { homedir, hostname } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { catchup, findRepos, history, repoDetail, repoSummary, worktrees } from './git.ts'
 import { ORDER_BRANCH, checkOrders, dismissOrder, runOrder, sendOrder } from './orders.ts'
-import { guessLogin, install, installedOwner, readState, skip, turnOff, turnOn } from './everywhere.ts'
+import { eventsOn, guessLogin, install, installEvents, installedOwner, readState, removeEvents, skip, turnOff, turnOn } from './everywhere.ts'
 import { schedules } from './schedules.ts'
 import { allSessions, claudeLimits, codexLimits, lastScan, projectOf, sessionsIn } from './sessions.ts'
 import { readBand } from './band.ts'
@@ -86,7 +86,7 @@ async function route(url: URL) {
     case '/everywhere': {
       // gh is only asked while there is nothing set up to read the login from.
       const owner = installedOwner()
-      return { owner, guess: owner ? '' : await guessLogin() }
+      return { owner, guess: owner ? '' : await guessLogin(), events: eventsOn() }
     }
     case '/roster': {
       const [repos, sessions] = await Promise.all([findRepos(roots()), allSessions()])
@@ -177,6 +177,10 @@ async function write(path: string, body: any, req: IncomingMessage) {
       return {}
     case '/everywhere/off':
       return turnOff(await knownRepo(body.repo))
+    case '/everywhere/events/on':
+      return installEvents()
+    case '/everywhere/events/off':
+      return removeEvents()
     case '/everywhere/setup':
       return install(String(body.owner ?? ''))
     case '/orders/check':

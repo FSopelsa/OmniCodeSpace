@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { Session } from '../server/sessions.ts'
+import { isLive, sessionLamp } from './lamp.ts'
+
+export { isLive, sessionLamp }
 
 export function useJson<T>(url: string | null, every = 0) {
   const [state, setState] = useState<{ url?: string; data?: T; error?: string }>({})
@@ -33,9 +36,6 @@ export function ago(date: string) {
 }
 export const clock = (date: Date | string) => new Date(date).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 export const count = (n: number) => n.toLocaleString('en')
-export const isLive = (s: Session) => Date.now() - Date.parse(s.last) < 10 * 60 * 1000
-// Green while the agent has the turn, amber once it has handed it back. Both go dark after 10 quiet minutes.
-export const sessionLamp = (s: Session): keyof typeof LAMPS => (!isLive(s) ? 'off' : s.turnOver ? 'wait' : 'run')
 export const busiest = (sessions: Session[]) => (['run', 'wait'] as const).find((l) => sessions.some((s) => sessionLamp(s) === l)) ?? 'off'
 export const LAMP_LABEL = { run: 'Working', wait: 'Waiting for you', off: undefined }
 export const sessionName = (s: Session) => s.title || `Session ${s.id.slice(0, 8)}`

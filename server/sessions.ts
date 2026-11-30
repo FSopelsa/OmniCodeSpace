@@ -1,8 +1,9 @@
 import { createReadStream, existsSync } from 'node:fs'
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { open, readdir, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { eventsFile, type Event } from './event.ts'
 
 export type Session = {
   tool: 'Claude Code' | 'Codex'
@@ -24,6 +25,10 @@ export type Session = {
   parent: string
   // True when the log's last turn ended, or was interrupted, so the chat waits for you.
   turnOver: boolean
+  // True when a hook event says the chat waits on a permission prompt or a question, which the log can't show.
+  asking?: boolean
+  // The newest user or assistant entry. Hook output and system notes are logged too, but they don't mean the chat moved on.
+  said?: string
   // The plan usage Codex logged most recently in this session.
   limits?: Limits
 }
@@ -70,6 +75,7 @@ export async function readClaude(file: string): Promise<Session> {
     // Written when a session starts with --agent.
     if (e.type === 'agent-setting' && e.agentSetting) s.agent = e.agentSetting
     if (e.timestamp) track(s, e.timestamp)
+    if ((e.type === 'user' || e.type === 'assistant') && e.timestamp > (s.said ?? '')) s.said = e.timestamp
     if (e.cwd) s.cwd = e.cwd
     if (e.gitBranch) s.branch = e.gitBranch
     if (e.type === 'custom-title' && e.customTitle) s.title = e.customTitle
@@ -173,7 +179,69 @@ export async function allSessions(home = homedir()) {
   ])
   const sessions = results.flatMap((r) => (r.status === 'fulfilled' && r.value.cwd ? [r.value] : []))
   lastScan = { files: results.length, unread: results.length - sessions.length }
-  return sessions.sort((a, b) => b.last.localeCompare(a.last))
+  return (await withEvents(sessions, home)).sort((a, b) => b.last.localeCompare(a.last))
+}
+
+// The newer of a chat's last hook event and its last user or assistant entry decides. Answering a prompt logs the tool's result after the event, so the log takes over again.
+// A subagent's prompt is answered in the subagent's own log, so either log moving on counts.
+export function applyEvent(s: Session, e: Event | undefined, sub?: Session): Session {
+  if (!e || [s, sub].some((x) => x && Date.parse(e.time) < Date.parse(x.said ?? x.last))) return s
+  if (e.event === 'UserPromptSubmit') return { ...s, turnOver: false, asking: false }
+  if (e.event === 'Stop' || e.event === 'StopFailure') return { ...s, turnOver: true, asking: false }
+  if (e.event === 'PermissionRequest' || e.event === 'Notification') return { ...s, turnOver: true, asking: true }
+  return s
+}
+
+const eventCache = new Map<string, { stamp: string; events: Map<string, Event> }>()
+
+// The newest hook event per session in one events file.
+export async function readEvents(file: string) {
+  const info = await stat(file).catch(() => null)
+  if (!info) return new Map<string, Event>()
+  const stamp = `${info.mtimeMs}:${info.size}`
+  const hit = eventCache.get(file)
+  if (hit?.stamp === stamp) return hit.events
+  // shortcut: reads only the last 64 KB, trim or rotate the file if lamps ever need older events.
+  const start = Math.max(0, info.size - 65_536)
+  const handle = await open(file)
+  const buffer = Buffer.alloc(info.size - start)
+  const { bytesRead } = await handle.read(buffer, 0, buffer.length, start).finally(() => handle.close())
+  const lines = buffer.subarray(0, bytesRead).toString('utf8').split('\n')
+  // Reading from partway in starts mid-line.
+  if (start > 0) lines.shift()
+  const events = new Map<string, Event>()
+  for (const line of lines) {
+    try {
+      const e = JSON.parse(line)
+      if (e.session && e.time && e.time >= (events.get(e.session)?.time ?? '')) events.set(e.session, e)
+    } catch {
+      // A line still being written, or one that isn't JSON.
+    }
+  }
+  eventCache.set(file, { stamp, events })
+  return events
+}
+
+// Only chats the Roster still shows (two days) need events, and a subagent's events carry its parent's session id.
+async function withEvents(sessions: Session[], home: string) {
+  const since = Date.now() - 2 * 86_400_000
+  const files = new Map<string, Promise<Map<string, Event>>>()
+  const byId = new Map(sessions.map((s) => [s.id, s]))
+  return Promise.all(
+    sessions.map(async (s) => {
+      if (s.tool !== 'Claude Code' || s.parent || Date.parse(s.last) < since) return s
+      let file: string
+      try {
+        file = eventsFile(s.cwd, home)
+      } catch {
+        return s
+      }
+      if (!files.has(file)) files.set(file, readEvents(file).catch(() => new Map<string, Event>()))
+      const e = (await files.get(file)!).get(s.id)
+      // A subagent's log is named agent-<its id>.
+      return applyEvent(s, e, e?.agent ? byId.get(`agent-${e.agent}`) : undefined)
+    }),
+  )
 }
 
 // The newest Codex reading in any log.
