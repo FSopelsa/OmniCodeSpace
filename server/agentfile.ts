@@ -105,7 +105,13 @@ function codexHead(lines: string[]) {
 export function readCodex(text: string): CodexFields | null {
   const t = text.replace(BOM, '')
   if (!codexHead(linesOf(t))) return null
-  const top = toml(t).get('')!
+  let top: Record<string, string>
+  try {
+    top = toml(t).get('')!
+  } catch {
+    // A quoted value with a bad escape, such as "\q", can't be read, so the file is shown read-only.
+    return null
+  }
   return { name: top.name ?? '', description: top.description ?? '', model: top.model ?? '', effort: top.model_reasoning_effort ?? '', instructions: top.developer_instructions ?? '' }
 }
 

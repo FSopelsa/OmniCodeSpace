@@ -26,3 +26,4 @@
 - [ ] Reports: /api/runs/cards runs several git commands per card on every poll, so many old run records slow it down
 - [ ] Agents: a Codex agent whose effort is outside low..max (such as minimal) can't be started from the app
 - [ ] Reports: the fix report paragraph is written twice, in server/cards.ts (OUTCOME_ASK) and in the Fix task in src/Runs.tsx
+- [ ] Setup: a quoted TOML value with an unknown backslash escape in config.toml or a Codex agent file makes /api/setup fail for the whole repo view, since toml() throws; the Agents page already shows such a file read-only

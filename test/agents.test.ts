@@ -41,6 +41,12 @@ test('lists every scope, and the same name twice stays two rows', async () => {
 })
 
 test('an unreadable file lists read-only with its path', async () => {
+  // A bad escape in a quoted value is unreadable too, and must not take the rest of the list with it.
+  const badEscape = join(home, '.codex', 'agents', 'bad.toml')
+  put(badEscape, 'name = "bad"\ndescription = "\\q"\ndeveloper_instructions = "Hi"\n')
+  const all = await listAgents([], home)
+  assert.equal(all.find((a) => a.codex?.file === badEscape)?.codex?.readable, false)
+  rmSync(badEscape)
   const broken = (await listAgents([], home)).find((a) => a.name === 'broken')
   assert.equal(broken?.claude?.readable, false)
   assert.equal(broken?.claude?.file, join(home, '.claude', 'agents', 'broken.md'))

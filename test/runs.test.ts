@@ -479,6 +479,8 @@ test('commit and push commits the worktree and pushes the branch', async () => {
     const run = await finished('Fix the bug\n\nWith details below.')
     writeFileSync(join(run.worktree, 'fixed.txt'), 'x\n')
     writeFileSync(join(run.worktree, 'review.md'), 'the report stays out\n')
+    // Staged already, by the agent or by hand, it still stays out of the commit.
+    await git(run.worktree, 'add', 'review.md')
     const done = await commitAndPush(run.id)
     assert.deepEqual([done.committed, done.pushed], [true, true])
     const message = await git(run.worktree, 'log', '-1', '--format=%B')

@@ -443,6 +443,8 @@ export async function commitAndPush(id: unknown) {
   const as = worker.agent ? ` as ${worker.agent.replace(/^[^/]+\//, '')}` : ''
   // No hooks: a branch can track its own hooks folder, and an agent wrote this branch.
   await git(run.worktree, ...NO_HOOKS, 'add', '-A', '--', '.', ':!review.md')
+  // Unstages a review.md the agent or you staged earlier, and keeps the file itself.
+  await git(run.worktree, 'reset', '-q', '--', 'review.md')
   const committed = Boolean(await git(run.worktree, 'diff', '--cached', '--name-only'))
   if (committed) await git(run.worktree, ...NO_HOOKS, 'commit', '-q', '-m', line, '-m', `Agent: ${worker.tool}${as}, committed from OmniCodeSpace\nWhy: ${line}`)
   const saved = committed ? 'Committed. ' : ''
