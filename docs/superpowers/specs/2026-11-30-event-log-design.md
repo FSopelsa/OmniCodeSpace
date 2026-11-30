@@ -44,6 +44,7 @@ The hooks are installed user-wide in `~/.claude/settings.json`. Each one runs wi
 | `PermissionRequest` | none | waiting for you |
 | `Notification` | `permission_prompt\|elicitation_dialog\|elicitation_url_dialog` | waiting for you |
 | `Stop` | none | turn over |
+| `StopFailure` | none | turn over, when an API error ends the turn (added after review) |
 
 I added `PermissionRequest` because Claude Code's docs say a `permission_prompt` notification fires only after the prompt has waited about 6 seconds. In a terminal it also fires only when you seem to be away. `PermissionRequest` fires at once. The `Notification` entry stays, because it is the only event for a sandboxed network prompt, and for MCP questions (elicitation).
 
