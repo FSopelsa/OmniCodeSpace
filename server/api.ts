@@ -11,7 +11,8 @@ import { schedules } from './schedules.ts'
 import { allSessions, claudeLimits, codexLimits, lastScan, projectOf, sessionsIn } from './sessions.ts'
 import { readBand } from './band.ts'
 import { cards } from './cards.ts'
-import { answerRun, askRun, checkRun, commitAndPush, listRuns, loadRuns, removeRun, reviewRun, seeRun, startRun, stopRun, watchRun } from './runs.ts'
+import { answerRun, askRun, checkRun, commitAndPush, getRun, listRuns, loadRuns, removeRun, reviewRun, seeRun, startRun, stopRun, watchRun } from './runs.ts'
+import { rateRun, readRatings } from './ratings.ts'
 import { createAgent, deleteAgent, installAgent, listAgents, saveAgent, type Where } from './agents.ts'
 import { readJson, setup } from './setup.ts'
 import { remotes, stack } from './stack.ts'
@@ -115,6 +116,8 @@ async function route(url: URL) {
       return listAgents(await findRepos(roots()))
     case '/models':
       return models()
+    case '/ratings':
+      return readRatings()
     case '/runs':
       await loadRuns(await findRepos(roots()))
       return listRuns()
@@ -162,6 +165,8 @@ async function write(path: string, body: any, req: IncomingMessage) {
       return stopRun(body.id)
     case '/runs/seen':
       return seeRun(body.id)
+    case '/runs/rate':
+      return rateRun(getRun(body.id), body.stars)
     case '/runs/check':
       return checkRun(body.id, self)
     case '/runs/push':

@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { api, token } from '../server/api.ts'
+import type { Run } from '../server/runs.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'omni-root-'))
 mkdirSync(join(root, 'shop', '.git'), { recursive: true })
 mkdirSync(join(root, 'plain'))
 process.env.OMNI_ROOTS = root
+process.env.OMNI_RATINGS = join(root, 'ratings.json')
 after(() => rmSync(root, { recursive: true, force: true }))
 
 function call(url: string, headers: Record<string, string> = { host: '127.0.0.1:5173' }, method = 'GET', text = '') {
@@ -39,6 +41,28 @@ test('writes need the page token, and other methods are refused', async () => {
 })
 
 const send = (url: string, body: object) => call(url, { host: '127.0.0.1:5173', 'x-omni-token': token }, 'POST', JSON.stringify(body))
+
+test('run ratings use the page token and can be read back', async () => {
+  const repo = join(root, 'shop')
+  const dir = join(repo, '.git', 'omni', 'runs')
+  const run: Run = {
+    id: 'rated', tool: 'Codex', repo, project: 'shop', branch: 'task', worktree: repo, base: 'main',
+    task: 'Private task', model: 'asked-model', status: 'failed', started: '2026-11-30T10:00:00Z',
+    ended: '2026-11-30T10:05:00Z', ask: '', lines: [],
+    used: { model: 'logged-model', effort: 'high', tokens: null, from: 'log' },
+  }
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, `${run.id}.json`), JSON.stringify(run))
+  assert.equal((await call('/runs')).status, 200)
+  const request = { id: run.id, stars: 4 }
+  assert.equal((await call('/runs/rate', undefined, 'POST', JSON.stringify(request))).status, 403)
+  assert.deepEqual(await call('/ratings'), { status: 200, body: {} })
+  assert.equal((await send('/runs/rate', { ...request, id: 'missing' })).status, 404)
+  const rated = await send('/runs/rate', request)
+  assert.equal(rated.status, 200)
+  assert.deepEqual([rated.body.stars, rated.body.model], [4, 'logged-model'])
+  assert.deepEqual(await call('/ratings'), { status: 200, body: { [run.id]: rated.body } })
+})
 
 test('order routes are writes, so they need the page token, and take only order branches', async () => {
   for (const route of ['/orders/check', '/orders/run', '/orders/send']) assert.equal((await call(route, undefined, 'POST')).status, 403, route)

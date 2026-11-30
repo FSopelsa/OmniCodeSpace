@@ -102,7 +102,7 @@
 - Produces: `rateRun(run: Run, stars: number, file?: string, sessions?: () => Promise<Session[]>): Promise<Rating>`
 - Produces: `agentKey(run: Run): string`. It gives `run.agent` with the repo spliced in for `project/<name>`: `project/<repo>/<name>`. `plugin/<p>:<n>` becomes `plugin/<p>/<n>`. A run without an agent gives `''`.
 
-- [ ] **Step 1: Write the failing tests** in `test/ratings.test.ts`, with a temp file:
+- [x] **Step 1: Write the failing tests** in `test/ratings.test.ts`, with a temp file:
   - `saves a rating with the date and what really ran`.
   - `rating again replaces the stars and the date`.
   - `refuses stars that aren't a whole number from 1 to 5`: `0`, `6`, `2.5`, `'3'`.
@@ -111,16 +111,16 @@
   - `agentKey adds the repo to a project agent and slashes a plugin agent`.
   - `a run saved before used existed is looked up when rated`: stub `sessions`.
 
-- [ ] **Step 2:** Run `npm test`. Expected: FAIL.
+- [x] **Step 2:** Run `npm test`. Expected: FAIL.
 
-- [ ] **Step 3: Implement** `server/ratings.ts`.
+- [x] **Step 3: Implement** `server/ratings.ts`.
   - `ratingsFile()` = `process.env.OMNI_RATINGS ?? join(homedir(), '.omni', 'ratings.json')`. Write atomically, as in the global constraints.
   - **API:**
     - `GET /ratings` returns `readRatings()`.
     - `POST /runs/rate { id, stars }` finds the run as other `/runs/*` writes do, then calls `rateRun`.
   - **`RunPanel`:** a `fieldset` with legend "How good was the result?" and five `input type=radio` labelled "1 star" … "5 stars". It shows "Rated N on <date>", and "Ran <model>, <effort>", or "model not recorded". A save error goes in `role="alert"`.
 
-- [ ] **Step 4:** Run `npm test` and `npm run check`. Expected: PASS.
+- [x] **Step 4:** Run `npm test` and `npm run check`. Expected: PASS.
 
 ### Task 3: Fetch, cache and map benchmark data
 

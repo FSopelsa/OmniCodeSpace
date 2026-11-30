@@ -376,6 +376,7 @@ function find(id: unknown) {
 }
 
 export const listRuns = () => [...runs.values()].map(({ run }) => ({ ...run, lines: [] })).sort((a, b) => b.started.localeCompare(a.started))
+export const getRun = (id: unknown) => find(id).run
 
 export function stopRun(id: unknown) {
   const live = find(id)
