@@ -12,7 +12,6 @@ export type Session = {
   log: string
   title: string
   model: string
-  // Codex logs the reasoning effort with each turn. Claude Code doesn't log it.
   effort: string
   cwd: string
   branch: string
@@ -82,7 +81,10 @@ export async function readClaude(file: string): Promise<Session> {
     if (e.type === 'agent-name' && e.agentName) s.title ||= e.agentName
     // Esc logs a user entry, so an interrupted chat waits for you too.
     if (e.type === 'user') s.turnOver = String(firstText(e.message?.content)).startsWith('[Request interrupted')
-    if (e.type === 'assistant') s.turnOver = e.message?.stop_reason === 'end_turn'
+    if (e.type === 'assistant') {
+      s.turnOver = e.message?.stop_reason === 'end_turn'
+      if (typeof e.effort === 'string') s.effort = e.effort
+    }
     if (e.type !== 'assistant' || !e.message?.usage) return
     if (e.message.model && e.message.model !== '<synthetic>') s.model = e.message.model
     // One reply is logged once per content block, each carrying the same usage.

@@ -7,6 +7,8 @@ import { createInterface } from 'node:readline'
 import { OUTCOME_ASK, findings, parseOutcome, type Outcome } from './cards.ts'
 import { NO_HOOKS, REJECTED, failure, git, rev } from './git.ts'
 import { EFFORTS, NAME, claudeDefinition, findAgent, withInstructions, type Where } from './agents.ts'
+import { allSessions } from './sessions.ts'
+import { findUsed, type Used } from './used.ts'
 
 export type Tool = 'Claude Code' | 'Codex'
 export type Line = { kind: 'say' | 'tool' | 'error' | 'note'; text: string }
@@ -20,6 +22,8 @@ export type Run = {
   base: string
   task: string
   model: string
+  effort?: string
+  used?: Used
   status: 'running' | 'waiting' | 'finished' | 'failed' | 'stopped'
   started: string
   ended: string
@@ -159,7 +163,7 @@ function update(live: Live, change: Partial<Run> = {}, ...lines: Line[]) {
   if (!lines.length && !Object.keys(change).length) return
   Object.assign(live.run, change)
   live.run.lines.push(...lines)
-  if (change.status || Date.now() - live.saved > 2000) save(live)
+  if (change.status || change.used || Date.now() - live.saved > 2000) save(live)
   for (const listener of live.listeners) listener()
 }
 
@@ -227,7 +231,7 @@ type StartOptions = {
   order?: Run['order']
   // The agent to run as. The server reads its definition again itself, from the folders it knows.
   agent?: Where
-  // Where user-level agents are looked for, for tests.
+  // Where user-level agents and session logs are looked for, for tests.
   home?: string
   // An ended run whose folder and branch this run carries on in, such as fixing what a review found.
   after?: unknown
@@ -305,7 +309,7 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
 
   // claude -p uses an API key over your subscription whenever one is set.
   const bills: Line[] = tool === 'Claude Code' ? [{ kind: 'note', text: process.env.ANTHROPIC_API_KEY ? 'Bills your API key, because ANTHROPIC_API_KEY is set.' : 'Uses your Claude Code login.' }] : []
-  const run: Run = { id, tool, repo, project: basename(repo), branch, worktree, base, task, model, status: 'running', started: new Date().toISOString(), ended: '', ask: '', lines: [...notes, ...bills], order, seen: '', ...(opts.after ? { after: String(opts.after) } : {}), ...(opts.readOnly ? { check: true } : {}), agent: agent && (agent.scope === 'plugin' ? `plugin/${agent.plugin}:${agent.name}` : `${agent.scope}/${agent.name}`) }
+  const run: Run = { id, tool, repo, project: basename(repo), branch, worktree, base, task, model, effort: version?.effort ?? '', status: 'running', started: new Date().toISOString(), ended: '', ask: '', lines: [...notes, ...bills], order, seen: '', ...(opts.after ? { after: String(opts.after) } : {}), ...(opts.readOnly ? { check: true } : {}), agent: agent && (agent.scope === 'plugin' ? `plugin/${agent.plugin}:${agent.name}` : `${agent.scope}/${agent.name}`) }
   const live: Live = { run, key: randomBytes(16).toString('hex'), file: join(repo, '.git', 'omni', 'runs', `${id}.json`), saved: 0, quietSince: Date.now(), warned: false, listeners: new Set() }
   runs.set(id, live)
   save(live)
@@ -343,6 +347,11 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
     const outcome = parseOutcome(said)
     const refused = live.run.lines.some((l) => l.text.startsWith('Refused by your Claude Code permission rules'))
     update(live, { status, ended, ask: '', ...(outcome.length && { outcome }), ...(refused && { refused }) }, ...tail)
+    void allSessions(opts.home)
+      .then((sessions) => {
+        if (runs.get(run.id) === live) update(live, { used: findUsed(run, sessions) })
+      })
+      .catch(() => {})
   })
   return run
 }
