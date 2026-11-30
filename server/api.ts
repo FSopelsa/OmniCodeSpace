@@ -12,7 +12,7 @@ import { allSessions, claudeLimits, codexLimits, lastScan, projectOf, sessionsIn
 import { readBand } from './band.ts'
 import { cards } from './cards.ts'
 import { answerRun, askRun, checkRun, commitAndPush, listRuns, loadRuns, removeRun, reviewRun, seeRun, startRun, stopRun, watchRun } from './runs.ts'
-import { createAgent, deleteAgent, installAgent, isDefault, listAgents, saveAgent, setDefault, type Where } from './agents.ts'
+import { createAgent, deleteAgent, installAgent, listAgents, markDefaults, saveAgent, setDefault, type Where } from './agents.ts'
 import { defaults, readJson, setup } from './setup.ts'
 import { remotes, stack } from './stack.ts'
 import { editTodo, shareTodo, todo } from './todo.ts'
@@ -111,8 +111,10 @@ async function route(url: URL) {
     }
     case '/todo':
       return todo(await knownRepo(path))
-    case '/agents':
-      return Promise.all((await listAgents(await findRepos(roots()))).map(async (a) => ({ ...a, isDefault: await isDefault(a) })))
+    case '/agents': {
+      const repos = await findRepos(roots())
+      return markDefaults(await listAgents(repos), repos)
+    }
     case '/models':
       return models()
     case '/defaults':
@@ -155,7 +157,7 @@ async function write(path: string, body: any, req: IncomingMessage) {
       await deleteAgent(await where(body), body.tool, String(body.stamp ?? ''))
       return {}
     case '/agents/default':
-      return setDefault(await where(body), body.on === true)
+      return setDefault(await where(body), body.on === true, body.in ? await knownRepo(body.in) : '')
     case '/agents/install':
       return installAgent(String(body.name ?? ''), { scope: body.scope, ...(body.scope === 'project' && { repo: await knownRepo(body.repo) }) }, body.tools)
     case '/todo':

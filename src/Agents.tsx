@@ -169,12 +169,16 @@ function Detail({ agent, repos, models, mark, notice, onChange, onStart, onClone
   const builtIn = agent.scope === 'built-in'
   const missing = TOOLS.filter((t) => !versionOf(agent, t))
   const source = agent.claude ?? agent.codex
-  const where = agent.scope === 'project' ? `in ${repos.find((r) => r.path === agent.repo)?.name ?? agent.repo}` : 'in every project'
-  const makeDefault = async (on: boolean) => {
+  const [project, setProject] = useState('')
+  const defaultIn = agent.defaultIn ?? []
+  // '' is every project. A project agent's only place is its own project.
+  const placeName = (repo: string) => (repo ? `in ${repos.find((r) => r.path === repo)?.name ?? repo}` : 'in every project')
+  const makeDefault = async (on: boolean, repo = agent.scope === 'project' ? agent.repo! : '') => {
+    const where = placeName(repo)
     if (on && !confirm(`Start every new Claude Code session ${where} as ${fullName(agent)}? Its instructions replace Claude Code's own system prompt, and its tools and model apply. Runs Omni starts without an agent use it too.`)) return
     try {
-      await post('/api/agents/default', { ...whereOf(agent), on })
-      onChange(on ? `${fullName(agent)} is now the default ${where}. New sessions start as it.` : `${fullName(agent)} is no longer the default.`)
+      await post('/api/agents/default', { ...whereOf(agent), on, in: repo })
+      onChange(on ? `${fullName(agent)} is now the default ${where}. New sessions start as it.` : `${fullName(agent)} is no longer the default ${where}.`)
     } catch (e) {
       onChange((e as Error).message)
     }
@@ -190,11 +194,25 @@ function Detail({ agent, repos, models, mark, notice, onChange, onStart, onClone
       <div className="flex flex-wrap gap-2">
         <button onClick={() => onStart(whereOf(agent))} className={primary}>Start a run</button>
         {agent.scope === 'plugin' && <button onClick={() => onClone(agent)} className={button}>Clone</button>}
-        {!builtIn && agent.claude && (agent.isDefault
-          ? <button onClick={() => makeDefault(false)} className={button}>Stop using as default</button>
-          : <button onClick={() => makeDefault(true)} className={button}>Set as default</button>)}
+        {!builtIn && agent.claude && (agent.scope === 'project' ? !defaultIn.length : !defaultIn.includes('')) && (
+          <button onClick={() => makeDefault(true)} className={button}>{agent.scope === 'project' ? 'Set as default in this project' : 'Set as default'}</button>
+        )}
       </div>
-      {agent.isDefault && <p className={hint}>Default {where}: new Claude Code sessions start as this agent.</p>}
+      {!builtIn && agent.claude && agent.scope !== 'project' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <select value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project" className={input}>
+            <option value="">Pick a project</option>
+            {repos.filter((r) => !defaultIn.includes(r.path)).map((r) => <option key={r.path} value={r.path}>{r.name}</option>)}
+          </select>
+          <button onClick={() => makeDefault(true, project)} disabled={!project} className={button}>Default in this project</button>
+        </div>
+      )}
+      {defaultIn.map((repo) => (
+        <p key={repo} className="flex flex-wrap items-center gap-2 text-sm text-ink-2">
+          Default {placeName(repo)}: new Claude Code sessions there start as this agent.
+          <button onClick={() => makeDefault(false, repo)} className={button}>Stop</button>
+        </p>
+      ))}
       {TOOLS.map((t) => {
         const version = versionOf(agent, t)
         if (!version) return adding === t ? <VersionForm key={`add-${t}`} agent={agent} tool={t} seed={seedFrom(source)} models={models[t] ?? []} mark={mark} onChange={(n) => (setAdding(undefined), onChange(n))} /> : null
@@ -372,7 +390,7 @@ export function AgentsView({ repos, onStart, waiting }: { repos: Repo[]; onStart
                     <span className="min-w-0">
                       <span className="block truncate font-semibold">{fullName(a)}</span>
                       <span className="block truncate text-sm text-ink-2">{(a.claude ?? a.codex)?.description}</span>
-                      <span className="block text-sm text-ink-2">{[a.claude && 'Claude Code', a.codex && 'Codex', a.isDefault && 'default'].filter(Boolean).join(', ')}</span>
+                      <span className="block text-sm text-ink-2">{[a.claude && 'Claude Code', a.codex && 'Codex', a.defaultIn?.length && 'default'].filter(Boolean).join(', ')}</span>
                     </span>
                   </button>
                 </li>

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
-import { createAgent, deleteAgent, findAgent, installAgent, isDefault, listAgents, saveAgent, setDefault } from '../server/agents.ts'
+import { createAgent, deleteAgent, findAgent, installAgent, listAgents, markDefaults, saveAgent, setDefault } from '../server/agents.ts'
 
 const work = mkdtempSync(join(tmpdir(), 'omni-agents-'))
 const home = join(work, 'home')
@@ -55,23 +55,40 @@ test('lists every scope, and the same name twice stays two rows', async () => {
 test('set as default writes the agent setting where Claude Code reads it, and unset clears only its own value', async () => {
   const settings = join(home, '.claude', 'settings.json')
   const helper = { scope: 'plugin' as const, plugin: 'p', name: 'helper' }
-  await setDefault(helper, true, home)
-  const written = JSON.parse(readFileSync(settings, 'utf8'))
-  assert.equal(written.agent, 'p:helper')
-  assert.equal(written.enabledPlugins['p@market'], true)
-  assert.equal(await isDefault(await findAgent(helper, home), home), true)
+  const local = join(repo, '.claude', 'settings.local.json')
+  const read = (file: string) => JSON.parse(readFileSync(file, 'utf8'))
+  const placesOf = async (w: { scope: string; name: string }) => (await markDefaults(await listAgents([repo], home), [repo], home)).find((a) => a.scope === w.scope && a.name === w.name)?.defaultIn
 
-  await setDefault({ scope: 'user', name: 'reviewer' }, false, home)
-  assert.equal(JSON.parse(readFileSync(settings, 'utf8')).agent, 'p:helper')
-  await setDefault(helper, false, home)
-  assert.equal('agent' in JSON.parse(readFileSync(settings, 'utf8')), false)
+  await setDefault(helper, true, '', home)
+  assert.equal(read(settings).agent, 'p:helper')
+  assert.equal(read(settings).enabledPlugins['p@market'], true)
+  assert.deepEqual(await placesOf(helper), [''])
 
-  await saveAgent({ scope: 'project', repo, name: 'local' }, 'Claude Code', fields, { create: true }, home)
-  await setDefault({ scope: 'project', repo, name: 'local' }, true, home)
-  assert.equal(JSON.parse(readFileSync(join(repo, '.claude', 'settings.local.json'), 'utf8')).agent, 'local')
-  await assert.rejects(setDefault({ scope: 'project', repo, name: 'x' }, true, home), /Only Claude Code/)
-  await assert.rejects(setDefault({ scope: 'built-in', name: 'reviewer' }, true, home), /Install this agent first/)
-  rmSync(join(repo, '.claude', 'agents', 'local.md'))
+  // Clearing names the agent, so it never clears a different agent's default.
+  await setDefault({ scope: 'user', name: 'reviewer' }, false, '', home)
+  assert.equal(read(settings).agent, 'p:helper')
+  await setDefault(helper, false, '', home)
+  assert.equal('agent' in read(settings), false)
+
+  // One project only: the project's own settings.local.json, and your user settings stay as they were.
+  await setDefault({ scope: 'user', name: 'reviewer' }, true, repo, home)
+  assert.equal(read(local).agent, 'reviewer')
+  assert.equal('agent' in read(settings), false)
+  assert.deepEqual(await placesOf({ scope: 'user', name: 'reviewer' }), [repo])
+  await setDefault({ scope: 'user', name: 'reviewer' }, false, repo, home)
+  assert.equal('agent' in read(local), false)
+
+  // A project agent is the default only in its own project, and there it hides a user agent of the same name.
+  await saveAgent({ scope: 'project', repo, name: 'reviewer' }, 'Claude Code', fields, { create: true }, home)
+  await setDefault({ scope: 'project', repo, name: 'reviewer' }, true, '', home)
+  assert.equal(read(local).agent, 'reviewer')
+  assert.deepEqual(await placesOf({ scope: 'project', name: 'reviewer' }), [repo])
+  assert.deepEqual(await placesOf({ scope: 'user', name: 'reviewer' }), [])
+  await assert.rejects(setDefault({ scope: 'project', repo, name: 'reviewer' }, true, join(work, 'elsewhere'), home), /its own project/)
+  await assert.rejects(setDefault({ scope: 'project', repo, name: 'x' }, true, '', home), /Only Claude Code/)
+  await assert.rejects(setDefault({ scope: 'built-in', name: 'reviewer' }, true, '', home), /Install this agent first/)
+  rmSync(join(repo, '.claude', 'agents', 'reviewer.md'))
+  rmSync(local)
 })
 
 test('an unreadable file lists read-only with its path', async () => {
