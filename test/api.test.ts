@@ -73,7 +73,7 @@ test('a bad agent name is a clear error', async () => {
 })
 
 test('agent writes need the page token', async () => {
-  for (const route of ['/agents/save', '/agents/delete', '/agents/install']) assert.equal((await call(route, undefined, 'POST')).status, 403, route)
+  for (const route of ['/agents/save', '/agents/create', '/agents/delete', '/agents/install']) assert.equal((await call(route, undefined, 'POST')).status, 403, route)
 })
 
 test('an agent save in an unknown folder is refused', async () => {

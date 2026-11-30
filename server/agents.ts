@@ -169,19 +169,33 @@ export async function saveAgent(where: Where, tool: Tool, fields: Fields, opts: 
   checkName(where.name)
   if (!TOOLS.includes(tool)) throw fail('Pick Claude Code or Codex.')
   if (where.scope === 'built-in') throw fail("Built-in agents can't be edited. Install one, then edit the copy.")
+  if (opts.create) return createAgent(where, [{ tool, fields }], home)
   const f = clean(tool, fields)
-  if (opts.create) {
+  const version = (await findAgent(where, home))[key(tool)]
+  if (!version) throw fail(`This agent has no ${tool} file yet. Add that version first.`)
+  if (!version.readable) throw fail(`${version.file} couldn't be read, so Omni leaves it alone.`)
+  const text = await readFile(version.file, 'utf8')
+  // Checked after reading, so an edit made meanwhile in another editor is never overwritten.
+  if ((await stampOf(version.file)) !== opts.stamp) throw stale(version.file)
+  await replace(version.file, render(tool, text, where.name, f, version.file))
+  return findAgent(where, home)
+}
+
+// Makes a new agent with one or both versions. Every version is checked before any file is written, so a refusal leaves nothing half made.
+export async function createAgent(where: Where, versions: { tool: Tool; fields: Fields }[], home = homedir()) {
+  checkName(where.name)
+  if (where.scope === 'built-in') throw fail("Built-in agents can't be edited. Install one, then edit the copy.")
+  if (!Array.isArray(versions) || !versions.length) throw fail('Pick Claude Code, Codex or both.')
+  const tools = versions.map((v) => v.tool)
+  if (tools.some((t) => !TOOLS.includes(t))) throw fail('Pick Claude Code or Codex.')
+  if (new Set(tools).size !== tools.length) throw fail('Give each tool its version once.')
+  const ready = []
+  for (const { tool, fields } of versions) {
+    const f = clean(tool, fields)
     const file = await taken(where, tool, home)
-    await replace(file, render(tool, '', where.name, f, file))
-  } else {
-    const version = (await findAgent(where, home))[key(tool)]
-    if (!version) throw fail(`This agent has no ${tool} file yet. Add that version first.`)
-    if (!version.readable) throw fail(`${version.file} couldn't be read, so Omni leaves it alone.`)
-    const text = await readFile(version.file, 'utf8')
-    // Checked after reading, so an edit made meanwhile in another editor is never overwritten.
-    if ((await stampOf(version.file)) !== opts.stamp) throw stale(version.file)
-    await replace(version.file, render(tool, text, where.name, f, version.file))
+    ready.push({ file, text: render(tool, '', where.name, f, file) })
   }
+  for (const { file, text } of ready) await replace(file, text)
   return findAgent(where, home)
 }
 

@@ -12,7 +12,7 @@ import { allSessions, claudeLimits, codexLimits, lastScan, projectOf, sessionsIn
 import { readBand } from './band.ts'
 import { cards } from './cards.ts'
 import { answerRun, askRun, checkRun, commitAndPush, listRuns, loadRuns, removeRun, reviewRun, seeRun, startRun, stopRun, watchRun } from './runs.ts'
-import { deleteAgent, installAgent, listAgents, saveAgent, type Where } from './agents.ts'
+import { createAgent, deleteAgent, installAgent, listAgents, saveAgent, type Where } from './agents.ts'
 import { readJson, setup } from './setup.ts'
 import { remotes, stack } from './stack.ts'
 import { editTodo, shareTodo, todo } from './todo.ts'
@@ -147,6 +147,8 @@ async function write(path: string, body: any, req: IncomingMessage) {
     }
     case '/agents/save':
       return saveAgent(await where(body), body.tool, body.fields ?? {}, { create: body.create === true, stamp: String(body.stamp ?? '') })
+    case '/agents/create':
+      return createAgent(await where(body), Array.isArray(body.versions) ? body.versions.map((v: any) => ({ tool: v?.tool, fields: v?.fields ?? {} })) : [])
     case '/agents/delete':
       await deleteAgent(await where(body), body.tool, String(body.stamp ?? ''))
       return {}

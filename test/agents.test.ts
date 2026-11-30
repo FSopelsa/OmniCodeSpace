@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
-import { deleteAgent, findAgent, installAgent, listAgents, saveAgent } from '../server/agents.ts'
+import { createAgent, deleteAgent, findAgent, installAgent, listAgents, saveAgent } from '../server/agents.ts'
 
 const work = mkdtempSync(join(tmpdir(), 'omni-agents-'))
 const home = join(work, 'home')
@@ -91,6 +91,16 @@ test('required fields are enforced', async () => {
   await assert.rejects(saveAgent({ scope: 'user', name: 'quiet' }, 'Codex', { ...fields, instructions: ' ' }, { create: true }, home), /instructions/)
   await assert.rejects(saveAgent({ scope: 'user', name: 'quiet' }, 'Claude Code', { ...fields, description: ' ' }, { create: true }, home), /description/)
   assert.ok(!existsSync(join(home, '.claude', 'agents', 'quiet.md')))
+})
+
+test('creating both versions writes neither when one is refused, so a corrected retry works', async () => {
+  const where = { scope: 'user', name: 'pair' } as const
+  const both = (codex: typeof fields) => createAgent(where, [{ tool: 'Claude Code', fields }, { tool: 'Codex', fields: codex }], home)
+  await assert.rejects(both({ ...fields, instructions: '' }), /instructions/)
+  assert.ok(!existsSync(join(home, '.claude', 'agents', 'pair.md')), 'the valid Claude Code version was not written either')
+  const made = await both(fields)
+  assert.deepEqual([made.claude?.instructions, made.codex?.instructions], ['Teach.', 'Teach.'])
+  await assert.rejects(createAgent({ scope: 'user', name: 'twice' }, [{ tool: 'Codex', fields }, { tool: 'Codex', fields }], home), /once/)
 })
 
 test('install writes both tools and refuses a taken name', async () => {

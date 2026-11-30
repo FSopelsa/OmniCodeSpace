@@ -238,8 +238,8 @@ function NewAgent({ repos, agents, models, from, mark, onCreated }: { repos: Rep
     setError('')
     const where: Where = { scope: to === 'user' ? 'user' : 'project', repo: to === 'user' ? undefined : to, name }
     try {
-      // One file per tool, so a refusal on the second leaves the first, which the list then shows.
-      for (const t of tools) await post('/api/agents/save', { ...where, tool: t, fields: fieldsOf(drafts[t]), create: true })
+      // One call for all tools: the server checks every version before writing any, so a refusal leaves nothing to retry around.
+      await post('/api/agents/create', { ...where, versions: tools.map((t) => ({ tool: t, fields: fieldsOf(drafts[t]) })) })
       onCreated(where, where.scope === 'project' ? COPY.project : 'Created.')
     } catch (e) {
       setError((e as Error).message)
