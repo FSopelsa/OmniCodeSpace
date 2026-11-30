@@ -199,23 +199,44 @@ function Inspector({ repo, commit }: { repo: Detail; commit?: Commit }) {
 
 // Once per PC. Read once, not polled, because an unset owner makes the server ask gh.
 function Everywhere() {
-  const { data } = useJson<{ owner: string; guess: string }>('/api/everywhere')
+  const { data } = useJson<{ owner: string; guess: string; events: boolean }>('/api/everywhere')
   const [typed, setTyped] = useState<string>()
   const [saved, setSaved] = useState('')
   const [error, setError] = useState('')
   if (!data) return null
   const owner = saved || data.owner
-  if (owner) return <p className="mt-2 text-sm text-ink-2">Your repos ({owner}) turn on when a Claude Code session opens in them.</p>
   const login = typed ?? data.guess
   const setUp = () => post('/api/everywhere/setup', { owner: login }).then(() => setSaved(login), (e) => setError(e.message))
+  // The switch sits outside both branches, so setting up the owner doesn't remount it and reset what it shows.
+  return (
+    <>
+      {owner ? (
+        <p className="mt-2 text-sm text-ink-2">Your repos ({owner}) turn on when a Claude Code session opens in them.</p>
+      ) : (
+        <div className="mt-2 text-sm">
+          <p className="text-ink-2">New repos don't turn on by themselves on this PC yet.</p>
+          <label className="mt-2 flex flex-col gap-1">
+            Your GitHub login
+            <input value={login} onChange={(e) => setTyped(e.target.value)} className="rounded-sm border border-ink-2 bg-transparent px-2 py-0.5" />
+          </label>
+          <button onClick={setUp} className={`${button} mt-2`}>Set up on this PC</button>
+          {error && <p className="mt-2" role="alert">{error}</p>}
+        </div>
+      )}
+      <EventSwitch on={data.events} />
+    </>
+  )
+}
+
+// Hooks that tell the lamps when a chat you started yourself waits on a prompt. Once per PC.
+function EventSwitch({ on }: { on: boolean }) {
+  const [state, setState] = useState(on)
+  const [error, setError] = useState('')
+  const flip = () => post(`/api/everywhere/events/${state ? 'off' : 'on'}`, {}).then(() => (setState(!state), setError('')), (e) => setError(e.message))
   return (
     <div className="mt-2 text-sm">
-      <p className="text-ink-2">New repos don't turn on by themselves on this PC yet.</p>
-      <label className="mt-2 flex flex-col gap-1">
-        Your GitHub login
-        <input value={login} onChange={(e) => setTyped(e.target.value)} className="rounded-sm border border-ink-2 bg-transparent px-2 py-0.5" />
-      </label>
-      <button onClick={setUp} className={`${button} mt-2`}>Set up on this PC</button>
+      <p className="text-ink-2">Lamps from Claude Code hooks are {state ? 'on' : 'off'}. With them on, a chat waiting on a permission prompt shows amber. The switch edits ~/.claude/settings.json.</p>
+      <button onClick={flip} className={`${button} mt-2`}>{state ? 'Turn off' : 'Turn on'}</button>
       {error && <p className="mt-2" role="alert">{error}</p>}
     </div>
   )

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
-import { allSessions, claudeLimits, codexLimits, lastScan, projectOf, readClaude, readCodex, sessionsIn } from '../server/sessions.ts'
+import { allSessions, applyEvent, claudeLimits, codexLimits, lastScan, projectOf, readClaude, readCodex, readEvents, sessionsIn, type Session } from '../server/sessions.ts'
+import type { Event } from '../server/event.ts'
+import { git } from '../server/git.ts'
 
 const home = mkdtempSync(join(tmpdir(), 'omni-home-'))
 after(() => rmSync(home, { recursive: true, force: true }))
@@ -149,4 +151,87 @@ test('Esc in Codex hands the turn back', async () => {
   const event = (type: string) => ({ type: 'event_msg', timestamp: '2026-11-05T10:00:00Z', payload: { type } })
   writeFileSync(file, jsonl([{ type: 'session_meta', timestamp: '2026-11-05T10:00:00Z', payload: { id: 'x', cwd: 'C:/Work' } }, event('task_started'), event('turn_aborted')]))
   assert.equal((await readCodex(file)).turnOver, true)
+})
+
+const base: Session = { tool: 'Claude Code', id: 's1', log: 'a.jsonl', title: '', model: '', effort: '', cwd: 'C:/Work', branch: '', last: '2026-11-30T10:00:00.000Z', spans: [], tokens: { input: 0, cached: 0, output: 0 }, agent: '', parent: '', turnOver: false }
+const at = (event: string, time: string): Event => ({ time, session: 's1', event })
+
+test('the newer of event and log decides the lamp', () => {
+  const ask = applyEvent(base, at('PermissionRequest', '2026-11-30T10:00:05.000Z'))
+  assert.deepEqual([ask.turnOver, ask.asking], [true, true])
+  const same = applyEvent(base, at('Notification', base.last))
+  assert.deepEqual([same.turnOver, same.asking], [true, true])
+  // Answering the prompt logs the tool's result after the event, so the log decides again.
+  assert.deepEqual(applyEvent(base, at('PermissionRequest', '2026-11-30T09:59:00.000Z')), base)
+  const stop = applyEvent(base, at('Stop', '2026-11-30T10:00:05.000Z'))
+  assert.deepEqual([stop.turnOver, !!stop.asking], [true, false])
+  // An API error ends the turn with StopFailure instead of Stop.
+  const failed = applyEvent(base, at('StopFailure', '2026-11-30T10:00:05.000Z'))
+  assert.deepEqual([failed.turnOver, !!failed.asking], [true, false])
+  assert.equal(applyEvent({ ...base, turnOver: true }, at('UserPromptSubmit', '2026-11-30T10:00:05.000Z')).turnOver, false)
+  assert.deepEqual(applyEvent(base, undefined), base)
+  assert.deepEqual(base, { ...base, turnOver: false }, 'applyEvent leaves its input alone')
+  assert.equal(base.asking, undefined)
+})
+
+test('readEvents keeps the newest event per session and survives a cut first line', async () => {
+  const file = join(home, 'events', 'events.jsonl')
+  mkdirSync(dirname(file), { recursive: true })
+  const filler = jsonl(Array.from({ length: 900 }, (_, i) => ({ time: '2026-11-30T09:00:00.000Z', session: 'old', event: 'Stop', pad: 'x'.repeat(60 + (i % 7)) })))
+  assert.ok(filler.length > 70_000)
+  writeFileSync(
+    file,
+    filler +
+      jsonl([
+        { time: '2026-11-30T10:00:00.000Z', session: 's1', event: 'UserPromptSubmit' },
+        { time: '2026-11-30T10:01:00.000Z', session: 's1', event: 'Stop' },
+        { time: '2026-11-30T10:02:00.000Z', session: 's2', event: 'PermissionRequest' },
+      ]) +
+      'not json\n',
+  )
+  const events = await readEvents(file)
+  assert.equal(events.get('s1')?.event, 'Stop')
+  assert.equal(events.get('s2')?.event, 'PermissionRequest')
+  assert.equal((await readEvents(join(home, 'events', 'missing.jsonl'))).size, 0)
+})
+
+test('allSessions applies events to recent Claude chats only, not subagents', async () => {
+  const me = join(home, 'events-home')
+  const repo = join(home, 'events-repo')
+  mkdirSync(repo, { recursive: true })
+  await git(repo, 'init', '-b', 'main')
+  const project = join(me, '.claude', 'projects', 'repo')
+  mkdirSync(join(project, 'subagents'), { recursive: true })
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+  const entry = (timestamp: string) => ({ type: 'user', sessionId: 'live', cwd: repo, timestamp, message: { content: 'hi' } })
+  writeFileSync(join(project, 'live.jsonl'), jsonl([entry(ago(60_000))]))
+  const subLog = join(project, 'subagents', 'agent-a1.jsonl')
+  writeFileSync(subLog, jsonl([entry(ago(40_000))]))
+  mkdirSync(join(repo, '.git', 'omni'), { recursive: true })
+  // A prompt inside subagent a1: the event carries the parent's session id and the subagent's id.
+  writeFileSync(join(repo, '.git', 'omni', 'events.jsonl'), jsonl([{ time: ago(30_000), session: 'live', event: 'PermissionRequest', agent: 'a1' }]))
+
+  const waiting = await allSessions(me)
+  assert.equal(waiting.find((s) => s.id === 'live')?.asking, true)
+  assert.ok(!waiting.find((s) => s.id === 'agent-a1')?.asking)
+
+  // Allowing it logs the tool's result in the subagent's log only, while the parent waits for the subagent.
+  appendFileSync(subLog, jsonl([entry(ago(10_000))]))
+  assert.ok(!(await allSessions(me)).find((s) => s.id === 'live')?.asking)
+})
+
+test('hook output logged after a prompt does not count as the chat moving on', async () => {
+  const file = join(home, 'events', 'hook-output.jsonl')
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(
+    file,
+    jsonl([
+      { type: 'user', sessionId: 's1', cwd: 'C:/Work', timestamp: '2026-11-30T10:00:00.000Z', message: { content: 'go' } },
+      { type: 'assistant', sessionId: 's1', cwd: 'C:/Work', timestamp: '2026-11-30T10:00:01.000Z', message: { id: 'm', content: [{ type: 'tool_use' }] } },
+      { type: 'attachment', sessionId: 's1', timestamp: '2026-11-30T10:00:10.000Z', attachment: { type: 'hook_success' } },
+    ]),
+  )
+  const s = await readClaude(file)
+  assert.equal(s.last, '2026-11-30T10:00:10.000Z')
+  assert.equal(applyEvent(s, at('PermissionRequest', '2026-11-30T10:00:05.000Z')).asking, true)
 })
