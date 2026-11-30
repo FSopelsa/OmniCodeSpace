@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -70,4 +70,25 @@ test('a bad agent name is a clear error', async () => {
   const { status, body } = await call(`/catchup?path=${path}&agent=..%2Fmain`)
   assert.equal(status, 400)
   assert.match(body.error, /Agent names use/)
+})
+
+test('agent writes need the page token', async () => {
+  for (const route of ['/agents/save', '/agents/create', '/agents/delete', '/agents/install']) assert.equal((await call(route, undefined, 'POST')).status, 403, route)
+})
+
+test('an agent save in an unknown folder is refused', async () => {
+  const fields = { description: 'd', model: '', effort: '', tools: [], instructions: 'x' }
+  for (const [route, body] of [
+    ['/agents/save', { scope: 'project', repo: 'C:/elsewhere', name: 'x', tool: 'Codex', fields, create: true }],
+    ['/agents/delete', { scope: 'project', repo: 'C:/elsewhere', name: 'x', tool: 'Codex', stamp: '1:1' }],
+    ['/agents/install', { name: 'reviewer', scope: 'project', repo: 'C:/elsewhere', tools: ['Codex'] }],
+  ] as const) {
+    const { status, body: reply } = await send(route, body)
+    assert.deepEqual([status, reply.error], [404, 'That folder is not a repo in this workspace.'], route)
+  }
+  assert.ok(!existsSync('C:/elsewhere'))
+})
+
+test('templates are gone', async () => {
+  assert.equal((await call('/templates')).status, 404)
 })

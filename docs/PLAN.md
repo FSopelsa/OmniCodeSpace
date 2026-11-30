@@ -516,6 +516,23 @@ Asked for on 2026-11-05: visualization tools inside the app, flexible enough for
 5. **Charts from agents:** an MCP tool or a spec in an order's report, drawn by the app, with the safeguards above.
 6. **DuckDB or Mosaic,** only if data outgrows memory.
 
+### Agents page *(part 1 built 2026-11-30, parts 2 and 3 next)*
+
+Asked for on 2026-11-30: create, tweak and configure agents in the app, so that each one works in your own Claude Code and Codex chats and as the role of a run started here. The designs are in `docs/superpowers/specs/2026-11-30-agents-page-design.md` and, for Reports, `docs/superpowers/specs/2026-11-16-review-cards-design.md`.
+
+**Part 1, built.** An **Agents** tab with one list of every agent: built in, yours, each project's and your plugins'.
+
+- **Editing:** a form for the description, model, effort, instructions and Claude Code's tools. It writes the tools' own files, changes only those keys, and refuses to write anything that wouldn't read back exactly. A save is also refused when the file changed on disk since the page loaded it. Plugin agents can be edited, with a warning that a plugin update replaces them, or cloned.
+- **Built-in agents:** the five templates became `agents/<name>.md`, with a version for each tool, and **Install** copies one to your user folder or a project. `server/templates.ts`, `/api/templates` and `.omni/templates` are gone.
+- **Runs:** a Claude Code run gets the agent through `claude -p --agents <file> --agent <name>`. A Codex run gets the instructions ahead of the task, since `codex exec` has no `--agent`.
+- **Reports:** the review cards from 16 Nov, inside the Agents tab, with **Commit and push** for a run's branch.
+- **Checked:** tests for the file writers, listing and saving, the routes, the run commands and the cards. In the browser on scratch repos: create, edit, add a Codex version, run, clone a plugin agent, delete, and the Reports flow up to a push to a scratch remote. With real `claude -p` and `codex exec`, using Haiku where a model was free: a user Claude agent made in the app answered as itself, an edit showed in the next chat, a user Codex agent ran as a spawned thread when the prompt named it (no config switch needed), an uncommitted project agent ran from the app, and an installed built-in appeared in `~/.claude/agents/`.
+
+**Next, in order.**
+
+2. **Model picks and star ratings,** the 22 Nov design, keyed to agents instead of templates.
+3. **Extras:** stats, live status, where an agent is available, what it can touch, try it, copy across tools or scopes, history and checks.
+
 ### Later, if it earns it
 
 13. **Move to ACP** for richer control and more LLMs, once the CLI adapters feel limiting.

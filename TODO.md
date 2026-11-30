@@ -8,7 +8,7 @@
 - [x] Share one pushError helper between orders.ts and todo.ts (audit #5)
 - [ ] Keep one midnight() in datasets.ts and import it in Data.tsx (2026-11-09 audit #6)
 - [ ] Order branches claude/a-b and claude/a/b get the same worktree folder, so the second run fails
-- [ ] Template editor in Omni: create, edit and delete a project's .omni/templates from the app, with a reminder to commit, like the To-do view
+- [x] Template editor in Omni: create, edit and delete a project's .omni/templates from the app, with a reminder to commit, like the To-do view
 - [x] Data tab: show ponytail's band tasks (cost, turns, agent time, tokens, reuse, tests) per project
 - [ ] Orders: show SSH-signed commits as signed but unchecked, since git reports them as N without an allowed-signers file
 - [ ] Orders: cache each order's signature check by commit, so a check doesn't run gpg for every order every time
@@ -22,3 +22,8 @@
 - [ ] Codex: turn repos on from Codex sessions too, if its sandbox ever allows .git writes
 - [ ] On everywhere: skip a gitignored AGENTS.md or CLAUDE.md in the notes commit instead of failing and leaving the other note staged
 - [ ] On everywhere: Turn off deletes and commits a CLAUDE.md that holds only @AGENTS.md even when you wrote it; remember in git config that enable created it
+- [ ] Agents: click through Install on a built-in in the browser (the route is checked, the form is not)
+- [ ] Reports: /api/runs/cards runs several git commands per card on every poll, so many old run records slow it down
+- [ ] Agents: a Codex agent whose effort is outside low..max (such as minimal) can't be started from the app
+- [ ] Reports: the fix report paragraph is written twice, in server/cards.ts (OUTCOME_ASK) and in the Fix task in src/Runs.tsx
+- [ ] Setup: a quoted TOML value with an unknown backslash escape in config.toml or a Codex agent file makes /api/setup fail for the whole repo view, since toml() throws; the Agents page already shows such a file read-only

@@ -1,8 +1,12 @@
 import { useState } from 'react'
 import type { Done, State } from '../server/everywhere.ts'
+import type { Where } from '../server/agents.ts'
+import type { Card } from '../server/cards.ts'
 import type { Commit, Worktree } from '../server/git.ts'
 import type { Limits, Session } from '../server/sessions.ts'
 import type { AgentDef, Named, Setup } from '../server/setup.ts'
+import { AgentsView } from './Agents.tsx'
+import { needsYou } from './Reports.tsx'
 import { DataView } from './Data.tsx'
 import { MapView } from './Map.tsx'
 import { useOrders } from './Orders.tsx'
@@ -331,7 +335,7 @@ function PlanLeft() {
   )
 }
 
-const VIEWS = { tracks: 'Tracks', roster: 'Roster', map: 'Map', todo: 'To-do', data: 'Data' } as const
+const VIEWS = { tracks: 'Tracks', roster: 'Roster', agents: 'Agents', map: 'Map', todo: 'To-do', data: 'Data' } as const
 
 export function App() {
   const { data, error } = useJson<{ roots: string[]; repos: Summary[] }>('/api/repos', 30000)
@@ -339,11 +343,15 @@ export function App() {
   const [view, setView] = useState<keyof typeof VIEWS>('tracks')
   const [run, setRun] = useState<string>()
   const [starting, setStarting] = useState(false)
+  // The agent the Start dialog opens with, when it was started from the Agents page.
+  const [startWith, setStartWith] = useState<Where>()
   const [theme, setTheme] = useState(savedTheme)
   // What this page just turned on, off or skipped, so the list needn't wait for its next read.
   // shortcut: the clicked state overrides the polled one until a reload, so a change made outside the page meanwhile isn't shown. Drop a repo's entry once a read returns its state if that matters.
   const [turned, setTurned] = useState<Record<string, State>>({})
   const orders = useOrders()
+  // Review cards that are new or need you, shown on the Agents tab, where Reports lives.
+  const reports = needsYou(useJson<Card[]>('/api/runs/cards', 30_000).data ?? [])
   const waiting = orders.data?.orders.filter((o) => o.state === 'open' || o.state === 'ready').length ?? 0
   const repos = (data?.repos ?? []).map((r) => ({ ...r, state: turned[r.path] ?? r.state })).sort((a, b) => b.last.localeCompare(a.last))
   const current = path ?? repos[0]?.path
@@ -355,13 +363,13 @@ export function App() {
         <nav aria-label="Views" className="flex gap-1">
           {Object.entries(VIEWS).map(([key, label]) => (
             <button key={key} onClick={() => setView(key as keyof typeof VIEWS)} aria-current={view === key ? 'page' : undefined} className={`rounded-sm px-3 py-1 font-semibold ${view === key ? 'bg-ink text-sheet' : ''}`}>
-              {label}
+              {label}{key === 'agents' && reports > 0 && ` · ${reports}`}
             </button>
           ))}
         </nav>
         <PlanLeft />
         {waiting > 0 && <button onClick={() => setView('roster')} className={`${primary} ml-auto`}>Needs you · {waiting}</button>}
-        <button onClick={() => setStarting(true)} disabled={!repos.length} className={`${button} ${waiting > 0 ? '' : 'ml-auto'}`}>Start an agent</button>
+        <button onClick={() => (setStartWith(undefined), setStarting(true))} disabled={!repos.length} className={`${button} ${waiting > 0 ? '' : 'ml-auto'}`}>Start an agent</button>
         <label className="flex items-center gap-2 text-sm font-semibold">
           Theme
           <select
@@ -380,7 +388,8 @@ export function App() {
       {starting && (
         <StartDialog
           repos={repos}
-          current={current}
+          current={startWith?.repo ?? current}
+          agent={startWith}
           onClose={() => setStarting(false)}
           onStarted={(started) => {
             setStarting(false)
@@ -389,7 +398,7 @@ export function App() {
           }}
         />
       )}
-      {view === 'roster' ? <Roster selected={run} onSelect={setRun} orders={orders} /> : (
+      {view === 'roster' ? <Roster selected={run} onSelect={setRun} orders={orders} /> : view === 'agents' ? <AgentsView repos={repos} waiting={reports} onStart={(agent) => (setStartWith(agent), setStarting(true))} /> : (
       <div className="grid min-h-0 grid-cols-1 lg:grid-cols-[220px_1fr]">
         <nav aria-label="Projects" className="border-b border-rule p-4 lg:overflow-y-auto lg:border-r lg:border-b-0">
           <h2 className="font-extrabold">This PC</h2>

@@ -11,6 +11,7 @@ export type AgentDef = {
   file: string
   description: string
   model: string
+  effort: string
   // Claude Code: the tools it may use, empty meaning all. Codex: its sandbox, empty meaning the session's.
   tools: string[]
   sandbox: string
@@ -20,15 +21,24 @@ export type Named = { name: string; from: string }
 export type Rules = { from: string; mode: string; allow: string[]; ask: string[]; deny: string[]; dirs: string[] }
 
 const readText = (file: string) => readFile(file, 'utf8').then((t) => t.replace(/^\uFEFF/, '')).catch(() => '')
-async function readJson(file: string): Promise<any> {
+export async function readJson(file: string): Promise<any> {
   try {
     return JSON.parse(await readText(file))
   } catch {
     return {}
   }
 }
-const unquote = (v: string) => v.trim().replace(/^(["'])(.*)\1$/, '$2')
-const list = (v = '') => v.replace(/^\[|\]$/g, '').split(',').map(unquote).filter(Boolean)
+// A double-quoted value can hold escapes, such as \" or \n, so it's read as JSON. Single quotes are only stripped.
+function unquote(v: string) {
+  const t = v.trim()
+  if (/^".*"$/.test(t)) {
+    try {
+      return JSON.parse(t) as string
+    } catch {}
+  }
+  return t.replace(/^(["'])(.*)\1$/, '$2')
+}
+export const list =(v = '') => v.replace(/^\[|\]$/g, '').split(',').map(unquote).filter(Boolean)
 
 // shortcut: reads flat `key: value` lines, simple lists and block text, which is what agent and skill files use. Swap for a YAML library if one needs nesting.
 export function frontmatter(text: string) {
@@ -94,7 +104,9 @@ export function toml(text: string) {
       }
       const end = rest.indexOf(quote)
       parts.push(end < 0 ? rest : rest.slice(0, end))
-      table[pair[1]] = parts.join('\n').replace(/^\n/, '').trim()
+      const text = parts.join('\n').replace(/^\n/, '').trim()
+      // A """ string is a basic string, so it can escape quotes and backslashes. A ''' string is literal.
+      table[pair[1]] = quote === '"""' ? text.replace(/\\(["\\nt])/g, (_, c: string) => (c === 'n' ? '\n' : c === 't' ? '\t' : c)) : text
     } else {
       table[pair[1]] = tomlValue(value)
     }
@@ -122,29 +134,29 @@ async function claudeUserSkills(home: string) {
   return [...(await skillsIn(dir, 'user')), ...synced.flat()]
 }
 
-async function claudeAgents(dir: string, from: string, prefix = ''): Promise<AgentDef[]> {
+export async function claudeAgents(dir: string, from: string, prefix = ''): Promise<AgentDef[]> {
   const files = (await readdir(dir).catch(() => [])).filter((f) => f.endsWith('.md'))
   return Promise.all(
     files.map(async (f) => {
       const { fields, body } = frontmatter(await readText(join(dir, f)))
       const name = prefix + (fields.name || basename(f, '.md'))
-      return { tool: 'Claude Code', name, from, file: join(dir, f), description: fields.description ?? '', model: fields.model ?? '', tools: list(fields.tools), sandbox: '', instructions: body } as AgentDef
+      return { tool: 'Claude Code', name, from, file: join(dir, f), description: fields.description ?? '', model: fields.model ?? '', effort: fields.effort ?? '', tools: list(fields.tools), sandbox: '', instructions: body } as AgentDef
     }),
   )
 }
 
-async function codexAgents(dir: string, from: string): Promise<AgentDef[]> {
+export async function codexAgents(dir: string, from: string): Promise<AgentDef[]> {
   const files = (await readdir(dir).catch(() => [])).filter((f) => f.endsWith('.toml'))
   return Promise.all(
     files.map(async (f) => {
       const t = toml(await readText(join(dir, f))).get('')!
-      return { tool: 'Codex', name: t.name || basename(f, '.toml'), from, file: join(dir, f), description: t.description ?? '', model: t.model ?? '', tools: [], sandbox: t.sandbox_mode ?? '', instructions: t.developer_instructions ?? '' } as AgentDef
+      return { tool: 'Codex', name: t.name || basename(f, '.toml'), from, file: join(dir, f), description: t.description ?? '', model: t.model ?? '', effort: t.model_reasoning_effort ?? '', tools: [], sandbox: t.sandbox_mode ?? '', instructions: t.developer_instructions ?? '' } as AgentDef
     }),
   )
 }
 
 // Plugins come with their own agents, skills and MCP servers, so they count for both questions: who's here, and what they can touch.
-async function claudePlugins(repo: string, home: string, settings: any[]) {
+export async function claudePlugins(repo: string, home: string, settings: any[]) {
   // Later settings files override earlier ones, as in Claude Code.
   const enabled: Record<string, unknown> = Object.assign({}, ...settings.map((s) => s.enabledPlugins ?? {}))
   const installed = (await readJson(join(home, '.claude', 'plugins', 'installed_plugins.json'))).plugins ?? {}

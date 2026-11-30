@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import type { Agent, Where } from '../server/agents.ts'
 import type { Order } from '../server/orders.ts'
 import type { Line, Run, Tool } from '../server/runs.ts'
-import type { Template } from '../server/templates.ts'
+import { SCOPE, fullName, keyOf, toolOf, versionOf, whereOf } from './agents.ts'
 import { Lamp, ago, button, clock, post, primary, useJson } from './ui.tsx'
 
 type Repo = { name: string; path: string }
@@ -12,31 +13,34 @@ const lampOf = (run: Run) => (run.status === 'waiting' ? 'wait' : run.status ===
 const code = 'font-mono text-[13px]'
 
 // With an order, the project and the task come from the order. With after, the run carries on in that run's folder.
-export function StartDialog({ repos, current, order, after, onClose, onStarted }: { repos: Repo[]; current?: string; order?: Order; after?: Run; onClose: () => void; onStarted: (run: Run) => void }) {
+export function StartDialog({ repos, current, order, after, agent, onClose, onStarted }: { repos: Repo[]; current?: string; order?: Order; after?: Run; agent?: Where; onClose: () => void; onStarted: (run: Run) => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const [repo, setRepo] = useState(order?.repo ?? after?.repo ?? current ?? repos[0]?.path ?? '')
   // A fix starts with Claude Code, not the reviewer's tool: the bug fixer commits, and Codex can't.
   const [tool, setTool] = useState<Tool>(order?.to ?? 'Claude Code')
   const [model, setModel] = useState(order?.model ?? '')
   // Deleting review.md once all is fixed keeps the report off the branch, and a later Review stops offering a fix.
-  const [task, setTask] = useState(after ? "Fix the findings in review.md, most severe first. Don't commit review.md. Delete it once every finding is fixed." : '')
-  const [picked, setPicked] = useState(after ? 'bug-fixer' : '')
-  const templates = useJson<Template[]>(order ? null : `/api/templates?path=${encodeURIComponent(repo)}`).data ?? []
-  const chosen = templates.find((t) => t.id === picked)
-  // A template can suggest a tool and model. They fill the fields, which you can still change.
-  // Its model replaces the old one, so a model never outlives the template or tool it belongs to.
-  const pick = (id: string) => {
-    setPicked(id)
-    const t = templates.find((x) => x.id === id)
-    if (t?.tool) setTool(t.tool)
-    setModel(t?.model ?? '')
+  // The last paragraph is the report the server reads for the review card. server/cards.ts asks Check for the same.
+  const [task, setTask] = useState(after ? 'Fix the findings in review.md, most severe first. Don\'t commit review.md. Delete it once every finding is fixed.\n\nEnd with one line per finding in review.md, using its number: `#2 fixed in <short sha>`, or `#3 not fixed: <one-line reason>`. Use "fixed in" only for a commit you made or checked.' : '')
+  const [picked, setPicked] = useState(agent ? keyOf(agent) : after ? keyOf({ scope: 'built-in', name: 'bug-fixer' }) : '')
+  const all = useJson<Agent[]>(order ? null : '/api/agents').data ?? []
+  // Another project's agents can't run here.
+  const agents = all.filter((a) => a.scope !== 'project' || a.repo === repo)
+  const chosen = agents.find((a) => keyOf(a) === picked)
+  // An agent suggests a tool and model. They fill the fields, which you can still change.
+  // Its model replaces the old one, so a model never outlives the agent or tool it belongs to.
+  const pick = (key: string) => {
+    setPicked(key)
+    const a = agents.find((x) => keyOf(x) === key)
+    if (a) setTool(toolOf(a))
+    setModel(a ? (versionOf(a, toolOf(a))?.model ?? '') : '')
   }
-  // Model names belong to one tool, such as sonnet to Claude Code, so a new tool starts from its default.
-  const switchTool = (t: Tool) => (setTool(t), setModel(''))
-  // A fix starts as the bug fixer, so its suggested tool and model apply once the templates have loaded.
-  const loaded = templates.length > 0
+  // Model names belong to one tool, such as sonnet to Claude Code, so a new tool starts from the agent's model for it, or the default.
+  const switchTool = (t: Tool) => (setTool(t), setModel(chosen ? (versionOf(chosen, t)?.model ?? '') : ''))
+  // A fix starts as the bug fixer, and a started agent is picked already, so their suggested tool and model apply once the agents have loaded.
+  const loaded = all.length > 0
   useEffect(() => {
-    if (after && loaded) pick('bug-fixer')
+    if ((after || agent) && loaded) pick(picked)
   }, [loaded])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -50,7 +54,7 @@ export function StartDialog({ repos, current, order, after, onClose, onStarted }
     setBusy(true)
     setError('')
     try {
-      onStarted(await (order ? post<Run>('/api/orders/run', { repo, branch: order.branch, sha: order.sha, tool, model }) : post<Run>('/api/runs', { repo, tool, model, task, template: picked || undefined, after: after?.id })))
+      onStarted(await (order ? post<Run>('/api/orders/run', { repo, branch: order.branch, sha: order.sha, tool, model }) : post<Run>('/api/runs', { repo, tool, model, task, agent: chosen && whereOf(chosen), after: after?.id })))
     } catch (err) {
       setError((err as Error).message)
       setBusy(false)
@@ -75,12 +79,12 @@ export function StartDialog({ repos, current, order, after, onClose, onStarted }
         )}
         {!order && (
           <label className="grid gap-1 font-semibold">
-            Template <span className="text-sm font-normal text-ink-2">Instructions the agent gets ahead of your task. A project adds its own in .omni/templates.</span>
+            Agent <span className="text-sm font-normal text-ink-2">The instructions, tools and model the run works with. Pick none to give it the task alone.</span>
             <select value={picked} onChange={(e) => pick(e.target.value)} className="rounded-sm border border-ink-2 bg-transparent px-2 py-1 font-normal">
               <option value="">None</option>
-              {templates.map((t) => <option key={t.id} value={t.id}>{t.name}{t.from === 'project' ? ' (project)' : ''}</option>)}
+              {agents.map((a) => <option key={keyOf(a)} value={keyOf(a)}>{fullName(a)}, {SCOPE[a.scope]} ({[a.claude && 'Claude Code', a.codex && 'Codex'].filter(Boolean).join(', ')})</option>)}
             </select>
-            {chosen && <span className="text-sm font-normal text-ink-2">{chosen.description}</span>}
+            {chosen && <span className="text-sm font-normal text-ink-2">{versionOf(chosen, tool)?.description ?? `This agent has no ${tool} version. Pick the other tool.`}</span>}
           </label>
         )}
         <fieldset className="flex flex-wrap gap-4">
@@ -187,6 +191,10 @@ export function RunPanel({ id, onClose, onSent, onOpen }: { id: string; onClose:
   }, [lines.length])
 
   const over = run && ['finished', 'failed', 'stopped'].includes(run.status)
+  // Opening an ended run marks it seen, so its review card stops showing as new.
+  useEffect(() => {
+    if (over && run?.seen === '') post('/api/runs/seen', { id }).catch(() => {})
+  }, [over])
   const { data: review } = useJson<Review>(over ? `/api/runs/review?id=${encodeURIComponent(id)}` : null)
   const act = (path: string, body: object) => post(path, { id, ...body }).catch((e) => setError(e.message))
   const remove = () => post('/api/runs/remove', { id }).then(onClose, (e) => setError(e.message))
@@ -202,7 +210,7 @@ export function RunPanel({ id, onClose, onSent, onOpen }: { id: string; onClose:
       </div>
       <p className="mt-2 flex items-center gap-2 font-semibold"><Lamp state={lampOf(run)} /> {STATUS[run.status]}</p>
       <dl className="mt-2 text-sm text-ink-2">
-        <dd>{run.tool}{run.model && `, ${run.model}`}, in {run.project}{run.template && `, as ${run.template}`}</dd>
+        <dd>{run.tool}{run.model && `, ${run.model}`}, in {run.project}{(run.agent ?? run.template) && `, as ${run.agent ?? run.template}`}</dd>
         <dd>Branch <span className={code}>{run.branch}</span></dd>
         <dd className="break-all">Folder {run.worktree}</dd>
         <dd>Started {clock(run.started)}{run.ended && `, ended ${clock(run.ended)}`}</dd>

@@ -10,10 +10,11 @@ import { guessLogin, install, installedOwner, readState, skip, turnOff, turnOn }
 import { schedules } from './schedules.ts'
 import { allSessions, claudeLimits, codexLimits, lastScan, projectOf, sessionsIn } from './sessions.ts'
 import { readBand } from './band.ts'
-import { answerRun, askRun, listRuns, loadRuns, removeRun, reviewRun, startRun, stopRun, watchRun } from './runs.ts'
-import { setup } from './setup.ts'
+import { cards } from './cards.ts'
+import { answerRun, askRun, checkRun, commitAndPush, listRuns, loadRuns, removeRun, reviewRun, seeRun, startRun, stopRun, watchRun } from './runs.ts'
+import { createAgent, deleteAgent, installAgent, listAgents, saveAgent, type Where } from './agents.ts'
+import { readJson, setup } from './setup.ts'
 import { remotes, stack } from './stack.ts'
-import { template, templates } from './templates.ts'
 import { editTodo, shareTodo, todo } from './todo.ts'
 
 // Made fresh each time the server starts, and put into the page. Every write needs it.
@@ -39,6 +40,23 @@ async function knownRepo(path: string | null) {
   const repos = await findRepos(roots())
   if (!path || !repos.includes(path)) throw Object.assign(new Error('That folder is not a repo in this workspace.'), { status: 404 })
   return path
+}
+
+// The page names an agent by its scope, its repo or plugin, and its name. The server works out the file from these.
+async function where(body: any): Promise<Where> {
+  const scope = body.scope
+  if (!['built-in', 'user', 'project', 'plugin'].includes(scope)) throw new Error('Pick where the agent lives.')
+  return { scope, name: String(body.name ?? ''), ...(scope === 'project' && { repo: await knownRepo(body.repo) }), ...(scope === 'plugin' && { plugin: String(body.plugin ?? '') }) }
+}
+
+// Suggestions only: the page still takes any model name the run check allows.
+async function models() {
+  const sessions = await allSessions()
+  const seen = (tool: string) => sessions.filter((s) => s.tool === tool && s.model).map((s) => s.model)
+  const cache = await readJson(join(homedir(), '.codex', 'models_cache.json'))
+  const slugs = (Array.isArray(cache.models) ? cache.models : []).map((m: any) => m?.slug).filter((s: unknown): s is string => typeof s === 'string')
+  const tidy = (names: string[]) => [...new Set(names)].sort()
+  return { 'Claude Code': tidy(['sonnet', 'opus', 'haiku', 'fable', ...seen('Claude Code')]), Codex: tidy([...slugs, ...seen('Codex')]) }
 }
 
 // A branch name goes into folder names and git arguments, so only order branches get through.
@@ -93,11 +111,19 @@ async function route(url: URL) {
     }
     case '/todo':
       return todo(await knownRepo(path))
-    case '/templates':
-      return templates(await knownRepo(path))
+    case '/agents':
+      return listAgents(await findRepos(roots()))
+    case '/models':
+      return models()
     case '/runs':
       await loadRuns(await findRepos(roots()))
       return listRuns()
+    case '/runs/cards': {
+      const repos = await findRepos(roots())
+      await loadRuns(repos)
+      // A run whose project has left the roots stays in memory, but its card isn't shown.
+      return cards(listRuns().filter((r) => repos.includes(r.repo)))
+    }
     case '/runs/review':
       return reviewRun(url.searchParams.get('id'))
     case '/catchup':
@@ -116,16 +142,30 @@ async function write(path: string, body: any, req: IncomingMessage) {
     case '/runs': {
       // Only these fields: the rest of startRun's options are for orders, set on the server.
       const repo = await knownRepo(body.repo)
-      // The page names a template by id, and only a listed template's file is read.
-      const picked = body.template ? await template(repo, body.template) : undefined
-      return startRun(repo, { tool: body.tool, task: body.task, model: body.model, template: picked, after: body.after }, self)
+      // The page names an agent by scope, repo or plugin, and name. Only a listed agent's file is read.
+      return startRun(repo, { tool: body.tool, task: body.task, model: body.model, agent: body.agent ? await where(body.agent) : undefined, after: body.after }, self)
     }
+    case '/agents/save':
+      return saveAgent(await where(body), body.tool, body.fields ?? {}, { create: body.create === true, stamp: String(body.stamp ?? '') })
+    case '/agents/create':
+      return createAgent(await where(body), Array.isArray(body.versions) ? body.versions.map((v: any) => ({ tool: v?.tool, fields: v?.fields ?? {} })) : [])
+    case '/agents/delete':
+      await deleteAgent(await where(body), body.tool, String(body.stamp ?? ''))
+      return {}
+    case '/agents/install':
+      return installAgent(String(body.name ?? ''), { scope: body.scope, ...(body.scope === 'project' && { repo: await knownRepo(body.repo) }) }, body.tools)
     case '/todo':
       return editTodo(await knownRepo(body.repo), body)
     case '/todo/share':
       return shareTodo(await knownRepo(body.repo))
     case '/runs/stop':
       return stopRun(body.id)
+    case '/runs/seen':
+      return seeRun(body.id)
+    case '/runs/check':
+      return checkRun(body.id, self)
+    case '/runs/push':
+      return commitAndPush(body.id)
     case '/runs/remove':
       return removeRun(body.id)
     case '/runs/answer':

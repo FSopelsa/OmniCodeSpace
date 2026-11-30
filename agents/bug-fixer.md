@@ -1,5 +1,5 @@
 ---
-name: Bug fixer
+name: bug-fixer
 description: Reproduces a bug, finds its root cause, proves it with a failing test, then fixes it once.
 ---
 ## Role & Identity

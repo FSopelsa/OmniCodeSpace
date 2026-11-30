@@ -7,7 +7,7 @@
 
 A local workspace for coding agents and the people running them, with git as the shared memory. It shows your projects as track diagrams, shows which Claude Code and Codex sessions have worked on them, tells a returning agent what changed since it last looked, and starts agents in their own branches with your approval before they push.
 
-**`127.0.0.1`** listens only on this computer · **0** accounts, telemetry or cloud service · **5 views** Tracks, Roster, Map, To-do, Data
+**`127.0.0.1`** listens only on this computer · **0** accounts, telemetry or cloud service · **6 views** Tracks, Roster, Agents, Map, To-do, Data
 
 ### Four lines into one hub
 
@@ -33,6 +33,8 @@ A local workspace for coding agents and the people running them, with git as the
 - Delivers that brief automatically when a Claude Code or Codex session starts, and asks agents to sign their commits with who and why.
 - **Roster:** today's work on this PC as a timetable, one row per agent and project, with scheduled Codex automations and their next run. A green lamp means a chat is working, and amber means it's your turn.
 - **Map:** one project as the hub of everything that works on it: worktrees, Claude Code, Codex and their agents, remotes. Select a node for its models, plugins, MCP servers, skills, instruction files and tech stack.
+- **Agents:** one list of every Claude Code and Codex agent: Omni's built-in ones, yours, each project's and your plugins'. Create, edit, install and delete them in a form, and start a run as any of them.
+- **Reports:** one card per run branch, with how many review findings are fixed, whether the fixes are merged, Fix these findings, and Commit and push.
 - **Start an agent:** runs Claude Code or Codex on a task in a new branch and folder, streams its output, can stop it, waits for your click before Claude Code pushes, and shows the branch for review.
 - **Orders:** takes tasks that agents elsewhere push as git branches, runs them after your click, and sends a report back on the same branch. Read-only questions about another project start by themselves.
 - **To-do:** one shared list per project in `TODO.md`, for people and agents alike, plus the `TODO` and `FIXME` comments in its code. After an edit, it reminds you to commit and push the list.
@@ -148,32 +150,40 @@ The app finds `claude` on your PATH, and Codex inside the Codex desktop app's fo
 
 The push check is a guardrail against mistakes, not a sandbox. It reads the shell command an agent runs, and the names of MCP tools that write to a remote repo, such as GitHub's `push_files`. A push from inside a script isn't caught. Any program on this PC can also read the page's token, so an agent whose permission rules let it run `curl` could approve its own push.
 
-### Templates
+### Agents
 
-A template gives the agent standing instructions ahead of your task: its role, its boundaries, the tools and sources to use, how to report, and sometimes a step-by-step workflow. Pick one under **Template** in the dialog, or None.
+The **Agents** tab lists every agent in one place, grouped as Built in, Yours, one group per project, and Plugins. The Project filter shows the built-in, user and plugin agents plus that project's own. Each agent can have a Claude Code version, a Codex version or both, and the same name can appear in two places as two separate agents.
 
-| Template | For |
-|---|---|
-| Implementer | A feature as the smallest complete change, with a test, committed on its branch |
-| Bug fixer | Reproduce, find the root cause, prove it with a failing test, fix it once |
-| Reviewer | Ranked findings in `review.md`, without changing code. Suggests Codex. |
-| Test writer | Tests for risky code that has none, without changing behaviour |
-| Docs writer | The README or docs brought in line with the code. Suggests Claude Code with Sonnet. |
+These are the tools' own agent files, so an agent you make here also works in your own Claude Code and Codex chats:
 
-Omni's own templates are in [`templates/`](templates). A project adds its own as `.omni/templates/<id>.md`, and one with the same id as Omni's replaces it for that project, so project templates travel with git. A template is Markdown with optional frontmatter:
+| Where | Claude Code | Codex |
+|---|---|---|
+| Yours, for every project | `~/.claude/agents/<name>.md` | `~/.codex/agents/<name>.toml` |
+| One project | `<project>/.claude/agents/<name>.md` | `<project>/.codex/agents/<name>.toml` |
+| A plugin | the plugin's `agents/` folder | |
 
-```markdown
----
-name: Shop reviewer
-description: Reviews against this shop's rules.
-tool: Codex
-model: gpt-6.1-terra
----
-## Role & Identity
-...
-```
+- **New agent** asks for a name, where to save it and which tools, and can start from a blank form, a built-in or a plugin agent. Names use lowercase letters, digits, `-` and `_`.
+- **Editing.** The form covers the description, model, effort, instructions and, for Claude Code, the tools. Saving changes only those keys and keeps every other line of the file as it was, including comments and keys the form doesn't show. If the result wouldn't read back exactly, or the file can't be read, the app leaves the file alone and says so. If the file changed on disk since the page loaded it, for example in your editor, the save is refused and the page offers to reload.
+- **Project agents** stay uncommitted. Commit `.claude/agents` and `.codex/agents` to share them.
+- **Plugin agents** can be edited, but updating the plugin replaces the file and your changes. **Clone** makes your own copy under the plain name, which a plugin update leaves alone. A clone can't reach files inside the plugin that its instructions point at.
+- **Delete** removes one version's file after you confirm.
+- **Built-in agents** are Omni's own, in [`agents/`](agents): `implementer`, `bug-fixer`, `reviewer`, `test-writer` and `docs-writer`. They don't appear in your chats until you **Install** one, for one tool or both, as yours or in a project. Edit the installed copy.
 
-`tool` (`Claude Code` or `Codex`) and `model` fill those fields when you pick the template, and you can still change them. A template is instructions, not a lock: the sandbox and the push check stay the same whatever it says.
+**Running as an agent.** **Start a run** on an agent, or pick one under **Agent** in the Start dialog. Picking one sets the tool and fills its model, which you can still change.
+
+- A Claude Code run gets the agent through `claude -p --agents <file> --agent <name>`, so it behaves as it does in a chat, with its instructions, tools, model and effort. The definition goes in a file under `.git/omni/runs/`, so a project agent you haven't committed still works in the run's fresh folder. A plugin agent runs by its plugin name. The run keeps its own permission mode and push check, and its first line names any setting it left out, such as `permissionMode` or `hooks`.
+- `codex exec` has no `--agent` option, so a Codex run gets the agent's instructions ahead of the task, with its model and effort.
+- An agent is instructions, not a lock: the sandbox and the push check stay the same whatever it says.
+
+### Reports
+
+**Reports**, at the top of the Agents tab, shows one card per run branch: the review or run that started it, and every fix and check that carried on from it. Cards are grouped as Needs you, Working and Done, and unopened ones are marked New. The Agents tab label counts the New and Needs you cards.
+
+- **Findings.** The `reviewer` agent numbers its findings in `review.md`. A fix ends with one line per finding, such as `#2 fixed in ce3f319` or `#3 not fixed: needs a design decision`, and the card counts them, for example "1/2 fixed".
+- **Fix these findings** opens the Start dialog with the `bug-fixer` agent, carrying on in the review's folder and branch.
+- **Merged or not.** The card says when fixes aren't on your checkout's branch yet, also catching cherry-picked copies.
+- **Maybe fixed.** When a commit on your checkout's branch touches the files a finding names, the card says so, and **Check** starts a read-only run in the project's own checkout that reports on each finding.
+- **Commit and push** commits the run folder's changes, leaving `review.md` out, with the task's first line as the message and `Agent:` and `Why:` lines, then pushes the branch to `origin`. Your click is the approval, so the push doesn't wait again, and no git hooks run. Without a remote, or when the push is refused, the commit stays and the card says what to do next.
 
 ## Orders from agents elsewhere
 
@@ -237,7 +247,7 @@ Each project has one to-do list, `TODO.md` at its root, shared through git like 
 - Session logs can contain anything you or an agent typed, including secrets. The app shows their metadata (title, model, branch, folder, tokens), never the conversation.
 - The Data tab reads ponytail's per-project CSV files in `~/.config/ponytail/band/`, if they exist, and shows their task names, which ponytail takes from your prompts. It never writes there.
 - To show what agents can touch, the app reads Claude Code's and Codex's settings files. MCP servers appear by name only. Their commands, arguments and environment values, where keys often live, never reach the browser.
-- The web app writes when you start an agent: it adds a branch and a worktree folder, and runs the tool there. The To-do tab writes `TODO.md`, and commits and pushes it when you click. In repos with orders turned on, it also fetches order branches from `origin`, starts questions, commits each order's `report.md`, and pushes an order branch when you click Send back. The repo buttons run `enable` or `disable` and commit the notes, and **Set up on this PC** edits the two user-level files named above. The command line writes too: `enable` makes the changes listed above, and `seen`, `arrive` and `hook` move refs under `refs/omni/`.
+- The Agents tab writes agent files in `~/.claude/agents/`, `~/.codex/agents/`, a project's `.claude/agents/` and `.codex/agents/`, and the plugin agent you save. **Commit and push** on a report card commits and pushes that run's branch. The web app also writes when you start an agent: it adds a branch and a worktree folder, and runs the tool there. The To-do tab writes `TODO.md`, and commits and pushes it when you click. In repos with orders turned on, it also fetches order branches from `origin`, starts questions, commits each order's `report.md`, and pushes an order branch when you click Send back. The repo buttons run `enable` or `disable` and commit the notes, and **Set up on this PC** edits the two user-level files named above. The command line writes too: `enable` makes the changes listed above, and `seen`, `arrive` and `hook` move refs under `refs/omni/`.
 - Once you've run setup, every Claude Code session start runs `omni auto`. In a repo of yours that is off, it changes the repo's local git config, adds the notes to `AGENTS.md` and `CLAUDE.md`, writes `.claude/settings.local.json`, adds a line to `.git/info/exclude`, and commits the notes on the checked-out branch without running the repo's git hooks. Repos you left out, repos cloned from someone else and linked worktrees are not touched.
 - Setup (`omni setup`, or **Set up on this PC**) edits `~/.claude/settings.json` and `~/.codex/AGENTS.md`. While setup isn't done, the app also asks GitHub's CLI (`gh`), if it's installed, for your GitHub login, which sends a request to GitHub.
 - Remote URLs are shown without any login they contain.
@@ -258,6 +268,8 @@ npm run check
 - `server/git.ts`: every git query, and the catch-up brief.
 - `server/sessions.ts`: reads Claude Code and Codex session logs, including subagent runs.
 - `server/setup.ts`: reads agent definitions and what agents can touch.
+- `server/agents.ts`: lists, saves, installs and deletes agents. `server/agentfile.ts` edits an agent file's known keys and checks that the result reads back. Omni's built-in agents are in `agents/`.
+- `server/cards.ts`: groups runs into report cards and reads how each finding went.
 - `server/schedules.ts`: reads scheduled Codex automations.
 - `server/stack.ts`: what a project is built with, and its remotes.
 - `server/runs.ts`: starts, streams, stops and reviews agent runs. `server/gate.ts` is the hook that holds a push for your approval.
@@ -266,5 +278,5 @@ npm run check
 - `server/api.ts`: the local API.
 - `server/cli.ts`: the command line.
 - `server/enable.ts`: turns on automatic catch-up for a repo.
-- `src/`: the React interface, with the Tracks, Roster, Map, To-do and Data views. `lanes.ts` places commits on tracks, `roster.ts` lays out the day, `datasets.ts` turns sessions and commits into chart rows, and `Chart.tsx` draws a Vega-Lite spec with a table beside it.
+- `src/`: the React interface, with the Tracks, Roster, Agents, Map, To-do and Data views. `lanes.ts` places commits on tracks, `roster.ts` lays out the day, `datasets.ts` turns sessions and commits into chart rows, and `Chart.tsx` draws a Vega-Lite spec with a table beside it.
 - `docs/PLAN.md`: research, decisions and next steps.

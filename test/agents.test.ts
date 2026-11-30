@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { after, test } from 'node:test'
+import { createAgent, deleteAgent, findAgent, installAgent, listAgents, saveAgent } from '../server/agents.ts'
+
+const work = mkdtempSync(join(tmpdir(), 'omni-agents-'))
+const home = join(work, 'home')
+const repo = join(work, 'shop')
+const plugin = join(home, '.claude', 'plugins', 'cache', 'market', 'p', '1.0.0')
+after(() => rmSync(work, { recursive: true, force: true }))
+
+function put(file: string, content: string | object) {
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content))
+}
+
+put(join(home, '.claude', 'settings.json'), { enabledPlugins: { 'p@market': true } })
+put(join(home, '.claude', 'plugins', 'installed_plugins.json'), { plugins: { 'p@market': [{ scope: 'user', installPath: plugin }] } })
+put(join(plugin, 'agents', 'helper.md'), '---\nname: helper\ndescription: Helps\n---\nHelp.\n')
+put(join(home, '.claude', 'agents', 'reviewer.md'), '---\nname: reviewer\ndescription: My reviewer\n---\nReview my way.\n')
+put(join(home, '.claude', 'agents', 'broken.md'), 'No frontmatter, so no agent Omni can edit.\n')
+put(join(repo, '.codex', 'agents', 'x.toml'), 'name = "x"\ndescription = "X"\ndeveloper_instructions = "Do x."\n')
+
+const fields = { description: 'Teaches', model: 'haiku', effort: 'low', tools: [], instructions: 'Teach.' }
+
+test('lists every scope, and the same name twice stays two rows', async () => {
+  const all = await listAgents([repo], home)
+  const builtIns = all.filter((a) => a.scope === 'built-in')
+  assert.deepEqual(builtIns.map((a) => a.name).sort(), ['bug-fixer', 'docs-writer', 'implementer', 'reviewer', 'test-writer'])
+  assert.ok(builtIns.every((a) => a.claude?.instructions && a.codex?.instructions))
+  assert.equal(builtIns.find((a) => a.name === 'reviewer')?.tool, 'Codex')
+  assert.equal(builtIns.find((a) => a.name === 'docs-writer')?.claude?.model, 'sonnet')
+
+  assert.deepEqual(all.filter((a) => a.name === 'reviewer').map((a) => a.scope), ['built-in', 'user'])
+  const x = all.find((a) => a.scope === 'project')
+  assert.deepEqual([x?.name, x?.repo, x?.codex?.instructions, x?.claude], ['x', repo, 'Do x.', undefined])
+  const helper = all.find((a) => a.scope === 'plugin')
+  assert.deepEqual([helper?.name, helper?.plugin, helper?.claude?.description], ['helper', 'p', 'Helps'])
+})
+
+test('an unreadable file lists read-only with its path', async () => {
+  // A bad escape in a quoted value is unreadable too, and must not take the rest of the list with it.
+  const badEscape = join(home, '.codex', 'agents', 'bad.toml')
+  put(badEscape, 'name = "bad"\ndescription = "\\q"\ndeveloper_instructions = "Hi"\n')
+  const all = await listAgents([], home)
+  assert.equal(all.find((a) => a.codex?.file === badEscape)?.codex?.readable, false)
+  rmSync(badEscape)
+  const broken = (await listAgents([], home)).find((a) => a.name === 'broken')
+  assert.equal(broken?.claude?.readable, false)
+  assert.equal(broken?.claude?.file, join(home, '.claude', 'agents', 'broken.md'))
+  await assert.rejects(saveAgent({ scope: 'user', name: 'broken' }, 'Claude Code', fields, { stamp: broken!.claude!.stamp }, home), /couldn't be read/)
+})
+
+test('save writes only to the scope folder the server works out', async () => {
+  const saved = await saveAgent({ scope: 'user', name: 'tutor' }, 'Claude Code', fields, { create: true }, home)
+  assert.equal(saved.claude?.file, join(home, '.claude', 'agents', 'tutor.md'))
+  assert.deepEqual([saved.claude?.description, saved.claude?.model, saved.claude?.effort, saved.claude?.instructions], ['Teaches', 'haiku', 'low', 'Teach.'])
+  const project = await saveAgent({ scope: 'project', repo, name: 'tutor' }, 'Codex', fields, { create: true }, home)
+  assert.equal(project.codex?.file, join(repo, '.codex', 'agents', 'tutor.toml'))
+  for (const name of ['../x', 'a:b', '-a', 'A']) {
+    await assert.rejects(saveAgent({ scope: 'user', name }, 'Claude Code', fields, { create: true }, home), /That isn't an agent name/, name)
+  }
+  await assert.rejects(saveAgent({ scope: 'built-in', name: 'reviewer' }, 'Claude Code', fields, { create: true }, home), /Install/)
+  await deleteAgent({ scope: 'user', name: 'tutor' }, 'Claude Code', saved.claude!.stamp, home)
+  assert.ok(!existsSync(join(home, '.claude', 'agents', 'tutor.md')))
+})
+
+test('create refuses an existing file, and a save refuses a missing one', async () => {
+  await assert.rejects(saveAgent({ scope: 'user', name: 'reviewer' }, 'Claude Code', fields, { create: true }, home), /already/)
+  await assert.rejects(saveAgent({ scope: 'user', name: 'nobody' }, 'Claude Code', fields, { stamp: '1:1' }, home), /No agent with that name there/)
+  await assert.rejects(saveAgent({ scope: 'user', name: 'reviewer' }, 'Codex', fields, { stamp: '1:1' }, home), /no Codex file/)
+})
+
+test('a save or delete refuses when the file changed since it was listed', async () => {
+  const where = { scope: 'user', name: 'reviewer' } as const
+  const file = join(home, '.claude', 'agents', 'reviewer.md')
+  const listed = await findAgent(where, home)
+  writeFileSync(file, readFileSync(file, 'utf8').replace('My reviewer', 'Edited in IntelliJ meanwhile'))
+  await assert.rejects(saveAgent(where, 'Claude Code', { ...fields, description: 'Mine' }, { stamp: listed.claude!.stamp }, home), /changed on disk/)
+  await assert.rejects(deleteAgent(where, 'Claude Code', listed.claude!.stamp, home), /changed on disk/)
+  assert.match(readFileSync(file, 'utf8'), /Edited in IntelliJ meanwhile/)
+
+  const fresh = await findAgent(where, home)
+  const saved = await saveAgent(where, 'Claude Code', { ...fields, description: 'Mine' }, { stamp: fresh.claude!.stamp }, home)
+  assert.equal(saved.claude?.description, 'Mine')
+})
+
+test('saving refuses quoted TOML keys and leaves the agent file intact', async () => {
+  const where = { scope: 'user', name: 'quoted-model' } as const
+  const file = join(home, '.codex', 'agents', 'quoted-model.toml')
+  for (const key of ['"model"', "'model'", String.raw`"\u006Dodel"`]) {
+    const original = 'name = "quoted-model"\ndescription = "Teaches"\ndeveloper_instructions = "Teach."\n' + key + ' = "gpt-old"\n'
+    put(file, original)
+    const listed = await findAgent(where, home)
+    await assert.rejects(saveAgent(where, 'Codex', { ...fields, model: 'gpt-new' }, { stamp: listed.codex!.stamp }, home), /can't safely edit/)
+    assert.equal(readFileSync(file, 'utf8'), original)
+  }
+})
+
+test('required fields are enforced', async () => {
+  await assert.rejects(saveAgent({ scope: 'user', name: 'quiet' }, 'Codex', { ...fields, instructions: ' ' }, { create: true }, home), /instructions/)
+  await assert.rejects(saveAgent({ scope: 'user', name: 'quiet' }, 'Claude Code', { ...fields, description: ' ' }, { create: true }, home), /description/)
+  assert.ok(!existsSync(join(home, '.claude', 'agents', 'quiet.md')))
+})
+
+test('creating both versions writes neither when one is refused, so a corrected retry works', async () => {
+  const where = { scope: 'user', name: 'pair' } as const
+  const both = (codex: typeof fields) => createAgent(where, [{ tool: 'Claude Code', fields }, { tool: 'Codex', fields: codex }], home)
+  await assert.rejects(both({ ...fields, instructions: '' }), /instructions/)
+  assert.ok(!existsSync(join(home, '.claude', 'agents', 'pair.md')), 'the valid Claude Code version was not written either')
+  const made = await both(fields)
+  assert.deepEqual([made.claude?.instructions, made.codex?.instructions], ['Teach.', 'Teach.'])
+  await assert.rejects(createAgent({ scope: 'user', name: 'twice' }, [{ tool: 'Codex', fields }, { tool: 'Codex', fields }], home), /once/)
+})
+
+test('install writes both tools and refuses a taken name', async () => {
+  const other = join(work, 'other-home')
+  const installed = await installAgent('reviewer', { scope: 'user' }, ['Claude Code', 'Codex'], other)
+  assert.equal(installed.scope, 'user')
+  const md = readFileSync(join(other, '.claude', 'agents', 'reviewer.md'), 'utf8')
+  assert.match(md, /^---\nname: reviewer\ndescription: /)
+  assert.doesNotMatch(md, /^(tool|claude-|codex-)/m)
+  assert.match(readFileSync(join(other, '.codex', 'agents', 'reviewer.toml'), 'utf8'), /developer_instructions = '''/)
+  await assert.rejects(installAgent('reviewer', { scope: 'user' }, ['Codex'], other), /already/)
+  await assert.rejects(installAgent('nobody', { scope: 'user' }, ['Codex'], other), /No agent with that name there/)
+})
+
+test('a plugin agent can be saved', async () => {
+  const where = { scope: 'plugin', plugin: 'p', name: 'helper' } as const
+  const helper = await findAgent(where, home)
+  await saveAgent(where, 'Claude Code', { description: 'Helps more', model: '', effort: '', tools: [], instructions: 'Help.' }, { stamp: helper.claude!.stamp }, home)
+  assert.equal(readFileSync(join(plugin, 'agents', 'helper.md'), 'utf8'), '---\nname: helper\ndescription: Helps more\n---\nHelp.\n')
+})
+
+test('a bad effort or model is refused', async () => {
+  await assert.rejects(saveAgent({ scope: 'user', name: 'odd' }, 'Claude Code', { ...fields, effort: 'ultra' }, { create: true }, home), /Effort/)
+  await assert.rejects(saveAgent({ scope: 'user', name: 'odd' }, 'Claude Code', { ...fields, model: '--x' }, { create: true }, home), /model name/)
+})

@@ -3,11 +3,12 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { api, token } from '../server/api.ts'
+import type { Where } from '../server/agents.ts'
 import { git, rev } from '../server/git.ts'
-import { checkQuiet, command, describe, listRuns, loadRuns, removeRun, reviewRun, startRun, stopRun, watchRun, type Run } from '../server/runs.ts'
+import { checkQuiet, checkRun, commitAndPush, command, describe, listRuns, loadRuns, removeRun, reviewRun, startRun, stopRun, watchRun, type Run } from '../server/runs.ts'
 
 const GATE = join(import.meta.dirname, '..', 'server', 'gate.ts')
 const root = mkdtempSync(join(tmpdir(), 'omni-runs-'))
@@ -26,8 +27,13 @@ for await (const chunk of process.stdin) task += chunk
 const say = (o) => console.log(JSON.stringify(o))
 say({ type: 'system', subtype: 'init', model: 'fake-model' })
 if (process.argv[2] === 'hang') setInterval(() => {}, 1000)
-else if (process.argv[2] === 'quick') {
+else if (process.argv[2] === 'echo') {
+  say({ type: 'assistant', message: { content: [{ type: 'text', text: 'Task was: ' + task }] } })
+  say({ type: 'item.completed', item: { type: 'agent_message', text: 'Task was: ' + task } })
+  say({ type: 'result', num_turns: 1, permission_denials: [] })
+} else if (process.argv[2] === 'quick') {
   say({ type: 'assistant', message: { content: [{ type: 'text', text: 'cwd ' + process.cwd() }] } })
+  say({ type: 'item.completed', item: { type: 'agent_message', text: 'cwd ' + process.cwd() } })
   say({ type: 'result', num_turns: 1, permission_denials: [] })
 } else {
   say({ type: 'assistant', message: { content: [{ type: 'text', text: 'Working on: ' + task }] } })
@@ -186,18 +192,108 @@ test('a run gets its own branch and worktree, waits for your click to push, and 
   await until(fix.id, (r) => r.status === 'stopped')
 })
 
-test('a template goes ahead of the task, the run names it, and only listed templates are accepted', async () => {
-  const shop = { id: 'shop', name: 'Shop rules', description: '', tool: '', model: '', from: 'project', body: '## Role & Identity\nYou keep the shop tidy.' } as const
-  const run = await startRun(repo, { tool: 'Claude Code', task: 'Tidy up', template: shop }, address(), fake())
-  assert.deepEqual([run.template, run.task], ['Shop rules', 'Tidy up'])
-  const asked = await until(run.id, (r) => r.status === 'waiting')
-  assert.match(asked.lines.map((l) => l.text).join('\n'), /Working on: ## Role & Identity\nYou keep the shop tidy\.\n\n## Your task\n\nTidy up/)
-  stopRun(run.id)
-  await until(run.id, (r) => r.status !== 'running' && r.status !== 'waiting')
-  // A name that isn't a listed template is refused before anything starts.
-  const r = await post('/runs', { repo, tool: 'Claude Code', task: 'x', template: '../shop' })
-  assert.notEqual(r.status, 200)
-  assert.match((await r.json()).error, /No template/)
+const home = join(root, 'home')
+const put = (file: string, text: string) => (mkdirSync(dirname(file), { recursive: true }), writeFileSync(file, text))
+const said = (run: Run) => run.lines.map((l) => l.text).join('\n')
+// Starts a run with the real command built, and hands back the args startRun chose, and the ended run.
+async function started(opts: { tool: string; task: string; model?: string; agent?: Where }, mode = 'echo') {
+  let real: [string, string[]] | undefined
+  const run = await startRun(repo, { home, ...opts }, address(), (r) => ((real = r), fake(mode)))
+  const done = await until(run.id, (r) => r.status === 'finished' || r.status === 'failed')
+  return { args: real![1], run: done }
+}
+const agentFile = (args: string[]) => JSON.parse(readFileSync(args[args.indexOf('--agents') + 1], 'utf8'))
+
+put(
+  join(home, '.claude', 'agents', 'tutor.md'),
+  '---\nname: tutor\ndescription: Teaches\nmodel: haiku\neffort: low\ntools: Read, Grep\ndisallowedTools: Bash\nmaxTurns: 5\nskills: a, b\npermissionMode: plan\nhooks:\n  Stop:\n    - x\n---\nYou teach.\n',
+)
+put(join(home, '.claude', 'agents', 'reviewer.md'), '---\nname: reviewer\ndescription: Mine\n---\nReview my way.\n')
+put(join(home, '.codex', 'agents', 'coder.toml'), 'name = "coder"\ndescription = "Codes"\nmodel = "gpt-x"\nmodel_reasoning_effort = "high"\ndeveloper_instructions = "You code."\n')
+put(join(home, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'p@market': true } }))
+put(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'p@market': [{ scope: 'user', installPath: join(home, 'plug') }] } }))
+put(join(home, 'plug', 'agents', 'helper.md'), '---\nname: helper\ndescription: Helps\n---\nHelp.\n')
+
+test('a Claude run uses the agent through --agents and --agent, and the task alone is the input', async () => {
+  const { args, run } = await started({ tool: 'Claude Code', task: 'Explain it', agent: { scope: 'user', name: 'tutor' } })
+  assert.match(args[args.indexOf('--agents') + 1], /\.git[\\/]omni[\\/]runs[\\/][0-9a-f]{6}-agent\.json$/)
+  assert.equal(args[args.indexOf('--agent') + 1], 'tutor')
+  assert.deepEqual(agentFile(args), {
+    tutor: { description: 'Teaches', prompt: 'You teach.', tools: ['Read', 'Grep'], disallowedTools: ['Bash'], model: 'haiku', effort: 'low', maxTurns: 5, skills: ['a', 'b'] },
+  })
+  assert.ok(!args.includes('--model'), "the agent's own model comes through the file")
+  assert.equal(run.agent, 'user/tutor')
+  assert.match(said(run), /Task was: Explain it$/m)
+  assert.doesNotMatch(said(run), /You teach/)
+})
+
+test('keys left out of a run are named in its first line', async () => {
+  const { run } = await started({ tool: 'Claude Code', task: 'x', agent: { scope: 'user', name: 'tutor' } })
+  assert.equal(run.lines[0].kind, 'note')
+  assert.match(run.lines[0].text, /permissionMode, hooks/)
+  assert.doesNotMatch(run.lines[0].text, /mcpServers/)
+  const { run: plain } = await started({ tool: 'Claude Code', task: 'x', agent: { scope: 'user', name: 'reviewer' } })
+  assert.equal(plain.lines[0].text, 'Uses your Claude Code login.')
+})
+
+test('an uncommitted project agent still runs, because the file carries its definition', async () => {
+  const local = join(repo, '.claude', 'agents', 'local.md')
+  put(local, '---\nname: local\ndescription: Only here\n---\nYou are local.\n')
+  try {
+    const { args, run } = await started({ tool: 'Claude Code', task: 'x', agent: { scope: 'project', repo, name: 'local' } })
+    assert.ok(!existsSync(join(run.worktree, '.claude', 'agents', 'local.md')), "the run's folder doesn't have the file")
+    assert.equal(agentFile(args).local.prompt, 'You are local.')
+    await assert.rejects(startRun(repo, { tool: 'Claude Code', task: 'x', agent: { scope: 'project', repo: join(root, 'other'), name: 'local' }, home }, address(), fake('quick')), /another project/)
+  } finally {
+    rmSync(local, { force: true })
+  }
+})
+
+test('a plugin agent runs by its plugin name, without a file', async () => {
+  const { args, run } = await started({ tool: 'Claude Code', task: 'x', agent: { scope: 'plugin', plugin: 'p', name: 'helper' } })
+  assert.equal(args[args.indexOf('--agent') + 1], 'p:helper')
+  assert.ok(!args.includes('--agents'))
+  assert.equal(run.agent, 'plugin/p:helper')
+})
+
+test('the same name in two scopes runs its own definition', async () => {
+  const prompt = async (scope: 'built-in' | 'user') => agentFile((await started({ tool: 'Claude Code', task: 'x', agent: { scope, name: 'reviewer' } })).args).reviewer.prompt as string
+  assert.match(await prompt('built-in'), /^## Role & Identity/)
+  assert.equal(await prompt('user'), 'Review my way.')
+})
+
+test('a Codex run gets the instructions ahead of the task, with model and effort', async () => {
+  const { args, run } = await started({ tool: 'Codex', task: 'Do it', agent: { scope: 'user', name: 'coder' } })
+  assert.equal(args[args.indexOf('-m') + 1], 'gpt-x')
+  assert.equal(args[args.indexOf('model_reasoning_effort=high') - 1], '-c')
+  assert.match(said(run), /Task was: You code\.\n\n## Your task\n\nDo it/)
+  assert.ok(!args.includes('--agents'))
+  assert.equal(run.agent, 'user/coder')
+  await assert.rejects(startRun(repo, { tool: 'Claude Code', task: 'x', agent: { scope: 'user', name: 'coder' }, home }, address(), fake('quick')), /no Claude Code version/)
+})
+
+test('a model picked in the dialog wins over the agent model', async () => {
+  const codex = await started({ tool: 'Codex', task: 'x', model: 'gpt-y', agent: { scope: 'user', name: 'coder' } })
+  assert.deepEqual([codex.args[codex.args.indexOf('-m') + 1], codex.args.includes('gpt-x')], ['gpt-y', false])
+  const claude = await started({ tool: 'Claude Code', task: 'x', model: 'sonnet', agent: { scope: 'user', name: 'tutor' } })
+  assert.deepEqual(claude.args.slice(-2), ['--model', 'sonnet'])
+})
+
+test('the 20,000 limit counts the task alone for Claude Code, and task plus instructions for Codex', async () => {
+  put(join(home, '.claude', 'agents', 'wordy.md'), `---\nname: wordy\ndescription: Long\n---\n${'w'.repeat(3000)}\n`)
+  put(join(home, '.codex', 'agents', 'wordy.toml'), `name = "wordy"\ndescription = "Long"\ndeveloper_instructions = "${'w'.repeat(3000)}"\n`)
+  const agent = { scope: 'user', name: 'wordy' } as const
+  assert.equal((await started({ tool: 'Claude Code', task: 'x'.repeat(19_000), agent }, 'quick')).run.status, 'finished')
+  await assert.rejects(startRun(repo, { tool: 'Claude Code', task: 'x'.repeat(20_001), agent, home }, address(), fake('quick')), /20,000/)
+  await assert.rejects(startRun(repo, { tool: 'Codex', task: 'x'.repeat(19_000), agent, home }, address(), fake('quick')), /20,000/)
+})
+
+test('an agent that is not listed is refused before anything starts', async () => {
+  const start = (agent: object) => post('/runs', { repo, tool: 'Claude Code', task: 'x', agent })
+  const missing = await start({ scope: 'built-in', name: '../shop' })
+  assert.deepEqual([missing.status, (await missing.json()).error], [404, 'No agent with that name there.'])
+  const elsewhere = await start({ scope: 'project', repo: root, name: 'x' })
+  assert.deepEqual([elsewhere.status, (await elsewhere.json()).error], [404, 'That folder is not a repo in this workspace.'])
 })
 
 test('a refused push is denied, and stop ends the whole run', async () => {
@@ -325,4 +421,112 @@ test('a record with odd fields is skipped, and a run another live server owns st
   await new Promise((resolve) => other.on('exit', resolve))
   await loadRuns([repo])
   assert.equal(listRuns().find((r) => r.id === 'eeeeee')?.status, 'stopped')
+})
+
+test('a run reads its finding report when it ends, and opening it marks it seen', async () => {
+  const { run } = await started({ tool: 'Claude Code', task: 'Fix\n- #1 fixed in abc1234\n#2 not fixed: needs a design' })
+  assert.deepEqual(run.outcome, [{ n: 1, state: 'fixed', sha: 'abc1234' }, { n: 2, state: 'not fixed', why: 'needs a design' }])
+  assert.equal(run.seen, '')
+  assert.equal((await post('/runs/seen', { id: run.id }, false)).status, 403)
+  const seen = await (await post('/runs/seen', { id: run.id })).json()
+  assert.ok(Date.parse(seen.seen) > 0)
+  assert.equal(JSON.parse(readFileSync(join(repo, '.git', 'omni', 'runs', `${run.id}.json`), 'utf8')).seen, seen.seen)
+  const cards = await (await fetch(`${address()}/runs/cards`)).json()
+  assert.equal(cards.find((c: { branch: string }) => c.branch === run.branch)?.isNew, false)
+})
+
+test('Check runs read-only in the project checkout, joins the review card, and refuses a run with no review', async () => {
+  const { run: review } = await started({ tool: 'Codex', task: 'Review' }, 'quick')
+  await assert.rejects(checkRun(review.id, address(), fake('quick')), /no review\.md/)
+  writeFileSync(join(review.worktree, 'review.md'), '## 1. A bug\nIn `a.txt`.\n')
+  let real: [string, string[]] | undefined
+  const check = await checkRun(review.id, address(), (r) => ((real = r), fake('quick')))
+  assert.equal(real![1][real![1].indexOf('-s') + 1], 'read-only')
+  assert.deepEqual([check.after, check.check, check.branch, check.tool], [review.id, true, review.branch, 'Codex'])
+  const done = await until(check.id, (r) => r.status === 'finished')
+  assert.ok(done.lines.some((l) => l.text === `cwd ${repo}`), 'it ran in the project checkout')
+  const card = (await (await fetch(`${address()}/runs/cards`)).json()).find((c: { branch: string }) => c.branch === review.branch)
+  assert.deepEqual(card.runs.map((r: { kind: string }) => r.kind), ['review', 'check'])
+  assert.equal((await post('/runs/check', { id: review.id }, false)).status, 403)
+})
+
+const remote = join(root, 'shop-remote.git')
+const finished = (task: string) => started({ tool: 'Codex', task, agent: { scope: 'built-in', name: 'bug-fixer' } }, 'quick').then((s) => s.run)
+
+test('a running run cannot be committed, and pushing needs the page token', async () => {
+  const hung = await startRun(repo, { tool: 'Claude Code', task: 'busy' }, address(), fake('hang'))
+  await assert.rejects(commitAndPush(hung.id), /A run is still working in this folder\. Stop it first\./)
+  stopRun(hung.id)
+  await until(hung.id, (r) => r.status === 'stopped')
+  assert.equal((await post('/runs/push', { id: hung.id }, false)).status, 403)
+})
+
+test('with no remote, the commit stays and the note says how to push', async () => {
+  const run = await finished('Fix without a remote')
+  writeFileSync(join(run.worktree, 'fixed.txt'), 'x\n')
+  const done = await commitAndPush(run.id)
+  assert.deepEqual([done.committed, done.pushed], [true, false])
+  assert.match(done.note, new RegExp(`git push -u origin ${run.branch}`))
+  assert.equal(await git(run.worktree, 'status', '--porcelain'), '')
+})
+
+test('commit and push commits the worktree and pushes the branch', async () => {
+  await git(root, 'init', '-q', '--bare', '-b', 'main', remote)
+  await git(repo, 'remote', 'add', 'origin', remote)
+  // The app's own commit and push run no hooks, as a branch's tracked hooks could run anything.
+  for (const hook of ['pre-commit', 'pre-push']) writeFileSync(join(repo, '.git', 'hooks', hook), '#!/bin/sh\nexit 1\n')
+  try {
+    const run = await finished('Fix the bug\n\nWith details below.')
+    writeFileSync(join(run.worktree, 'fixed.txt'), 'x\n')
+    writeFileSync(join(run.worktree, 'review.md'), 'the report stays out\n')
+    // Staged already, by the agent or by hand, it still stays out of the commit.
+    await git(run.worktree, 'add', 'review.md')
+    const done = await commitAndPush(run.id)
+    assert.deepEqual([done.committed, done.pushed], [true, true])
+    const message = await git(run.worktree, 'log', '-1', '--format=%B')
+    assert.equal(message.split('\n')[0], 'Fix the bug')
+    assert.match(message, /\n\nAgent: Codex as bug-fixer, committed from OmniCodeSpace\nWhy: Fix the bug$/)
+    assert.equal(await git(run.worktree, 'status', '--porcelain'), '?? review.md')
+    assert.match(await git(root, 'ls-remote', remote, `refs/heads/${run.branch}`), /refs\/heads\//)
+    // Nothing left to commit or push is still a clean answer.
+    assert.deepEqual(await commitAndPush(run.id), { committed: false, pushed: true, note: `Pushed ${run.branch} to origin.` })
+  } finally {
+    for (const hook of ['pre-commit', 'pre-push']) rmSync(join(repo, '.git', 'hooks', hook), { force: true })
+  }
+})
+
+test('a rejected push keeps the commit and says to pull first', async () => {
+  const run = await finished('Fix again')
+  writeFileSync(join(run.worktree, 'one.txt'), '1\n')
+  assert.equal((await commitAndPush(run.id)).pushed, true)
+  // Someone else pushes to the same branch meanwhile.
+  const other = join(root, 'other-clone')
+  await git(root, 'clone', '-q', '-b', run.branch, remote, other)
+  writeFileSync(join(other, 'theirs.txt'), 'theirs\n')
+  await git(other, 'add', '.')
+  await git(other, '-c', 'user.name=O', '-c', 'user.email=o@example.com', 'commit', '-q', '-m', 'Theirs')
+  await git(other, 'push', '-q')
+  writeFileSync(join(run.worktree, 'two.txt'), '2\n')
+  const done = await commitAndPush(run.id)
+  assert.deepEqual([done.committed, done.pushed], [true, false])
+  assert.match(done.note, /newer commits.*Pull them, then push again/)
+  assert.match(await git(run.worktree, 'log', '-1', '--format=%s'), /^Fix again$/)
+})
+
+test('an agent name that could pass for a flag never reaches the command line', async () => {
+  put(join(home, '.claude', 'agents', 'odd.md'), '---\nname: --settings\ndescription: Odd\n---\nOdd.\n')
+  await assert.rejects(startRun(repo, { tool: 'Claude Code', task: 'x', agent: { scope: 'user', name: '--settings' }, home }, address(), fake('quick')), /name/)
+  rmSync(join(home, '.claude', 'agents', 'odd.md'))
+})
+
+test('commit and push after a Check takes its message from the run that did the work', async () => {
+  const run = await finished('Fix the login bug')
+  writeFileSync(join(run.worktree, 'review.md'), '## 1. A bug\nIn `a.txt`.\n')
+  const check = await checkRun(run.id, address(), fake('quick'))
+  await until(check.id, (r) => r.status === 'finished')
+  writeFileSync(join(run.worktree, 'work.txt'), 'w\n')
+  await commitAndPush(check.id)
+  const message = await git(run.worktree, 'log', '-1', '--format=%B')
+  assert.equal(message.split('\n')[0], 'Fix the login bug')
+  assert.match(message, /Agent: Codex as bug-fixer, committed from OmniCodeSpace/)
 })

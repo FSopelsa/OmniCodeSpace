@@ -1,0 +1,389 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import type { Agent, Version, Where } from '../server/agents.ts'
+import type { Tool } from '../server/runs.ts'
+import type { RosterSession } from './roster.ts'
+import { SCOPE, TOOLS, fullName, keyOf, toolOf, versionOf, whereOf } from './agents.ts'
+import { Reports } from './Reports.tsx'
+import { LAMP_LABEL, Lamp, busiest, button, post, primary, useJson } from './ui.tsx'
+
+type Repo = { name: string; path: string }
+type Models = Record<Tool, string[]>
+// Tools is the comma text the form shows. Only Claude Code uses it.
+type Draft = { description: string; model: string; effort: string; tools: string; instructions: string }
+// Marks a form as holding edits that aren't saved, so leaving the agent can ask first.
+type Mark = (key: string, dirty: boolean) => void
+
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+const input = 'rounded-sm border border-ink-2 bg-transparent px-2 py-1 font-normal'
+const hint = 'text-sm font-normal text-ink-2'
+const COPY = {
+  plugin: (plugin?: string) => `This agent belongs to the plugin ${plugin}. Updating the plugin replaces your changes. Clone it to keep them.`,
+  clone: "These instructions point at files inside the plugin, which a clone can't reach.",
+  project: 'Project agents stay uncommitted. Commit .claude/agents and .codex/agents to share them.',
+}
+
+const draftOf = (v?: Pick<Version, 'description' | 'model' | 'effort' | 'tools' | 'instructions'>): Draft => ({
+  description: v?.description ?? '',
+  model: v?.model ?? '',
+  effort: v?.effort ?? '',
+  tools: v?.tools.join(', ') ?? '',
+  instructions: v?.instructions ?? '',
+})
+const fieldsOf = (d: Draft) => ({ ...d, tools: d.tools.split(',').map((t) => t.trim()).filter(Boolean) })
+// The other tool's model and tools don't carry over, since their names belong to one tool.
+const seedFrom = (v?: Version): Draft => ({ ...draftOf(v), model: '', effort: '', tools: '' })
+
+function Editor({ tool, draft, set, models, readOnly }: { tool: Tool; draft: Draft; set?: (d: Draft) => void; models: string[]; readOnly?: boolean }) {
+  const id = useId()
+  const on = (key: keyof Draft) => (e: { target: { value: string } }) => set?.({ ...draft, [key]: e.target.value })
+  return (
+    <div className="grid gap-3">
+      <label className="grid gap-1 font-semibold">
+        Description <span className={hint}>One line. {tool} reads it to decide when to hand work to this agent.</span>
+        <input value={draft.description} onChange={on('description')} readOnly={readOnly} className={input} />
+      </label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="grid gap-1 font-semibold">
+          Model <span className={hint}>Empty means the tool's default.</span>
+          <input value={draft.model} onChange={on('model')} readOnly={readOnly} list={`${id}-models`} className={input} />
+          <datalist id={`${id}-models`}>{models.map((m) => <option key={m} value={m} />)}</datalist>
+        </label>
+        <label className="grid gap-1 font-semibold">
+          Effort <span className={hint}>Empty means the tool's default.</span>
+          <select value={draft.effort} onChange={on('effort')} disabled={readOnly} className={input}>
+            <option value="">Tool's default</option>
+            {EFFORTS.map((e) => <option key={e}>{e}</option>)}
+          </select>
+        </label>
+      </div>
+      {tool === 'Claude Code' && (
+        <label className="grid gap-1 font-semibold">
+          Tools <span className={hint}>A comma list, such as Read, Grep. Empty means every tool.</span>
+          <input value={draft.tools} onChange={on('tools')} readOnly={readOnly} className={input} />
+        </label>
+      )}
+      <label className="grid gap-1 font-semibold">
+        Instructions
+        <textarea value={draft.instructions} onChange={on('instructions')} readOnly={readOnly} rows={12} className={`${input} font-mono text-[13px]`} />
+      </label>
+    </div>
+  )
+}
+
+// One tool's file of an agent. Without a version it makes that file.
+function VersionForm({ agent, tool, version, seed, models, mark, onChange }: { agent: Agent; tool: Tool; version?: Version; seed?: Draft; models: string[]; mark: Mark; onChange: (notice?: string) => void }) {
+  const initial = version ? draftOf(version) : (seed ?? draftOf())
+  const [draft, setDraft] = useState(initial)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const dirty = JSON.stringify(draft) !== JSON.stringify(initial)
+  useEffect(() => {
+    mark(tool, dirty)
+    return () => mark(tool, false)
+  }, [dirty])
+
+  const act = async (path: string, body: object, done: string) => {
+    setBusy(true)
+    setError('')
+    try {
+      await post(path, { ...whereOf(agent), tool, ...body })
+      onChange(done)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+    setBusy(false)
+  }
+  const save = () => act('/api/agents/save', { fields: fieldsOf(draft), create: !version, stamp: version?.stamp }, agent.scope === 'plugin' ? `Saved. ${COPY.plugin(agent.plugin)}` : agent.scope === 'project' ? `Saved. ${COPY.project}` : 'Saved.')
+  const remove = () => {
+    if (confirm(`Delete the ${tool} file of ${fullName(agent)}?${agent.scope === 'user' ? " This can't be undone." : ''}`)) return act('/api/agents/delete', { stamp: version?.stamp }, 'Deleted.')
+  }
+
+  return (
+    <section className="grid gap-3 border-t border-rule pt-3" aria-label={`${tool} version`}>
+      <h3 className="text-lg font-extrabold">{tool}</h3>
+      {version && <p className="text-sm break-all text-ink-2">{version.file}</p>}
+      {version && !version.readable ? (
+        <p>Omni couldn't read this file, so it leaves it alone. Fix it by hand: {version.file}</p>
+      ) : (
+        <>
+          <Editor tool={tool} draft={draft} set={setDraft} models={models} />
+          <div className="flex flex-wrap gap-2">
+            <button onClick={save} disabled={busy || (!!version && !dirty)} className={primary}>{version ? 'Save' : `Create the ${tool} version`}</button>
+            {version && <button onClick={remove} disabled={busy} className={button}>Delete</button>}
+          </div>
+        </>
+      )}
+      {error && (
+        <p role="alert" className="font-semibold text-stop">
+          {error} {/changed on disk/.test(error) && <button onClick={() => onChange()} className={button}>Reload</button>}
+        </p>
+      )}
+    </section>
+  )
+}
+
+function Install({ agent, repos, onDone }: { agent: Agent; repos: Repo[]; onDone: (made: Agent) => void }) {
+  const [to, setTo] = useState('user')
+  const [tools, setTools] = useState<Tool[]>(TOOLS)
+  const [error, setError] = useState('')
+  const go = () => post<Agent>('/api/agents/install', { name: agent.name, scope: to === 'user' ? 'user' : 'project', repo: to === 'user' ? undefined : to, tools }).then(onDone, (e) => setError(e.message))
+  return (
+    <section className="grid gap-3 border-t border-rule pt-3" aria-label="Install">
+      <h3 className="text-lg font-extrabold">Install</h3>
+      <p className={hint}>A built-in isn't in your chats until you install it. Install a copy, then edit the copy.</p>
+      <label className="grid gap-1 font-semibold">
+        Where
+        <select value={to} onChange={(e) => setTo(e.target.value)} className={input}>
+          <option value="user">Yours, for every project</option>
+          {repos.map((r) => <option key={r.path} value={r.path}>Project {r.name}</option>)}
+        </select>
+      </label>
+      <fieldset className="flex flex-wrap gap-4">
+        <legend className="mb-1 font-semibold">For</legend>
+        {TOOLS.map((t) => (
+          <label key={t} className="flex items-center gap-1.5">
+            <input type="checkbox" checked={tools.includes(t)} onChange={(e) => setTools(e.target.checked ? [...tools, t] : tools.filter((x) => x !== t))} /> {t}
+          </label>
+        ))}
+      </fieldset>
+      {error && <p role="alert" className="font-semibold text-stop">{error}</p>}
+      <div><button onClick={go} disabled={!tools.length} className={primary}>Install</button></div>
+    </section>
+  )
+}
+
+function Detail({ agent, repos, models, mark, notice, onChange, onStart, onClone, onInstalled }: {
+  agent: Agent
+  repos: Repo[]
+  models: Models
+  mark: Mark
+  notice: string
+  onChange: (notice?: string) => void
+  onStart: (a: Where) => void
+  onClone: (a: Agent) => void
+  onInstalled: (made: Agent) => void
+}) {
+  const [adding, setAdding] = useState<Tool>()
+  const builtIn = agent.scope === 'built-in'
+  const missing = TOOLS.filter((t) => !versionOf(agent, t))
+  const source = agent.claude ?? agent.codex
+  return (
+    <div className="grid gap-4">
+      <div>
+        <h2 className="text-xl leading-tight font-extrabold">{fullName(agent)}</h2>
+        <p className="text-ink-2">{SCOPE[agent.scope]}{agent.repo && `, ${repos.find((r) => r.path === agent.repo)?.name ?? agent.repo}`}</p>
+      </div>
+      {agent.scope === 'plugin' && <p role="status" className="border-2 border-wait p-3 font-semibold">{COPY.plugin(agent.plugin)}</p>}
+      {notice && <p role="status" className="border-2 border-ink p-3 font-semibold">{notice}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button onClick={() => onStart(whereOf(agent))} className={primary}>Start a run</button>
+        {agent.scope === 'plugin' && <button onClick={() => onClone(agent)} className={button}>Clone</button>}
+      </div>
+      {TOOLS.map((t) => {
+        const version = versionOf(agent, t)
+        if (!version) return adding === t ? <VersionForm key={`add-${t}`} agent={agent} tool={t} seed={seedFrom(source)} models={models[t] ?? []} mark={mark} onChange={(n) => (setAdding(undefined), onChange(n))} /> : null
+        return builtIn ? (
+          <section key={t} className="grid gap-3 border-t border-rule pt-3" aria-label={`${t} version`}>
+            <h3 className="text-lg font-extrabold">{t}</h3>
+            <Editor tool={t} draft={draftOf(version)} models={[]} readOnly />
+          </section>
+        ) : (
+          <VersionForm key={`${t}-${version.stamp}`} agent={agent} tool={t} version={version} models={models[t] ?? []} mark={mark} onChange={onChange} />
+        )
+      })}
+      {builtIn && <Install agent={agent} repos={repos} onDone={onInstalled} />}
+      {!builtIn && agent.scope !== 'plugin' && missing.length > 0 && !adding && (
+        <div className="flex flex-wrap gap-2">{missing.map((t) => <button key={t} onClick={() => setAdding(t)} className={button}>Add a {t} version</button>)}</div>
+      )}
+    </div>
+  )
+}
+
+function NewAgent({ repos, agents, models, from, mark, onCreated }: { repos: Repo[]; agents: Agent[]; models: Models; from?: Agent; mark: Mark; onCreated: (made: Where, notice: string) => void }) {
+  // A plugin's name has a prefix that a file name can't hold, so the clone starts with the plain name.
+  const [name, setName] = useState(from?.name ?? '')
+  const [to, setTo] = useState('user')
+  const [source, setSource] = useState(from ? keyOf(from) : '')
+  const [tools, setTools] = useState<Tool[]>(from ? TOOLS.filter((t) => versionOf(from, t)) : ['Claude Code'])
+  const [drafts, setDrafts] = useState<Record<Tool, Draft>>(() => (from ? startFrom(from) : blank()))
+  const [touched, setTouched] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    mark('new', touched)
+    return () => mark('new', false)
+  }, [touched])
+
+  function blank(): Record<Tool, Draft> {
+    return { 'Claude Code': draftOf(), Codex: draftOf() }
+  }
+  // A pre-made agent fills the description, instructions, tool and model. The other tool gets the same text, without models that belong to one tool.
+  function startFrom(a: Agent): Record<Tool, Draft> {
+    const base = a.claude ?? a.codex
+    return { 'Claude Code': a.claude ? draftOf(a.claude) : seedFrom(base), Codex: a.codex ? draftOf(a.codex) : seedFrom(base) }
+  }
+  const pick = (key: string) => {
+    setTouched(true)
+    setSource(key)
+    const a = agents.find((x) => keyOf(x) === key)
+    setDrafts(a ? startFrom(a) : blank())
+    setTools(a ? (a.tool ? [toolOf(a)] : TOOLS.filter((t) => versionOf(a, t))) : ['Claude Code'])
+    if (a?.scope === 'plugin' && !name) setName(a.name)
+  }
+  const chosen = agents.find((a) => keyOf(a) === source)
+  const pointsAtPlugin = chosen?.scope === 'plugin' && tools.some((t) => drafts[t].instructions.includes('CLAUDE_PLUGIN_ROOT'))
+
+  const create = async () => {
+    setBusy(true)
+    setError('')
+    const where: Where = { scope: to === 'user' ? 'user' : 'project', repo: to === 'user' ? undefined : to, name }
+    try {
+      // One call for all tools: the server checks every version before writing any, so a refusal leaves nothing to retry around.
+      await post('/api/agents/create', { ...where, versions: tools.map((t) => ({ tool: t, fields: fieldsOf(drafts[t]) })) })
+      onCreated(where, where.scope === 'project' ? COPY.project : 'Created.')
+    } catch (e) {
+      setError((e as Error).message)
+    }
+    setBusy(false)
+  }
+  const premade = (scope: Agent['scope']) => agents.filter((a) => a.scope === scope)
+
+  return (
+    <div className="grid gap-4">
+      <h2 className="text-xl font-extrabold">New agent</h2>
+      <label className="grid gap-1 font-semibold">
+        Start from
+        <select value={source} onChange={(e) => pick(e.target.value)} className={input}>
+          <option value="">Blank</option>
+          <optgroup label="Built in">{premade('built-in').map((a) => <option key={keyOf(a)} value={keyOf(a)}>{a.name}</option>)}</optgroup>
+          <optgroup label="Plugins">{premade('plugin').map((a) => <option key={keyOf(a)} value={keyOf(a)}>{fullName(a)}</option>)}</optgroup>
+        </select>
+      </label>
+      {pointsAtPlugin && <p role="status" className="border-2 border-wait p-3 font-semibold">{COPY.clone}</p>}
+      <label className="grid gap-1 font-semibold">
+        Name <span className={hint}>Lowercase letters, digits, - and _. Both tools and the file names use it.</span>
+        <input value={name} onChange={(e) => (setTouched(true), setName(e.target.value))} className={input} />
+      </label>
+      <label className="grid gap-1 font-semibold">
+        Where
+        <select value={to} onChange={(e) => (setTouched(true), setTo(e.target.value))} className={input}>
+          <option value="user">Yours, for every project</option>
+          {repos.map((r) => <option key={r.path} value={r.path}>Project {r.name}</option>)}
+        </select>
+      </label>
+      <fieldset className="flex flex-wrap gap-4">
+        <legend className="mb-1 font-semibold">Tools</legend>
+        {TOOLS.map((t) => (
+          <label key={t} className="flex items-center gap-1.5">
+            <input type="checkbox" checked={tools.includes(t)} onChange={(e) => (setTouched(true), setTools(e.target.checked ? [...tools, t] : tools.filter((x) => x !== t)))} /> {t}
+          </label>
+        ))}
+      </fieldset>
+      {tools.map((t) => (
+        <section key={t} className="grid gap-3 border-t border-rule pt-3" aria-label={`${t} version`}>
+          <h3 className="text-lg font-extrabold">{t}</h3>
+          <Editor tool={t} draft={drafts[t]} set={(d) => (setTouched(true), setDrafts({ ...drafts, [t]: d }))} models={models[t] ?? []} />
+        </section>
+      ))}
+      {error && <p role="alert" className="font-semibold text-stop">{error}</p>}
+      <div><button onClick={create} disabled={busy || !name || !tools.length} className={primary}>Create</button></div>
+    </div>
+  )
+}
+
+export function AgentsView({ repos, onStart, waiting }: { repos: Repo[]; onStart: (agent: Where) => void; waiting: number }) {
+  const [version, setVersion] = useState(0)
+  const { data, error } = useJson<Agent[]>(`/api/agents?v=${version}`)
+  const { data: models } = useJson<Models>('/api/models')
+  const { data: roster } = useJson<{ sessions: RosterSession[] }>('/api/roster', 10_000)
+  const [filter, setFilter] = useState('')
+  const [selected, setSelected] = useState('')
+  const [from, setFrom] = useState<Agent>()
+  const [notice, setNotice] = useState('')
+  const dirty = useRef(new Set<string>())
+  // Keeps the old list on screen while the one after a change loads.
+  const last = useRef<Agent[]>(undefined)
+  if (data) last.current = data
+  const agents = last.current
+
+  const mark: Mark = (key, on) => void (on ? dirty.current.add(key) : dirty.current.delete(key))
+  const go = (next: string, clone?: Agent) => {
+    if (dirty.current.size && !confirm('You have edits that are not saved. Leave without saving them?')) return
+    dirty.current.clear()
+    setNotice('')
+    setFrom(clone)
+    setSelected(next)
+  }
+  const changed = (message = '') => (setNotice(message), setVersion((v) => v + 1))
+
+  if (!agents) return <p className="p-5 text-ink-2">{error ?? 'Reading your agents'}</p>
+  const shown = agents.filter((a) => a.scope !== 'project' || !filter || a.repo === filter)
+  const groups: [string, Agent[]][] = [
+    ['Built in', shown.filter((a) => a.scope === 'built-in')],
+    ['Yours', shown.filter((a) => a.scope === 'user')],
+    ...repos.map((r): [string, Agent[]] => [r.name, shown.filter((a) => a.scope === 'project' && a.repo === r.path)]),
+    ['Plugins', shown.filter((a) => a.scope === 'plugin')],
+  ]
+  const current = agents.find((a) => keyOf(a) === selected)
+  const lamp = (a: Agent) => busiest((roster?.sessions ?? []).filter((s) => s.agent === fullName(a)))
+
+  return (
+    <div className="grid min-h-0 grid-cols-1 lg:grid-cols-[380px_1fr]">
+      <nav aria-label="Agents" className="border-b border-rule p-4 lg:overflow-y-auto lg:border-r lg:border-b-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-xl font-extrabold">Agents</h1>
+          <button onClick={() => go('new')} className={`${primary} ml-auto`}>New agent</button>
+        </div>
+        <button onClick={() => go('reports')} aria-current={selected === 'reports'} className={`mt-3 flex w-full items-baseline gap-2 rounded-sm px-2 py-1 text-left font-extrabold ${selected === 'reports' ? 'bg-panel' : ''}`}>
+          Reports {waiting > 0 && <span className="font-normal text-ink-2">{waiting} need you</span>}
+        </button>
+        <label className="mt-3 flex items-center gap-2 font-semibold">
+          Project
+          <select value={filter} onChange={(e) => setFilter(e.target.value)} className={`${input} min-w-0 flex-1`}>
+            <option value="">All projects</option>
+            {repos.map((r) => <option key={r.path} value={r.path}>{r.name}</option>)}
+          </select>
+        </label>
+        {error && <p role="alert" className="mt-2 text-stop">{error}</p>}
+        {groups.map(([title, list]) => list.length > 0 && (
+          <details key={title} open className="mt-3">
+            <summary className="cursor-pointer font-extrabold">{title} <span className="font-normal text-ink-2">{list.length}</span></summary>
+            <ul>
+              {list.map((a) => (
+                <li key={keyOf(a)} className="border-t border-rule">
+                  <button onClick={() => go(keyOf(a))} aria-current={keyOf(a) === selected} className={`flex w-full items-baseline gap-2 py-2 text-left ${keyOf(a) === selected ? 'bg-panel' : ''}`}>
+                    <Lamp state={lamp(a)} label={LAMP_LABEL[lamp(a)]} />
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold">{fullName(a)}</span>
+                      <span className="block truncate text-sm text-ink-2">{(a.claude ?? a.codex)?.description}</span>
+                      <span className="block text-sm text-ink-2">{[a.claude && 'Claude Code', a.codex && 'Codex'].filter(Boolean).join(', ')}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ))}
+      </nav>
+      <section className="min-w-0 p-5 lg:overflow-y-auto">
+        {selected === 'reports' ? (
+          <Reports />
+        ) : selected === 'new' ? (
+          <NewAgent key={from ? keyOf(from) : 'blank'} repos={repos} agents={agents} models={models ?? { 'Claude Code': [], Codex: [] }} from={from} mark={mark}
+            onCreated={(made, message) => {
+              dirty.current.clear()
+              setVersion((v) => v + 1)
+              setFrom(undefined)
+              setSelected(keyOf(made))
+              setNotice(message)
+            }} />
+        ) : current ? (
+          <Detail key={keyOf(current)} agent={current} repos={repos} models={models ?? { 'Claude Code': [], Codex: [] }} mark={mark} notice={notice} onChange={changed} onStart={onStart}
+            onClone={(a) => go('new', a)} onInstalled={(made) => (setVersion((v) => v + 1), setSelected(keyOf(made)), setNotice(made.scope === 'project' ? COPY.project : 'Installed.'))} />
+        ) : (
+          <p className="text-ink-2">Pick an agent to see or edit it, or make a new one.</p>
+        )}
+      </section>
+    </div>
+  )
+}
