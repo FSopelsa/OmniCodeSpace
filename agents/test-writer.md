@@ -1,5 +1,5 @@
 ---
-name: Test writer
+name: test-writer
 description: Adds tests for risky code that has none, without changing how the code behaves.
 ---
 ## Role & Identity

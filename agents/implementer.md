@@ -1,5 +1,5 @@
 ---
-name: Implementer
+name: implementer
 description: Builds a feature with the smallest complete change, with a test, committed on its branch.
 ---
 ## Role & Identity

@@ -4,8 +4,9 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } f
 import { readdir, readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { NO_HOOKS, git, rev } from './git.ts'
-import { withTemplate, type Template } from './templates.ts'
+import { OUTCOME_ASK, findings, parseOutcome, type Outcome } from './cards.ts'
+import { NO_HOOKS, REJECTED, failure, git, rev } from './git.ts'
+import { EFFORTS, NAME, claudeDefinition, findAgent, withInstructions, type Where } from './agents.ts'
 
 export type Tool = 'Claude Code' | 'Codex'
 export type Line = { kind: 'say' | 'tool' | 'error' | 'note'; text: string }
@@ -27,8 +28,20 @@ export type Run = {
   lines: Line[]
   // Set when the run carries out an order from another agent, and ask is set for a question.
   order?: { branch: string; ask: string }
-  // The name of the template whose instructions went ahead of the task.
+  // The agent the run works as: <scope>/<name>, or plugin/<plugin>:<name>.
+  agent?: string
+  // Records from before agents named the template whose instructions went ahead of the task.
   template?: string
+  // The ended run this one carried on from, as a fix or a Check of a review does.
+  after?: string
+  // When you first opened the run after it ended. Empty until then, and missing on older records, which count as opened.
+  seen?: string
+  // How each finding went, read from the run's own report when it ends.
+  outcome?: Outcome[]
+  // True when Claude Code refused some of its commands.
+  refused?: boolean
+  // A read-only run that checks a review's findings against the project as it is now.
+  check?: boolean
 }
 
 type Live = {
@@ -67,7 +80,10 @@ function codexBin() {
   return builds.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0] ?? 'codex'
 }
 
-export function command(tool: Tool, model: string, readOnly = false): [string, string[]] {
+// An agent's part of the command: Claude Code takes its definition as a file, and Codex takes the effort as a setting.
+type AgentArgs = { agentFile?: string; agentName?: string; effort?: string }
+
+export function command(tool: Tool, model: string, readOnly = false, extra: AgentArgs = {}): [string, string[]] {
   if (readOnly) {
     // --restricted skips your settings and hooks, and --tools leaves only the three reading tools.
     if (tool === 'Codex') return [codexBin(), ['exec', '--json', '-s', 'read-only', ...(model ? ['-m', model] : []), '-']]
@@ -75,12 +91,12 @@ export function command(tool: Tool, model: string, readOnly = false): [string, s
   }
   if (tool === 'Codex') {
     // Network off, so a Codex agent can't push. Its sandbox also keeps .git read-only, so its work stays uncommitted for review.
-    return [codexBin(), ['exec', '--json', '-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=false', ...(model ? ['-m', model] : []), '-']]
+    return [codexBin(), ['exec', '--json', '-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=false', ...(extra.effort ? ['-c', `model_reasoning_effort=${extra.effort}`] : []), ...(model ? ['-m', model] : []), '-']]
   }
   const gate = { hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell|mcp__.*', hooks: [{ type: 'command', command: `node "${GATE}"`, timeout: 600 }] }] } }
   // Committing only touches the run's own branch, and the review needs commits to show.
   const commits = ['Bash(git add:*)', 'Bash(git commit:*)', 'PowerShell(git add:*)', 'PowerShell(git commit:*)']
-  return [process.env.OMNI_CLAUDE ?? 'claude', ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--allowedTools', ...commits, '--settings', JSON.stringify(gate), ...(model ? ['--model', model] : [])]]
+  return [process.env.OMNI_CLAUDE ?? 'claude', ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--allowedTools', ...commits, '--settings', JSON.stringify(gate), ...(extra.agentFile ? ['--agents', extra.agentFile] : []), ...(extra.agentName ? ['--agent', extra.agentName] : []), ...(model ? ['--model', model] : [])]]
 }
 
 // Turns one line of a tool's JSON output into what the app shows. Lines it doesn't know are skipped.
@@ -209,31 +225,63 @@ type StartOptions = {
   cwd?: string
   // A question (order.ask set) always runs read-only.
   order?: Run['order']
-  // Instructions the agent gets ahead of the task.
-  template?: Template
+  // The agent to run as. The server reads its definition again itself, from the folders it knows.
+  agent?: Where
+  // Where user-level agents are looked for, for tests.
+  home?: string
   // An ended run whose folder and branch this run carries on in, such as fixing what a review found.
   after?: unknown
+  // Only reads: a Check of a review runs this way, in the project's own checkout.
+  readOnly?: boolean
   // Awaited when the agent exits, before the run's status changes.
   onEnd?: (run: Run) => Promise<void>
 }
 
-export async function startRun(repo: string, opts: StartOptions, api: string, cmd?: [string, string[]]) {
-  const { tool, task, model = '', order, template } = opts
+// cmd replaces the tool's command, for tests. A function gets the real command and returns the one to run.
+export async function startRun(repo: string, opts: StartOptions, api: string, cmd?: [string, string[]] | ((real: [string, string[]]) => [string, string[]])) {
+  const { tool, task, order, agent } = opts
   if (tool !== 'Claude Code' && tool !== 'Codex') throw new Error('Pick Claude Code or Codex.')
-  const input = template && task ? withTemplate(template, task) : task
-  if (!task?.trim() || input.length > 20_000) throw new Error(`Describe the task, in under 20,000 characters${template ? ' with the template' : ''}.`)
+  if (agent?.scope === 'project' && agent.repo !== repo) throw new Error('That agent belongs to another project.')
+  const version = agent && (await findAgent(agent, opts.home))[tool === 'Codex' ? 'codex' : 'claude']
+  if (agent && !version) throw new Error(`This agent has no ${tool} version.`)
+  // Claude Code gets the name as a command-line argument, and a name read from someone else's file could look like a flag.
+  if (agent && tool === 'Claude Code' && (!NAME.test(agent.name) || (agent.scope === 'plugin' && !/^[\w][\w.-]*$/.test(agent.plugin ?? '')))) throw new Error("This agent's name has characters Omni won't pass to Claude Code. Use lowercase letters, digits, - and _.")
+  if (version && !version.readable) throw new Error(`${version.file} couldn't be read, so this agent can't run.`)
+  // Codex has no --agent, so it gets the instructions ahead of the task, and the model and effort the agent names. Claude Code gets the agent as a file.
+  const asCodex = tool === 'Codex' && version
+  const model = opts.model || (asCodex ? version.model : '')
+  const effort = asCodex ? version.effort : ''
+  const input = asCodex && task ? withInstructions(version.instructions, task) : task
+  if (!task?.trim() || input.length > 20_000) throw new Error(`Describe the task, in under 20,000 characters${asCodex ? ' with the instructions of the agent' : ''}.`)
   // A model name goes on the command line, so it can't look like a flag.
   if (!/^[\w.:/-]*$/.test(model) || model.startsWith('-')) throw new Error('That model name has characters a model name never has.')
+  if (effort && !EFFORTS.includes(effort)) throw new Error("That agent's effort isn't one Omni passes on.")
 
   const id = randomBytes(3).toString('hex')
+  // A plugin agent is already known to Claude Code by its prefixed name. Any other is passed in a file, which covers one a fresh worktree doesn't have yet.
+  const extra: AgentArgs = { effort }
+  const notes: Line[] = []
+  if (agent && version && tool === 'Claude Code') {
+    if (agent.scope === 'plugin') extra.agentName = `${agent.plugin}:${agent.name}`
+    else {
+      const { def, leftOut } = await claudeDefinition(version)
+      extra.agentName = agent.name
+      extra.agentFile = join(repo, '.git', 'omni', 'runs', `${id}-agent.json`)
+      mkdirSync(dirname(extra.agentFile), { recursive: true })
+      writeFileSync(extra.agentFile, JSON.stringify({ [agent.name]: def }))
+      if (leftOut.length) notes.push({ kind: 'note', text: `Left out of this run, so it can differ from a chat: ${leftOut.join(', ')}. The run keeps its own permission mode and push gate.` })
+    }
+  }
+
   let base, branch, worktree
   if (opts.after) {
     const { run: prev } = find(opts.after)
     if (prev.repo !== repo) throw new Error('That run is in another project.')
     // An order run's work goes back with its report, and a follow-up without the order would leave work unreported.
     if (prev.order) throw new Error('That run carries out an order. Send it back instead.')
-    if (!existsSync(prev.worktree)) throw new Error("That run's folder has been removed.")
-    if (await working(repo, prev.worktree)) throw new Error('A run is still working in this folder. Stop it first.')
+    // A read-only run works in the project's checkout, so the earlier run's folder only has to exist for one that edits.
+    if (!opts.readOnly && !existsSync(prev.worktree)) throw new Error("That run's folder has been removed.")
+    if (!opts.readOnly && (await working(repo, prev.worktree))) throw new Error('A run is still working in this folder. Stop it first.')
     // The earlier run's base, so Review shows both runs' changes together.
     ;({ base, branch, worktree } = prev)
   } else if (opts.branch) {
@@ -257,12 +305,13 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
 
   // claude -p uses an API key over your subscription whenever one is set.
   const bills: Line[] = tool === 'Claude Code' ? [{ kind: 'note', text: process.env.ANTHROPIC_API_KEY ? 'Bills your API key, because ANTHROPIC_API_KEY is set.' : 'Uses your Claude Code login.' }] : []
-  const run: Run = { id, tool, repo, project: basename(repo), branch, worktree, base, task, model, status: 'running', started: new Date().toISOString(), ended: '', ask: '', lines: bills, order, template: template?.name }
+  const run: Run = { id, tool, repo, project: basename(repo), branch, worktree, base, task, model, status: 'running', started: new Date().toISOString(), ended: '', ask: '', lines: [...notes, ...bills], order, seen: '', ...(opts.after ? { after: String(opts.after) } : {}), ...(opts.readOnly ? { check: true } : {}), agent: agent && (agent.scope === 'plugin' ? `plugin/${agent.plugin}:${agent.name}` : `${agent.scope}/${agent.name}`) }
   const live: Live = { run, key: randomBytes(16).toString('hex'), file: join(repo, '.git', 'omni', 'runs', `${id}.json`), saved: 0, quietSince: Date.now(), warned: false, listeners: new Set() }
   runs.set(id, live)
   save(live)
 
-  const [bin, args] = cmd ?? command(tool, model, Boolean(order?.ask))
+  const real = command(tool, model, Boolean(order?.ask || opts.readOnly), extra)
+  const [bin, args] = typeof cmd === 'function' ? cmd(real) : (cmd ?? real)
   // The agent gets a key that can only ask for approval. Approving needs the page's token, which it isn't given,
   // though any program on this PC can read it from the page, so an agent allowed to run curl could approve itself.
   const env = { ...process.env, ...(process.env.OMNI_PROXY && { ANTHROPIC_BASE_URL: process.env.OMNI_PROXY }), OMNI_API: api, OMNI_RUN: id, OMNI_ASK_KEY: live.key }
@@ -290,7 +339,10 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
     } catch (e) {
       tail.push({ kind: 'error', text: `After the run: ${short((e as Error).message, 1500)}` })
     }
-    update(live, { status, ended, ask: '' }, ...tail)
+    const said = live.run.lines.filter((l) => l.kind === 'say').map((l) => l.text).join('\n')
+    const outcome = parseOutcome(said)
+    const refused = live.run.lines.some((l) => l.text.startsWith('Refused by your Claude Code permission rules'))
+    update(live, { status, ended, ask: '', ...(outcome.length && { outcome }), ...(refused && { refused }) }, ...tail)
   })
   return run
 }
@@ -379,14 +431,53 @@ async function untracked(worktree: string) {
   return diffs.filter(Boolean).join('\n')
 }
 
-// The review.md this run's branch wrote or changed. Read from the folder, since a project may git-ignore it and then it isn't in the diff.
-// One the project already had at the run's base is an old report, not this run's findings.
-async function findings(run: Run) {
-  const text = await readFile(join(run.worktree, 'review.md'), 'utf8').catch(() => '')
-  if (!text) return ''
-  const before = await git(run.worktree, 'show', `${run.base}:review.md`).catch(() => null)
-  const same = (a: string, b: string) => a.replaceAll('\r\n', '\n').trimEnd() === b.replaceAll('\r\n', '\n').trimEnd()
-  return before !== null && same(before, text) ? '' : text.slice(0, MAX_DIFF)
+// Your click on Commit and push is the approval, so the push gate isn't asked. The commit leaves review.md out, as the fix task does.
+export async function commitAndPush(id: unknown) {
+  const { run } = find(id)
+  if (run.order) throw new Error('That run carries out an order. Send it back instead.')
+  if (await working(run.repo, run.worktree)) throw new Error('A run is still working in this folder. Stop it first.')
+  if (!existsSync(run.worktree)) throw new Error("That run's folder has been removed.")
+  // A Check only reads, so the message comes from the newest run in this folder that did the work.
+  const worker = [...runs.values()].map((l) => l.run).filter((r) => r.worktree === run.worktree && !r.check && !r.order).sort((a, b) => b.started.localeCompare(a.started))[0] ?? run
+  const line = worker.task.split('\n').find((l) => l.trim())?.trim().slice(0, 200) ?? 'Work from OmniCodeSpace'
+  const as = worker.agent ? ` as ${worker.agent.replace(/^[^/]+\//, '')}` : ''
+  // No hooks: a branch can track its own hooks folder, and an agent wrote this branch.
+  await git(run.worktree, ...NO_HOOKS, 'add', '-A', '--', '.', ':!review.md')
+  const committed = Boolean(await git(run.worktree, 'diff', '--cached', '--name-only'))
+  if (committed) await git(run.worktree, ...NO_HOOKS, 'commit', '-q', '-m', line, '-m', `Agent: ${worker.tool}${as}, committed from OmniCodeSpace\nWhy: ${line}`)
+  const saved = committed ? 'Committed. ' : ''
+  if (!(await git(run.repo, 'remote'))) return { committed, pushed: false, note: `${saved}This repo has no remote yet. Add one, then push it once yourself: git push -u origin ${run.branch}` }
+  try {
+    await git(run.worktree, ...NO_HOOKS, 'push', '-q', '-u', 'origin', run.branch)
+  } catch (e) {
+    const message = failure(e)
+    // The commit stays either way, so nothing is lost while you sort the push out.
+    return { committed, pushed: false, note: REJECTED.test(message) ? `${saved}origin has newer commits on ${run.branch}. Pull them, then push again.` : `${saved}The push failed: ${short(message, 600)}` }
+  }
+  return { committed, pushed: true, note: `${committed ? 'Committed and pushed' : 'Pushed'} ${run.branch} to origin.` }
+}
+
+// Marks an ended run as opened, so its card stops showing as new.
+export function seeRun(id: unknown) {
+  const live = find(id)
+  if (active(live.run) || live.run.seen) return live.run
+  update(live, { seen: new Date().toISOString() })
+  save(live)
+  return live.run
+}
+
+// shortcut: review.md goes into the task, so Check refuses one over 16,000 characters. Point the agent at the file instead if reviews get that long.
+const CHECK_ROOM = 16_000
+
+// A read-only run in the project's own checkout that reports, finding by finding, whether each one is fixed there now.
+export async function checkRun(id: unknown, api: string, cmd?: Parameters<typeof startRun>[3]) {
+  const { run } = find(id)
+  if (active(run)) throw new Error('That run is still working.')
+  const review = await findings(run)
+  if (!review) throw new Error('That run has no review.md to check.')
+  if (review.length > CHECK_ROOM) throw new Error('That review.md is too long for Check. Open it and check the findings by hand.')
+  const task = `Check each finding in the review below against the code as it is now in this folder. Don't change any file.\n\n${OUTCOME_ASK}\n\n## review.md\n\n${review}`
+  return startRun(run.repo, { tool: run.tool, task, after: run.id, readOnly: true, cwd: run.repo }, api, cmd)
 }
 
 export async function reviewRun(id: unknown) {
@@ -397,7 +488,7 @@ export async function reviewRun(id: unknown) {
     // New files only go in when the tracked diff leaves room, since the rest is cut anyway.
     git(run.worktree, 'diff', '--no-ext-diff', '--no-color', '--stat', '--patch', run.base).catch(() => '').then(async (t) => [t, t.length < MAX_DIFF ? await untracked(run.worktree) : '']),
     mergeCheck(run),
-    findings(run),
+    findings(run, MAX_DIFF),
   ])
   const diff = [tracked, added].filter(Boolean).join('\n')
   return { commits: commits ? commits.split('\n') : [], uncommitted: status ? status.split('\n') : [], diff: diff.length > MAX_DIFF ? `${diff.slice(0, MAX_DIFF)}\n\nCut short. Run git diff ${run.base.slice(0, 7)} in the worktree for the rest, and git status for new files.` : diff, merge, findings: report }
@@ -416,5 +507,6 @@ export async function removeRun(id: unknown) {
   }
   runs.delete(run.id)
   rmSync(live.file, { force: true })
+  rmSync(join(dirname(live.file), `${run.id}-agent.json`), { force: true })
   return { removed: run.worktree }
 }

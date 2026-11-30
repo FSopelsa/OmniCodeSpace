@@ -22,3 +22,7 @@
 - [ ] Codex: turn repos on from Codex sessions too, if its sandbox ever allows .git writes
 - [ ] On everywhere: skip a gitignored AGENTS.md or CLAUDE.md in the notes commit instead of failing and leaving the other note staged
 - [ ] On everywhere: Turn off deletes and commits a CLAUDE.md that holds only @AGENTS.md even when you wrote it; remember in git config that enable created it
+- [ ] Agents: click through Install on a built-in in the browser (the route is checked, the form is not)
+- [ ] Reports: /api/runs/cards runs several git commands per card on every poll, so many old run records slow it down
+- [ ] Agents: a Codex agent whose effort is outside low..max (such as minimal) can't be started from the app
+- [ ] Reports: the fix report paragraph is written twice, in server/cards.ts (OUTCOME_ASK) and in the Fix task in src/Runs.tsx
