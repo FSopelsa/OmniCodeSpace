@@ -30,7 +30,8 @@
   - A write that doesn't read back exactly as saved is refused, with: "This file uses a form Omni can't safely edit, so it was left alone." plus the path.
   - Writes go to a temporary file in the same folder, which is then renamed over the old file. A file keeps its own line endings and BOM.
 - **Copy:**
-  - Plugin agent warning: "This agent belongs to the plugin <plugin>. Updating the plugin replaces your changes."
+  - Plugin agent warning: "This agent belongs to the plugin <plugin>. Updating the plugin replaces your changes. Clone it to keep them."
+  - Clone warning, shown when the instructions mention `CLAUDE_PLUGIN_ROOT`: "These instructions point at files inside the plugin, which a clone can't reach."
   - Project reminder: "Project agents stay uncommitted. Commit .claude/agents and .codex/agents to share them."
 - **Commits:**
   - Code stays uncommitted for Felix to review in IntelliJ. Commit only the docs, with the trailers `Agent: Claude Code` and `Why: …`, plus `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
@@ -268,11 +269,13 @@
   - Unsaved edits ask before you switch agent.
 - [ ] **Step 3: Build New agent.**
   - It asks for a name, where to save (user, or a project from `repos`), and which tools.
-  - "Start from" offers Blank, Reviewer, Bug fixer, Implementer, Test writer or Docs writer. A pre-made choice fills the description, instructions, tool and model.
+  - "Start from" offers Blank, the 5 built-ins, and every plugin agent, grouped as "Built in" and "Plugins". A pre-made choice fills the description, instructions, tool and model.
+  - A plugin agent's detail view has **Clone**, which opens New agent started from it, with the name pre-filled without the `<plugin>:` prefix. Show the clone warning when the instructions mention `CLAUDE_PLUGIN_ROOT`.
   - Create calls save with `create: true`, once for each tool chosen.
 - [ ] **Step 4: Check it in the browser.**
   - Run `npm run dev -- --port 5199 --strictPort` and open the Agents tab with Playwright.
   - Create a user agent from Reviewer, edit its model, add a Codex version, start a run with it, and then delete it.
+  - Clone a plugin agent to user level. Its file lands in `~/.claude/agents/` under the plain name, and the plugin's file is unchanged.
   - Expected: each step shows in `~/.claude/agents` and `~/.codex/agents`, and there are no errors in the browser console.
   - Then remove the test agent's files.
 - [ ] **Step 5: Run `npm test` and `npm run check`.** Expected: green.

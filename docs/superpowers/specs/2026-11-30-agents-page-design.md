@@ -93,7 +93,9 @@ Codex has no `--agent` for `codex exec`, which I checked on 0.172.0. So a Codex 
 
   Claude ignores unknown keys, but a built-in is never read by a tool directly anyway.
 - A built-in has both versions and can't be edited. To change one, install it and edit the copy.
-- **Pre-made starting points:** **New agent** offers "Start from: blank" or any built-in. Picking one fills the new agent's description, instructions, tool and model, which you then edit before saving.
+- **Pre-made starting points:** **New agent** offers "Start from: blank", any built-in, or any plugin agent (Felix). Picking one fills the new agent's description, instructions, tool and model, which you then edit before saving.
+- **Cloning a plugin agent:** a plugin agent's detail view has **Clone**, which opens New agent started from it. The name is filled in without the plugin prefix, since `:` isn't allowed in a name. The clone is an ordinary user or project file, so a plugin update leaves it alone. Its name differs from the plugin's `<plugin>:<name>`, so the two don't hide each other.
+- **What a clone doesn't carry:** a plugin agent's instructions may point at the plugin's own files or skills, for example through `${CLAUDE_PLUGIN_ROOT}`. A clone saved elsewhere can't reach those. When the instructions mention `CLAUDE_PLUGIN_ROOT`, the page says so before you create the clone **(call)**.
 - **Install** writes a normal Claude file (`name`, `description`, `model`, `effort` and the body) and/or a Codex file (`name`, `description`, `model`, `model_reasoning_effort` and `developer_instructions`), at user or project level. It refuses when that scope already has the name for that tool.
 - `server/templates.ts`, `/api/templates` and `.omni/templates` support go away. No project on this PC has `.omni/templates` **(call)**.
 
@@ -114,7 +116,7 @@ Codex has no `--agent` for `codex exec`, which I checked on 0.172.0. So a Codex 
 - Writes go to a temporary file in the same folder, which is then renamed over the old file. A file keeps its own line endings and any BOM.
 - A file that couldn't be read is never written.
 - Project agents are left uncommitted. The page shows a text reminder to commit them **(call)**. The Commit and push button belongs to run branches, in Reports.
-- **Plugin agents are editable** (Felix). Their files sit in Claude Code's plugin cache, so an update of the plugin replaces them. The detail view says so above the form, and each save repeats it.
+- **Plugin agents are editable** (Felix). Their files sit in Claude Code's plugin cache, so an update of the plugin replaces them. The detail view says so above the form, points at Clone as the way to keep changes, and each save repeats the warning.
 - **Delete** removes one version's file after you confirm in the page. A user-level delete says it can't be undone.
 
 ### API (`server/api.ts`)
