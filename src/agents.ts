@@ -6,6 +6,8 @@ export const TOOLS: Tool[] = ['Claude Code', 'Codex']
 export const keyOf = (a: Where) => [a.scope, a.repo ?? '', a.plugin ?? '', a.name].join('|')
 // What the server needs to find an agent, and nothing else.
 export const whereOf = (a: Where): Where => ({ scope: a.scope, repo: a.repo, plugin: a.plugin, name: a.name })
+export const weightsKeyOf = (a: Where) => [a.scope, a.repo || a.plugin, a.name].filter(Boolean).join('/')
+export const pluginWarning = (plugin?: string) => `This agent belongs to the plugin ${plugin}. Updating the plugin replaces your changes. Clone it to keep them.`
 export const versionOf = (a: Agent, tool: Tool) => (tool === 'Codex' ? a.codex : a.claude)
 // The tool a built-in names, else the one tool the agent has, else Claude Code.
 export const toolOf = (a: Agent): Tool => a.tool ?? (a.codex && !a.claude ? 'Codex' : 'Claude Code')

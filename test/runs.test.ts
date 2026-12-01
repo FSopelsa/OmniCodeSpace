@@ -5,13 +5,17 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { api, token } from '../server/api.ts'
 import type { Where } from '../server/agents.ts'
 import { git, rev } from '../server/git.ts'
 import { checkQuiet, checkRun, commitAndPush, command, describe, listRuns, loadRuns, removeRun, reviewRun, startRun, stopRun, watchRun, type Run } from '../server/runs.ts'
 
 const GATE = join(import.meta.dirname, '..', 'server', 'gate.ts')
 const root = mkdtempSync(join(tmpdir(), 'omni-runs-'))
+const home = join(root, 'home')
+process.env[process.platform === 'win32' ? 'USERPROFILE' : 'HOME'] = home
+delete process.env.OMNI_AA_KEY
+delete process.env.OMNI_OPENROUTER_KEY
+const { api, token } = await import('../server/api.ts')
 const repo = join(root, 'shop')
 const agent = join(root, 'fake-agent.mjs')
 let server: Server
@@ -192,7 +196,6 @@ test('a run gets its own branch and worktree, waits for your click to push, and 
   await until(fix.id, (r) => r.status === 'stopped')
 })
 
-const home = join(root, 'home')
 const put = (file: string, text: string) => (mkdirSync(dirname(file), { recursive: true }), writeFileSync(file, text))
 const said = (run: Run) => run.lines.map((l) => l.text).join('\n')
 // Starts a run with the real command built, and hands back the args startRun chose, and the ended run.
@@ -225,6 +228,24 @@ test('a Claude run uses the agent through --agents and --agent, and the task alo
   assert.equal(run.agent, 'user/tutor')
   assert.match(said(run), /Task was: Explain it$/m)
   assert.doesNotMatch(said(run), /You teach/)
+})
+
+test('an ended run saves the requested effort and the matching session', { timeout: 5000 }, async () => {
+  const run = await startRun(repo, {
+    tool: 'Claude Code', task: 'Record a session', agent: { scope: 'user', name: 'tutor' }, home,
+    async onEnd(ended) {
+      put(join(home, '.claude', 'projects', 'shop', `${ended.id}.jsonl`), `${JSON.stringify({
+        type: 'assistant', sessionId: ended.id, cwd: ended.worktree, timestamp: ended.started, effort: 'high',
+        message: { id: 'm1', model: 'claude-opus-5-5', usage: { input_tokens: 10, cache_read_input_tokens: 20, output_tokens: 5 } },
+      })}\n`)
+    },
+  }, address(), fake('quick'))
+  assert.equal(run.effort, 'low')
+  const ended = await until(run.id, (r) => r.used !== undefined)
+  assert.equal(ended.status, 'finished')
+  const used = { model: 'claude-opus-5-5', effort: 'high', tokens: { input: 10, cached: 20, output: 5 }, from: 'log' }
+  assert.deepEqual(ended.used, used)
+  assert.deepEqual(JSON.parse(readFileSync(join(repo, '.git', 'omni', 'runs', `${run.id}.json`), 'utf8')).used, used)
 })
 
 test('keys left out of a run are named in its first line', async () => {
@@ -346,6 +367,17 @@ test('run records survive a restart, and a damaged one is skipped', async () => 
   assert.equal(listRuns().find((r) => r.id === 'aaaaaa')?.status, 'stopped')
   assert.match(watchRun('aaaaaa', () => {}).run.lines.at(-1)!.text, /^The server restarted during this run/)
   assert.ok(!listRuns().some((r) => r.id === 'bbbbbb'))
+})
+
+test('a loaded run that ended without usage gets it from the logs', async () => {
+  const store = join(repo, '.git', 'omni', 'runs')
+  const done = listRuns().find((r) => r.status === 'finished')!
+  const { used: _, ...old } = done
+  writeFileSync(join(store, 'cccccc.json'), JSON.stringify({ ...old, id: 'cccccc', model: 'asked-model', effort: 'high', ended: done.ended ?? new Date().toISOString() }))
+  await loadRuns([repo])
+  const run = await until('cccccc', (r) => !!r.used)
+  // No session logs in the test home, so it falls back to what the run asked for.
+  assert.deepEqual(run.used, { model: 'asked-model', effort: 'high', tokens: null, from: 'asked' })
 })
 
 test('a quiet run gets one warning', async () => {

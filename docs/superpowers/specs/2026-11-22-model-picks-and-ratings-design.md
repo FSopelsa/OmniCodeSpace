@@ -1,6 +1,6 @@
 # Model picks and star ratings for agent templates
 
-Status: waiting for Felix's approval. Nothing is built.
+Status: Replaced by [2026-11-30-model-suggestions-design.md](2026-11-30-model-suggestions-design.md), which builds on the ratings and session-lookup sections below.
 
 Lines marked **(call)** were decided by the designer, not by Felix.
 

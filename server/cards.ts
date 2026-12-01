@@ -19,6 +19,8 @@ export type Card = {
   runs: { id: string; kind: 'review' | 'fix' | 'check' | 'run'; agent: string; ended: string; note: string }[]
   dirty: boolean
   unpushed: number
+  // The run's folder while it exists. The branch is checked out there, so git switch fails elsewhere until it's removed.
+  worktree: string
 }
 
 // The paragraph a fix or a check ends its task with, so the server can read how each finding went.
@@ -110,7 +112,8 @@ async function card(group: Run[]): Promise<Card> {
     }
   }
 
-  const status = existsSync(worktree) ? await git(worktree, 'status', '--porcelain').catch(() => '') : ''
+  const hasFolder = existsSync(worktree)
+  const status = hasFolder ? await git(worktree, 'status', '--porcelain').catch(() => '') : ''
   // review.md is the report, which the fix task says not to commit.
   const dirty = status.split('\n').some((l) => l && l.slice(3) !== 'review.md')
   const remote = await git(repo, 'remote').catch(() => '')
@@ -154,6 +157,7 @@ async function card(group: Run[]): Promise<Card> {
     })),
     dirty,
     unpushed,
+    worktree: hasFolder ? worktree : '',
   }
 }
 

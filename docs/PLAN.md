@@ -516,7 +516,7 @@ Asked for on 2026-11-05: visualization tools inside the app, flexible enough for
 5. **Charts from agents:** an MCP tool or a spec in an order's report, drawn by the app, with the safeguards above.
 6. **DuckDB or Mosaic,** only if data outgrows memory.
 
-### Agents page *(part 1 built 2026-11-30, parts 2 and 3 next)*
+### Agents page *(part 1 built 2026-11-30, part 2 built, part 3 next)*
 
 Asked for on 2026-11-30: create, tweak and configure agents in the app, so that each one works in your own Claude Code and Codex chats and as the role of a run started here. The designs are in `docs/superpowers/specs/2026-11-30-agents-page-design.md` and, for Reports, `docs/superpowers/specs/2026-11-16-review-cards-design.md`.
 
@@ -528,10 +528,9 @@ Asked for on 2026-11-30: create, tweak and configure agents in the app, so that 
 - **Reports:** the review cards from 16 Nov, inside the Agents tab, with **Commit and push** for a run's branch.
 - **Checked:** tests for the file writers, listing and saving, the routes, the run commands and the cards. In the browser on scratch repos: create, edit, add a Codex version, run, clone a plugin agent, delete, and the Reports flow up to a push to a scratch remote. With real `claude -p` and `codex exec`, using Haiku where a model was free: a user Claude agent made in the app answered as itself, an edit showed in the next chat, a user Codex agent ran as a spawned thread when the prompt named it (no config switch needed), an uncommitted project agent ran from the app, and an installed built-in appeared in `~/.claude/agents/`.
 
-**Next, in order.**
+**Part 2, built.** [Model suggestions and star ratings](superpowers/specs/2026-11-30-model-suggestions-design.md) ranks models and efforts using benchmark data and per-agent weights. Apply saves a confirmed pick to the agent file. Finished runs can be rated, and the dated stars are shown beside the benchmark scores.
 
-2. **Model picks and star ratings,** the 22 Nov design, keyed to agents instead of templates.
-3. **Extras:** stats, live status, where an agent is available, what it can touch, try it, copy across tools or scopes, history and checks.
+**Part 3, next.** Extras include stats, live status, where an agent is available, what it can touch, try it, copy across tools or scopes, history and checks.
 
 ### Later, if it earns it
 

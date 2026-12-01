@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { Agent, Version, Where } from '../server/agents.ts'
 import type { Tool } from '../server/runs.ts'
 import type { RosterSession } from './roster.ts'
-import { SCOPE, TOOLS, fullName, keyOf, toolOf, versionOf, whereOf } from './agents.ts'
+import { SCOPE, TOOLS, fullName, keyOf, pluginWarning, toolOf, versionOf, whereOf } from './agents.ts'
 import { Reports } from './Reports.tsx'
+import { Suggestions } from './Suggestions.tsx'
 import { LAMP_LABEL, Lamp, busiest, button, post, primary, useJson } from './ui.tsx'
 
 type Repo = { name: string; path: string }
@@ -17,7 +18,6 @@ const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 const input = 'rounded-sm border border-ink-2 bg-transparent px-2 py-1 font-normal'
 const hint = 'text-sm font-normal text-ink-2'
 const COPY = {
-  plugin: (plugin?: string) => `This agent belongs to the plugin ${plugin}. Updating the plugin replaces your changes. Clone it to keep them.`,
   clone: "These instructions point at files inside the plugin, which a clone can't reach.",
   project: 'Project agents stay uncommitted. Commit .claude/agents and .codex/agents to share them.',
 }
@@ -93,7 +93,7 @@ function VersionForm({ agent, tool, version, seed, models, mark, onChange }: { a
     }
     setBusy(false)
   }
-  const save = () => act('/api/agents/save', { fields: fieldsOf(draft), create: !version, stamp: version?.stamp }, agent.scope === 'plugin' ? `Saved. ${COPY.plugin(agent.plugin)}` : agent.scope === 'project' ? `Saved. ${COPY.project}` : 'Saved.')
+  const save = () => act('/api/agents/save', { fields: fieldsOf(draft), create: !version, stamp: version?.stamp }, agent.scope === 'plugin' ? `Saved. ${pluginWarning(agent.plugin)}` : agent.scope === 'project' ? `Saved. ${COPY.project}` : 'Saved.')
   const remove = () => {
     if (confirm(`Delete the ${tool} file of ${fullName(agent)}?${agent.scope === 'user' ? " This can't be undone." : ''}`)) return act('/api/agents/delete', { stamp: version?.stamp }, 'Deleted.')
   }
@@ -152,11 +152,12 @@ function Install({ agent, repos, onDone }: { agent: Agent; repos: Repo[]; onDone
   )
 }
 
-function Detail({ agent, repos, models, mark, notice, onChange, onStart, onClone, onInstalled }: {
+function Detail({ agent, repos, models, mark, hasEdits, notice, onChange, onStart, onClone, onInstalled }: {
   agent: Agent
   repos: Repo[]
   models: Models
   mark: Mark
+  hasEdits: (tool: Tool) => boolean
   notice: string
   onChange: (notice?: string) => void
   onStart: (a: Where) => void
@@ -164,6 +165,8 @@ function Detail({ agent, repos, models, mark, notice, onChange, onStart, onClone
   onInstalled: (made: Agent) => void
 }) {
   const [adding, setAdding] = useState<Tool>()
+  const [suggestionsRevision, setSuggestionsRevision] = useState(0)
+  const reloadSuggestions = useCallback(() => setSuggestionsRevision((revision) => revision + 1), [])
   const builtIn = agent.scope === 'built-in'
   const missing = TOOLS.filter((t) => !versionOf(agent, t))
   const source = agent.claude ?? agent.codex
@@ -173,7 +176,7 @@ function Detail({ agent, repos, models, mark, notice, onChange, onStart, onClone
         <h2 className="text-xl leading-tight font-extrabold">{fullName(agent)}</h2>
         <p className="text-ink-2">{SCOPE[agent.scope]}{agent.repo && `, ${repos.find((r) => r.path === agent.repo)?.name ?? agent.repo}`}</p>
       </div>
-      {agent.scope === 'plugin' && <p role="status" className="border-2 border-wait p-3 font-semibold">{COPY.plugin(agent.plugin)}</p>}
+      {agent.scope === 'plugin' && <p role="status" className="border-2 border-wait p-3 font-semibold">{pluginWarning(agent.plugin)}</p>}
       {notice && <p role="status" className="border-2 border-ink p-3 font-semibold">{notice}</p>}
       <div className="flex flex-wrap gap-2">
         <button onClick={() => onStart(whereOf(agent))} className={primary}>Start a run</button>
@@ -182,13 +185,19 @@ function Detail({ agent, repos, models, mark, notice, onChange, onStart, onClone
       {TOOLS.map((t) => {
         const version = versionOf(agent, t)
         if (!version) return adding === t ? <VersionForm key={`add-${t}`} agent={agent} tool={t} seed={seedFrom(source)} models={models[t] ?? []} mark={mark} onChange={(n) => (setAdding(undefined), onChange(n))} /> : null
-        return builtIn ? (
-          <section key={t} className="grid gap-3 border-t border-rule pt-3" aria-label={`${t} version`}>
-            <h3 className="text-lg font-extrabold">{t}</h3>
-            <Editor tool={t} draft={draftOf(version)} models={[]} readOnly />
-          </section>
-        ) : (
-          <VersionForm key={`${t}-${version.stamp}`} agent={agent} tool={t} version={version} models={models[t] ?? []} mark={mark} onChange={onChange} />
+        return (
+          <div key={t} className="grid min-w-0 gap-4">
+            {builtIn ? (
+              <section className="grid gap-3 border-t border-rule pt-3" aria-label={`${t} version`}>
+                <h3 className="text-lg font-extrabold">{t}</h3>
+                <Editor tool={t} draft={draftOf(version)} models={[]} readOnly />
+              </section>
+            ) : (
+              <VersionForm key={version.stamp} agent={agent} tool={t} version={version} models={models[t] ?? []} mark={mark} onChange={onChange} />
+            )}
+            <Suggestions agent={agent} tool={t} version={version} onApplied={onChange}
+              hasEdits={() => hasEdits(t)} revision={suggestionsRevision} onUpdated={reloadSuggestions} />
+          </div>
         )
       })}
       {builtIn && <Install agent={agent} repos={repos} onDone={onInstalled} />}
@@ -378,7 +387,7 @@ export function AgentsView({ repos, onStart, waiting }: { repos: Repo[]; onStart
               setNotice(message)
             }} />
         ) : current ? (
-          <Detail key={keyOf(current)} agent={current} repos={repos} models={models ?? { 'Claude Code': [], Codex: [] }} mark={mark} notice={notice} onChange={changed} onStart={onStart}
+          <Detail key={keyOf(current)} agent={current} repos={repos} models={models ?? { 'Claude Code': [], Codex: [] }} mark={mark} hasEdits={(tool) => dirty.current.has(tool)} notice={notice} onChange={changed} onStart={onStart}
             onClone={(a) => go('new', a)} onInstalled={(made) => (setVersion((v) => v + 1), setSelected(keyOf(made)), setNotice(made.scope === 'project' ? COPY.project : 'Installed.'))} />
         ) : (
           <p className="text-ink-2">Pick an agent to see or edit it, or make a new one.</p>
