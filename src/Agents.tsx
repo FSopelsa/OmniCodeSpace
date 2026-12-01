@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Agent, Version, Where } from '../server/agents.ts'
 import type { Tool } from '../server/runs.ts'
 import type { RosterSession } from './roster.ts'
@@ -14,6 +14,10 @@ type Draft = { description: string; model: string; effort: string; tools: string
 type Mark = (key: string, dirty: boolean) => void
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+// Claude Code's built-in tools an agent can be given, by their exact names (code.claude.com/docs/en/tools-reference).
+// shortcut: the session-only tools (cron, plan mode, worktrees, feedback) are left out, and MCP tools go in the More field. List them here if agents need them.
+const CLAUDE_TOOLS = ['Agent', 'AskUserQuestion', 'Bash', 'Edit', 'Glob', 'Grep', 'LSP', 'Monitor', 'NotebookEdit', 'PowerShell', 'Read', 'Skill', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate', 'TodoWrite', 'ToolSearch', 'WebFetch', 'WebSearch', 'Write']
+const split = (tools: string) => tools.split(',').map((t) => t.trim()).filter(Boolean)
 const input = 'rounded-sm border border-ink-2 bg-transparent px-2 py-1 font-normal'
 const hint = 'text-sm font-normal text-ink-2'
 const COPY = {
@@ -29,15 +33,29 @@ const draftOf = (v?: Pick<Version, 'description' | 'model' | 'effort' | 'tools' 
   tools: v?.tools.join(', ') ?? '',
   instructions: v?.instructions ?? '',
 })
-const fieldsOf = (d: Draft) => ({ ...d, tools: d.tools.split(',').map((t) => t.trim()).filter(Boolean) })
+const fieldsOf = (d: Draft) => ({ ...d, tools: split(d.tools) })
 // The other tool's model and tools don't carry over, since their names belong to one tool.
 const seedFrom = (v?: Version): Draft => ({ ...draftOf(v), model: '', effort: '', tools: '' })
 
 function Editor({ tool, draft, set, models, readOnly }: { tool: Tool; draft: Draft; set?: (d: Draft) => void; models: string[]; readOnly?: boolean }) {
-  const id = useId()
   const fallback = useJson<Record<Tool, { model: string; effort: string }>>('/api/defaults').data?.[tool]
   const yours = (value?: string) => (value ? `Empty means your default, ${value}.` : "Empty means the tool's default. Your settings don't name one.")
   const on =(key: keyof Draft) => (e: { target: { value: string } }) => set?.({ ...draft, [key]: e.target.value })
+  // A value the file already holds stays a choice, so opening an agent never changes it.
+  const modelChoices = draft.model && !models.includes(draft.model) ? [draft.model, ...models] : models
+  const picked = split(draft.tools)
+  const more = picked.filter((t) => !CLAUDE_TOOLS.includes(t))
+  // The typed text stays while it still matches the draft, so a half-typed rule such as "Bash(" isn't pulled into the boxes.
+  const [typed, setTyped] = useState('')
+  const typedList = split(typed)
+  const moreText = typedList.every((t) => picked.includes(t)) && more.every((t) => typedList.includes(t)) ? typed : more.join(', ')
+  const setMore = (text: string) => {
+    const before = split(moreText)
+    setTyped(text)
+    setTools([...new Set([...picked.filter((t) => CLAUDE_TOOLS.includes(t) && !before.includes(t)), ...split(text)])])
+  }
+  const setTools = (list: string[]) => set?.({ ...draft, tools: list.join(', ') })
+  const toggle = (tool: string, checked: boolean) => setTools(checked ? [...picked, tool] : picked.filter((t) => t !== tool))
   return (
     <div className="grid gap-3">
       <label className="grid gap-1 font-semibold">
@@ -47,8 +65,10 @@ function Editor({ tool, draft, set, models, readOnly }: { tool: Tool; draft: Dra
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="grid gap-1 font-semibold">
           Model <span className={hint}>{yours(fallback?.model)}</span>
-          <input value={draft.model} onChange={on('model')} readOnly={readOnly} list={`${id}-models`} className={input} />
-          <datalist id={`${id}-models`}>{models.map((m) => <option key={m} value={m} />)}</datalist>
+          <select value={draft.model} onChange={on('model')} disabled={readOnly} className={input}>
+            <option value="">{fallback?.model ? `Your default (${fallback.model})` : "Tool's default"}</option>
+            {modelChoices.map((m) => <option key={m}>{m}</option>)}
+          </select>
         </label>
         <label className="grid gap-1 font-semibold">
           Effort <span className={hint}>{yours(fallback?.effort)}</span>
@@ -59,10 +79,24 @@ function Editor({ tool, draft, set, models, readOnly }: { tool: Tool; draft: Dra
         </label>
       </div>
       {tool === 'Claude Code' && (
-        <label className="grid gap-1 font-semibold">
-          Tools <span className={hint}>A comma list, such as Read, Grep. Empty means every tool.</span>
-          <input value={draft.tools} onChange={on('tools')} readOnly={readOnly} className={input} />
-        </label>
+        <div className="grid gap-1">
+          <span className="font-semibold">Tools <span className={hint}>None ticked means every tool.</span></span>
+          <details className={`${input} relative`}>
+            <summary className="cursor-pointer truncate">{picked.length ? picked.join(', ') : 'Every tool'}</summary>
+            <fieldset disabled={readOnly} className="grid grid-cols-2 gap-x-4 gap-y-1 pt-2 sm:grid-cols-3 lg:grid-cols-4">
+              <legend className="sr-only">Tools</legend>
+              {CLAUDE_TOOLS.map((t) => (
+                <label key={t} className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={picked.includes(t)} onChange={(e) => toggle(t, e.target.checked)} /> {t}
+                </label>
+              ))}
+            </fieldset>
+            <label className="mt-2 grid gap-1 font-semibold">
+              More <span className={hint}>A comma list of rules and MCP tools, such as Bash(git *), mcp__github__get_me.</span>
+              <input value={moreText} onChange={(e) => setMore(e.target.value)} readOnly={readOnly} className={input} />
+            </label>
+          </details>
+        </div>
       )}
       <label className="grid gap-1 font-semibold">
         Instructions
