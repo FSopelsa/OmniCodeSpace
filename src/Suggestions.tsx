@@ -132,7 +132,8 @@ export function Suggestions({ agent, tool, version, revision, onUpdated, onAppli
   }
 
   const weights = pendingWeights ?? result?.weights
-  const columns = COLUMNS.filter(([source]) => result?.sources[source].hasKey)
+  // Cached data still ranks the rows without a key, so its columns and dates stay visible.
+  const columns = COLUMNS.filter(([source]) => result?.sources[source].hasKey || result?.sources[source].asOf)
   const rows = result?.rows ?? []
   const ordered = sortByStars ? [...rows].sort((a, b) =>
     (b.stars?.avg ?? 0) - (a.stars?.avg ?? 0) || (b.stars?.count ?? 0) - (a.stars?.count ?? 0)) : rows

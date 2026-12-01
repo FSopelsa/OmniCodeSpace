@@ -199,7 +199,7 @@ Data: Artificial Analysis (artificialanalysis.ai) · OpenRouter evals and Design
 - **Built-in agents:** no Apply, and the page offers Install instead, since part 1 makes built-ins read-only. Sliders still save for them.
 - **"Sort by my ratings"** reorders by average stars, then by count. Unrated rows go last, in score order. The Score column stays.
 - A source error shows its message and the date of the data still in use.
-- No key shows the missing key's setup line in place of that source's columns.
+- No key shows the missing key's setup line. Changed on 2026-12-01: that source's columns stay, with their dates, while it has cached data, because the cached data still ranks the rows.
 - The credit line to both sources is always visible.
 - Labels, `role="alert"` for errors, and keyboard sliders, as elsewhere in the app.
 
