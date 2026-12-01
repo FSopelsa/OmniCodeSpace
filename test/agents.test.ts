@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
-import { createAgent, deleteAgent, findAgent, installAgent, listAgents, saveAgent } from '../server/agents.ts'
+import { createAgent, deleteAgent, findAgent, installAgent, listAgents, markDefaults, saveAgent, setDefault } from '../server/agents.ts'
 
 const work = mkdtempSync(join(tmpdir(), 'omni-agents-'))
 const home = join(work, 'home')
@@ -16,7 +16,18 @@ function put(file: string, content: string | object) {
   writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content))
 }
 
-put(join(home, '.claude', 'settings.json'), { enabledPlugins: { 'p@market': true } })
+put(join(home, '.claude', 'settings.json'), { enabledPlugins: { 'p@market': true, 'quiet@synced': false } })
+// Synced from claude.ai: the manifest lists the current folders, and an older copy beside them is skipped.
+const synced = join(home, '.claude', 'plugins', 'synced', 'bucket')
+put(join(synced, 'manifest.json'), { plugins: [{ name: 'f1' }, { name: 'f2' }, { name: 'f3' }] })
+put(join(synced, 'f1', '.claude-plugin', 'plugin.json'), { name: 'cloud' })
+put(join(synced, 'f1', 'agents', 'planner.md'), '---\nname: planner\ndescription: Plans\n---\nPlan.\n')
+put(join(synced, 'f1~g2', '.claude-plugin', 'plugin.json'), { name: 'cloud' })
+put(join(synced, 'f1~g2', 'agents', 'old.md'), '---\nname: old\ndescription: Old\n---\nOld.\n')
+put(join(synced, 'f2', '.claude-plugin', 'plugin.json'), { name: 'quiet' })
+put(join(synced, 'f2', 'agents', 'hush.md'), '---\nname: hush\ndescription: Off in settings\n---\nHush.\n')
+put(join(synced, 'f3', '.claude-plugin', 'plugin.json'), { name: 'p' })
+put(join(synced, 'f3', 'agents', 'shadowed.md'), '---\nname: shadowed\ndescription: Loses to the installed p\n---\nNo.\n')
 put(join(home, '.claude', 'plugins', 'installed_plugins.json'), { plugins: { 'p@market': [{ scope: 'user', installPath: plugin }] } })
 put(join(plugin, 'agents', 'helper.md'), '---\nname: helper\ndescription: Helps\n---\nHelp.\n')
 put(join(home, '.claude', 'agents', 'reviewer.md'), '---\nname: reviewer\ndescription: My reviewer\n---\nReview my way.\n')
@@ -38,6 +49,46 @@ test('lists every scope, and the same name twice stays two rows', async () => {
   assert.deepEqual([x?.name, x?.repo, x?.codex?.instructions, x?.claude], ['x', repo, 'Do x.', undefined])
   const helper = all.find((a) => a.scope === 'plugin')
   assert.deepEqual([helper?.name, helper?.plugin, helper?.claude?.description], ['helper', 'p', 'Helps'])
+  assert.deepEqual(all.filter((a) => a.scope === 'plugin').map((a) => `${a.plugin}:${a.name}`).sort(), ['cloud:planner', 'p:helper'])
+})
+
+test('set as default writes the agent setting where Claude Code reads it, and unset clears only its own value', async () => {
+  const settings = join(home, '.claude', 'settings.json')
+  const helper = { scope: 'plugin' as const, plugin: 'p', name: 'helper' }
+  const local = join(repo, '.claude', 'settings.local.json')
+  const read = (file: string) => JSON.parse(readFileSync(file, 'utf8'))
+  const placesOf = async (w: { scope: string; name: string }) => (await markDefaults(await listAgents([repo], home), [repo], home)).find((a) => a.scope === w.scope && a.name === w.name)?.defaultIn
+
+  await setDefault(helper, true, '', home)
+  assert.equal(read(settings).agent, 'p:helper')
+  assert.equal(read(settings).enabledPlugins['p@market'], true)
+  assert.deepEqual(await placesOf(helper), [''])
+
+  // Clearing names the agent, so it never clears a different agent's default.
+  await setDefault({ scope: 'user', name: 'reviewer' }, false, '', home)
+  assert.equal(read(settings).agent, 'p:helper')
+  await setDefault(helper, false, '', home)
+  assert.equal('agent' in read(settings), false)
+
+  // One project only: the project's own settings.local.json, and your user settings stay as they were.
+  await setDefault({ scope: 'user', name: 'reviewer' }, true, repo, home)
+  assert.equal(read(local).agent, 'reviewer')
+  assert.equal('agent' in read(settings), false)
+  assert.deepEqual(await placesOf({ scope: 'user', name: 'reviewer' }), [repo])
+  await setDefault({ scope: 'user', name: 'reviewer' }, false, repo, home)
+  assert.equal('agent' in read(local), false)
+
+  // A project agent is the default only in its own project, and there it hides a user agent of the same name.
+  await saveAgent({ scope: 'project', repo, name: 'reviewer' }, 'Claude Code', fields, { create: true }, home)
+  await setDefault({ scope: 'project', repo, name: 'reviewer' }, true, '', home)
+  assert.equal(read(local).agent, 'reviewer')
+  assert.deepEqual(await placesOf({ scope: 'project', name: 'reviewer' }), [repo])
+  assert.deepEqual(await placesOf({ scope: 'user', name: 'reviewer' }), [])
+  await assert.rejects(setDefault({ scope: 'project', repo, name: 'reviewer' }, true, join(work, 'elsewhere'), home), /its own project/)
+  await assert.rejects(setDefault({ scope: 'project', repo, name: 'x' }, true, '', home), /Only Claude Code/)
+  await assert.rejects(setDefault({ scope: 'built-in', name: 'reviewer' }, true, '', home), /Install this agent first/)
+  rmSync(join(repo, '.claude', 'agents', 'reviewer.md'))
+  rmSync(local)
 })
 
 test('an unreadable file lists read-only with its path', async () => {

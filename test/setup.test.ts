@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
-import { frontmatter, keyPath, setup, toml } from '../server/setup.ts'
+import { defaults, frontmatter, keyPath, setup, toml } from '../server/setup.ts'
 
 const work = mkdtempSync(join(tmpdir(), 'omni-setup-'))
 const home = join(work, 'home')
@@ -135,4 +135,12 @@ test('managed settings are read, and an untrusted project config is left out', a
   assert.equal(trusted.codex.sandbox, 'danger-full-access')
   assert.equal(trusted.codex.project, 'applied')
   assert.equal((await setup(repo, home, managed)).codex.project, '')
+})
+
+test('defaults name the model and effort, matching an alias to its full model id', async () => {
+  const home3 = join(work, 'home3')
+  put(join(home3, '.claude', 'settings.json'), { model: 'opus', modelSettings: { 'claude-sonnet-5-5': { effortLevel: 'xhigh' }, 'claude-opus-5-5': { effortLevel: 'high' } } })
+  put(join(home3, '.codex', 'config.toml'), 'model = "gpt-6.2-sol"\nmodel_reasoning_effort = "medium"\n[profiles.fast]\nmodel = "other"\n')
+  assert.deepEqual(await defaults(home3), { 'Claude Code': { model: 'opus', effort: 'high' }, Codex: { model: 'gpt-6.2-sol', effort: 'medium' } })
+  assert.deepEqual(await defaults(join(work, 'nobody')), { 'Claude Code': { model: '', effort: '' }, Codex: { model: '', effort: '' } })
 })

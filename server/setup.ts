@@ -160,12 +160,50 @@ export async function claudePlugins(repo: string, home: string, settings: any[])
   // Later settings files override earlier ones, as in Claude Code.
   const enabled: Record<string, unknown> = Object.assign({}, ...settings.map((s) => s.enabledPlugins ?? {}))
   const installed = (await readJson(join(home, '.claude', 'plugins', 'installed_plugins.json'))).plugins ?? {}
-  return Object.entries(enabled)
+  const own = Object.entries(enabled)
     .filter(([, on]) => on === true)
     .flatMap(([id]) => {
       const entry = (installed[id] ?? []).find((e: any) => e.scope === 'user' || normal(e.projectPath ?? '') === normal(repo))
       return entry ? [{ id, name: id.split('@')[0], path: entry.installPath as string }] : []
     })
+  return [...own, ...(await syncedPlugins(home, enabled, new Set(own.map((p) => p.name))))]
+}
+
+// Plugins turned on for your claude.ai account, which Claude Code downloads to plugins/synced/<bucket>/<folder>.
+// Each loads unless a setting turns <name>@synced off or its manifest is off by default, and a same-named plugin of your own wins.
+async function syncedPlugins(home: string, enabled: Record<string, unknown>, taken: Set<string>) {
+  const root = join(home, '.claude', 'plugins', 'synced')
+  const found: { id: string; name: string; path: string }[] = []
+  for (const bucket of await folders(root)) {
+    // The bucket's manifest lists the current folders. Older copies stay beside them until Claude Code clears them.
+    for (const entry of (await readJson(join(root, bucket, 'manifest.json'))).plugins ?? []) {
+      if (typeof entry?.name !== 'string' || /[\\/]|^\.+$/.test(entry.name)) continue
+      const path = join(root, bucket, entry.name)
+      const manifest = await readJson(join(path, '.claude-plugin', 'plugin.json'))
+      const name = typeof manifest.name === 'string' ? manifest.name : ''
+      const id = `${name}@synced`
+      const on = enabled[id] ?? manifest.defaultEnabled !== false
+      if (!name || on !== true || taken.has(name)) continue
+      taken.add(name)
+      found.push({ id, name, path })
+    }
+  }
+  return found
+}
+
+// The model and effort each tool uses when an agent names none. Empty when your settings don't name one.
+// shortcut: only your user settings are read, so a project's or an administrator's setting can differ. Add them when that matters.
+export async function defaults(home = homedir()) {
+  const claude = await readJson(join(home, '.claude', 'settings.json'))
+  const model = typeof claude.model === 'string' ? claude.model : ''
+  // Claude Code keeps effort per full model id, such as claude-opus-5-5, while model is often an alias such as opus.
+  // shortcut: an alias takes the last id in sort order that names it, which can miss when two versions of one model both have an effort.
+  const id = Object.keys(claude.modelSettings ?? {}).filter((k) => k === model || k.startsWith(`claude-${model}-`)).sort().at(-1)
+  const codex = toml(await readText(join(home, '.codex', 'config.toml'))).get('')!
+  return {
+    'Claude Code': { model, effort: String((id && claude.modelSettings[id]?.effortLevel) || claude.effortLevel || '') },
+    Codex: { model: codex.model ?? '', effort: codex.model_reasoning_effort ?? '' },
+  }
 }
 
 // Where an administrator puts settings that override everyone's (code.claude.com/docs/en/managed-settings).

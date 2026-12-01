@@ -10,7 +10,8 @@ import { claudePlugins, frontmatter, list, readJson } from './setup.ts'
 export type Scope = 'built-in' | 'user' | 'project' | 'plugin'
 export type Version = { tool: Tool; file: string; stamp: string; readable: boolean; description: string; model: string; effort: string; tools: string[]; instructions: string }
 // tool is a built-in's default tool.
-export type Agent = { name: string; scope: Scope; repo?: string; plugin?: string; tool?: Tool; claude?: Version; codex?: Version }
+// defaultIn is filled in by the list route only: where Claude Code starts sessions as this agent, '' for every project or a repo's path.
+export type Agent = { name: string; scope: Scope; repo?: string; plugin?: string; tool?: Tool; claude?: Version; codex?: Version; defaultIn?: string[] }
 export type Where = { scope: Scope; repo?: string; plugin?: string; name: string }
 export type Fields = { description: string; model: string; effort: string; tools: string[]; instructions: string }
 
@@ -207,6 +208,46 @@ export async function deleteAgent(where: Where, tool: Tool, stamp: string, home 
   if (!version) throw fail(`This agent has no ${tool} file.`)
   if ((await stampOf(version.file)) !== stamp) throw stale(version.file)
   await unlink(version.file)
+}
+
+// Claude Code starts every session as the agent its `agent` setting names. For every project that is your user settings.
+// For one project it is that project's settings.local.json, which stays yours, stays uncommitted, and outranks your user settings.
+const defaultValue = (agent: Agent) => (agent.scope === 'plugin' ? `${agent.plugin}:${agent.name}` : agent.name)
+const settingsFile = (home: string, repo: string) => (repo ? join(repo, '.claude', 'settings.local.json') : join(home, '.claude', 'settings.json'))
+
+async function readSettingsFile(file: string) {
+  const text = await readFile(file, 'utf8').catch(() => '')
+  if (!text.trim()) return {}
+  try {
+    return JSON.parse(text.replace(/^﻿/, ''))
+  } catch {
+    throw fail(`${file} isn't valid JSON, so Omni left it alone. Fix it and try again.`)
+  }
+}
+
+// Where each agent is the default: '' for every project, or a repo's path. Each settings file is read once.
+export async function markDefaults(agents: Agent[], repos: string[], home = homedir()): Promise<Agent[]> {
+  const named = await Promise.all(['', ...repos].map(async (repo) => ({ repo, value: (await readSettingsFile(settingsFile(home, repo)).catch(() => ({}))).agent })))
+  // A project agent only exists in its own project, and there it wins over a user agent of the same name.
+  const counts = (a: Agent, repo: string) =>
+    a.scope === 'project' ? repo === a.repo : !(a.scope === 'user' && repo && agents.some((b) => b.scope === 'project' && b.repo === repo && b.name === a.name && b.claude))
+  return agents.map((a) => ({ ...a, defaultIn: a.scope === 'built-in' || !a.claude ? [] : named.filter((n) => n.value === defaultValue(a) && counts(a, n.repo)).map((n) => n.repo) }))
+}
+
+// on: true makes the agent the default, in one project (repo) or in every project (''). on: false clears the setting, but only while it still names this agent.
+export async function setDefault(where: Where, on: boolean, repo = '', home = homedir()) {
+  const agent = await findAgent(where, home)
+  if (agent.scope === 'built-in') throw fail('Install this agent first, then make the copy your default.')
+  if (!agent.claude) throw fail('Only Claude Code has a default agent. Add a Claude Code version first.')
+  if (agent.scope === 'project' && repo && repo !== agent.repo) throw fail('A project agent can only be the default in its own project.')
+  const file = settingsFile(home, agent.scope === 'project' ? agent.repo! : repo)
+  const value = defaultValue(agent)
+  const config = await readSettingsFile(file)
+  if (on) config.agent = value
+  else if (config.agent === value) delete config.agent
+  else return { on: false }
+  await replace(file, `${JSON.stringify(config, null, 2)}\n`)
+  return { on }
 }
 
 // Writes a built-in as ordinary agent files, without Omni's own keys, so each tool reads it as its own.

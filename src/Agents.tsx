@@ -15,6 +15,10 @@ type Draft = { description: string; model: string; effort: string; tools: string
 type Mark = (key: string, dirty: boolean) => void
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+// Claude Code's built-in tools an agent can be given, by their exact names (code.claude.com/docs/en/tools-reference).
+// shortcut: the session-only tools (cron, plan mode, worktrees, feedback) are left out, and MCP tools go in the More field. List them here if agents need them.
+const CLAUDE_TOOLS = ['Agent', 'AskUserQuestion', 'Bash', 'Edit', 'Glob', 'Grep', 'LSP', 'Monitor', 'NotebookEdit', 'PowerShell', 'Read', 'Skill', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate', 'TodoWrite', 'ToolSearch', 'WebFetch', 'WebSearch', 'Write']
+const split = (tools: string) => tools.split(',').map((t) => t.trim()).filter(Boolean)
 const input = 'rounded-sm border border-ink-2 bg-transparent px-2 py-1 font-normal'
 const hint = 'text-sm font-normal text-ink-2'
 const COPY = {
@@ -29,13 +33,29 @@ const draftOf = (v?: Pick<Version, 'description' | 'model' | 'effort' | 'tools' 
   tools: v?.tools.join(', ') ?? '',
   instructions: v?.instructions ?? '',
 })
-const fieldsOf = (d: Draft) => ({ ...d, tools: d.tools.split(',').map((t) => t.trim()).filter(Boolean) })
+const fieldsOf = (d: Draft) => ({ ...d, tools: split(d.tools) })
 // The other tool's model and tools don't carry over, since their names belong to one tool.
 const seedFrom = (v?: Version): Draft => ({ ...draftOf(v), model: '', effort: '', tools: '' })
 
 function Editor({ tool, draft, set, models, readOnly }: { tool: Tool; draft: Draft; set?: (d: Draft) => void; models: string[]; readOnly?: boolean }) {
-  const id = useId()
-  const on = (key: keyof Draft) => (e: { target: { value: string } }) => set?.({ ...draft, [key]: e.target.value })
+  const fallback = useJson<Record<Tool, { model: string; effort: string }>>('/api/defaults').data?.[tool]
+  const yours = (value?: string) => (value ? `Empty means your default, ${value}.` : "Empty means the tool's default. Your settings don't name one.")
+  const on =(key: keyof Draft) => (e: { target: { value: string } }) => set?.({ ...draft, [key]: e.target.value })
+  // A value the file already holds stays a choice, so opening an agent never changes it.
+  const modelChoices = draft.model && !models.includes(draft.model) ? [draft.model, ...models] : models
+  const picked = split(draft.tools)
+  const more = picked.filter((t) => !CLAUDE_TOOLS.includes(t))
+  // The typed text stays while it still matches the draft, so a half-typed rule such as "Bash(" isn't pulled into the boxes.
+  const [typed, setTyped] = useState('')
+  const typedList = split(typed)
+  const moreText = typedList.every((t) => picked.includes(t)) && more.every((t) => typedList.includes(t)) ? typed : more.join(', ')
+  const setMore = (text: string) => {
+    const before = split(moreText)
+    setTyped(text)
+    setTools([...new Set([...picked.filter((t) => CLAUDE_TOOLS.includes(t) && !before.includes(t)), ...split(text)])])
+  }
+  const setTools = (list: string[]) => set?.({ ...draft, tools: list.join(', ') })
+  const toggle = (tool: string, checked: boolean) => setTools(checked ? [...picked, tool] : picked.filter((t) => t !== tool))
   return (
     <div className="grid gap-3">
       <label className="grid gap-1 font-semibold">
@@ -44,23 +64,39 @@ function Editor({ tool, draft, set, models, readOnly }: { tool: Tool; draft: Dra
       </label>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="grid gap-1 font-semibold">
-          Model <span className={hint}>Empty means the tool's default.</span>
-          <input value={draft.model} onChange={on('model')} readOnly={readOnly} list={`${id}-models`} className={input} />
-          <datalist id={`${id}-models`}>{models.map((m) => <option key={m} value={m} />)}</datalist>
+          Model <span className={hint}>{yours(fallback?.model)}</span>
+          <select value={draft.model} onChange={on('model')} disabled={readOnly} className={input}>
+            <option value="">{fallback?.model ? `Your default (${fallback.model})` : "Tool's default"}</option>
+            {modelChoices.map((m) => <option key={m}>{m}</option>)}
+          </select>
         </label>
         <label className="grid gap-1 font-semibold">
-          Effort <span className={hint}>Empty means the tool's default.</span>
+          Effort <span className={hint}>{yours(fallback?.effort)}</span>
           <select value={draft.effort} onChange={on('effort')} disabled={readOnly} className={input}>
-            <option value="">Tool's default</option>
+            <option value="">{fallback?.effort ? `Your default (${fallback.effort})` : "Tool's default"}</option>
             {EFFORTS.map((e) => <option key={e}>{e}</option>)}
           </select>
         </label>
       </div>
       {tool === 'Claude Code' && (
-        <label className="grid gap-1 font-semibold">
-          Tools <span className={hint}>A comma list, such as Read, Grep. Empty means every tool.</span>
-          <input value={draft.tools} onChange={on('tools')} readOnly={readOnly} className={input} />
-        </label>
+        <div className="grid gap-1">
+          <span className="font-semibold">Tools <span className={hint}>None ticked means every tool.</span></span>
+          <details className={`${input} relative`}>
+            <summary className="cursor-pointer truncate">{picked.length ? picked.join(', ') : 'Every tool'}</summary>
+            <fieldset disabled={readOnly} className="grid grid-cols-2 gap-x-4 gap-y-1 pt-2 sm:grid-cols-3 lg:grid-cols-4">
+              <legend className="sr-only">Tools</legend>
+              {CLAUDE_TOOLS.map((t) => (
+                <label key={t} className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={picked.includes(t)} onChange={(e) => toggle(t, e.target.checked)} /> {t}
+                </label>
+              ))}
+            </fieldset>
+            <label className="mt-2 grid gap-1 font-semibold">
+              More <span className={hint}>A comma list of rules and MCP tools, such as Bash(git *), mcp__github__get_me.</span>
+              <input value={moreText} onChange={(e) => setMore(e.target.value)} readOnly={readOnly} className={input} />
+            </label>
+          </details>
+        </div>
       )}
       <label className="grid gap-1 font-semibold">
         Instructions
@@ -170,6 +206,20 @@ function Detail({ agent, repos, models, mark, hasEdits, notice, onChange, onStar
   const builtIn = agent.scope === 'built-in'
   const missing = TOOLS.filter((t) => !versionOf(agent, t))
   const source = agent.claude ?? agent.codex
+  const [project, setProject] = useState('')
+  const defaultIn = agent.defaultIn ?? []
+  // '' is every project. A project agent's only place is its own project.
+  const placeName = (repo: string) => (repo ? `in ${repos.find((r) => r.path === repo)?.name ?? repo}` : 'in every project')
+  const makeDefault = async (on: boolean, repo = agent.scope === 'project' ? agent.repo! : '') => {
+    const where = placeName(repo)
+    if (on && !confirm(`Start every new Claude Code session ${where} as ${fullName(agent)}? Its instructions replace Claude Code's own system prompt, and its tools and model apply. Runs Omni starts without an agent use it too.`)) return
+    try {
+      await post('/api/agents/default', { ...whereOf(agent), on, in: repo })
+      onChange(on ? `${fullName(agent)} is now the default ${where}. New sessions start as it.` : `${fullName(agent)} is no longer the default ${where}.`)
+    } catch (e) {
+      onChange((e as Error).message)
+    }
+  }
   return (
     <div className="grid gap-4">
       <div>
@@ -181,7 +231,25 @@ function Detail({ agent, repos, models, mark, hasEdits, notice, onChange, onStar
       <div className="flex flex-wrap gap-2">
         <button onClick={() => onStart(whereOf(agent))} className={primary}>Start a run</button>
         {agent.scope === 'plugin' && <button onClick={() => onClone(agent)} className={button}>Clone</button>}
+        {!builtIn && agent.claude && (agent.scope === 'project' ? !defaultIn.length : !defaultIn.includes('')) && (
+          <button onClick={() => makeDefault(true)} className={button}>{agent.scope === 'project' ? 'Set as default in this project' : 'Set as default'}</button>
+        )}
       </div>
+      {!builtIn && agent.claude && agent.scope !== 'project' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <select value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project" className={input}>
+            <option value="">Pick a project</option>
+            {repos.filter((r) => !defaultIn.includes(r.path)).map((r) => <option key={r.path} value={r.path}>{r.name}</option>)}
+          </select>
+          <button onClick={() => makeDefault(true, project)} disabled={!project} className={button}>Default in this project</button>
+        </div>
+      )}
+      {defaultIn.map((repo) => (
+        <p key={repo} className="flex flex-wrap items-center gap-2 text-sm text-ink-2">
+          Default {placeName(repo)}: new Claude Code sessions there start as this agent.
+          <button onClick={() => makeDefault(false, repo)} className={button}>Stop</button>
+        </p>
+      ))}
       {TOOLS.map((t) => {
         const version = versionOf(agent, t)
         if (!version) return adding === t ? <VersionForm key={`add-${t}`} agent={agent} tool={t} seed={seedFrom(source)} models={models[t] ?? []} mark={mark} onChange={(n) => (setAdding(undefined), onChange(n))} /> : null
@@ -365,7 +433,7 @@ export function AgentsView({ repos, onStart, waiting }: { repos: Repo[]; onStart
                     <span className="min-w-0">
                       <span className="block truncate font-semibold">{fullName(a)}</span>
                       <span className="block truncate text-sm text-ink-2">{(a.claude ?? a.codex)?.description}</span>
-                      <span className="block text-sm text-ink-2">{[a.claude && 'Claude Code', a.codex && 'Codex'].filter(Boolean).join(', ')}</span>
+                      <span className="block text-sm text-ink-2">{[a.claude && 'Claude Code', a.codex && 'Codex', a.defaultIn?.length && 'default'].filter(Boolean).join(', ')}</span>
                     </span>
                   </button>
                 </li>
