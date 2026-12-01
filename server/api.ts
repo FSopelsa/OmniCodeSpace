@@ -13,7 +13,9 @@ import { readBand } from './band.ts'
 import { cards } from './cards.ts'
 import { answerRun, askRun, checkRun, commitAndPush, getRun, listRuns, loadRuns, removeRun, reviewRun, seeRun, startRun, stopRun, watchRun } from './runs.ts'
 import { rateRun, readRatings } from './ratings.ts'
-import { createAgent, deleteAgent, installAgent, listAgents, saveAgent, type Where } from './agents.ts'
+import { createAgent, deleteAgent, findAgent, installAgent, listAgents, saveAgent, type Where } from './agents.ts'
+import { candidates, readBench, refresh, type Bench, type SourceData } from './benchmarks.ts'
+import { defaultWeights, rank, readWeights, saveWeights, type WeightsEntry } from './suggest.ts'
 import { readJson, setup } from './setup.ts'
 import { remotes, stack } from './stack.ts'
 import { editTodo, shareTodo, todo } from './todo.ts'
@@ -26,6 +28,54 @@ const roots = () => (process.env.OMNI_ROOTS ?? join(homedir(), 'IdeaProjects')).
 
 const LOCAL_HOST = /^(127\.0\.0\.1|localhost)(:\d+)?$/
 const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.mcp.json', '.claude/settings.json']
+
+const benchJobs = globalThis as {
+  omniBench?: NodeJS.Timeout
+  omniBenchCheck?: Promise<Bench>
+  omniBenchManual?: Promise<Bench>
+}
+
+function checkBench() {
+  if (!process.env.OMNI_AA_KEY && !process.env.OMNI_OPENROUTER_KEY) return
+  if (benchJobs.omniBenchManual || benchJobs.omniBenchCheck) return
+  benchJobs.omniBenchCheck = refresh().finally(() => { delete benchJobs.omniBenchCheck })
+  void benchJobs.omniBenchCheck.catch(() => {})
+}
+
+if (!benchJobs.omniBench) {
+  checkBench()
+  benchJobs.omniBench = setInterval(checkBench, 86_400_000).unref()
+}
+
+function benchmarkStatus(bench: Bench) {
+  const status = (source: SourceData | undefined, hasKey: boolean): SourceData & { hasKey: boolean } => ({
+    asOf: source?.asOf ?? '',
+    fetchedAt: source?.fetchedAt ?? '',
+    error: source?.error,
+    failedAt: source?.failedAt,
+    skipped: source?.skipped,
+    hasKey,
+  })
+  return {
+    aa: status(bench.aa, Boolean(process.env.OMNI_AA_KEY)),
+    openrouter: status(bench.openrouter, Boolean(process.env.OMNI_OPENROUTER_KEY)),
+  }
+}
+
+async function refreshBench() {
+  const tooSoon = 'Refreshed less 10 minutes ago. Try again later.'
+  if (benchJobs.omniBenchManual) throw new Error(tooSoon)
+  benchJobs.omniBenchManual = run().finally(() => { delete benchJobs.omniBenchManual })
+  return benchmarkStatus(await benchJobs.omniBenchManual)
+
+  async function run() {
+    const bench = (await benchJobs.omniBenchCheck) ?? await readBench()
+    const cutoff = Date.now() - 10 * 60_000
+    if ([bench.aa, bench.openrouter].some((source) =>
+      [source?.fetchedAt, source?.failedAt].some((at) => at && Date.parse(at) > cutoff))) throw new Error(tooSoon)
+    return refresh({ force: true })
+  }
+}
 
 async function instructions(repo: string) {
   const found = INSTRUCTION_FILES.filter((f) => existsSync(join(repo, f)))
@@ -50,14 +100,49 @@ async function where(body: any): Promise<Where> {
   return { scope, name: String(body.name ?? ''), ...(scope === 'project' && { repo: await knownRepo(body.repo) }), ...(scope === 'plugin' && { plugin: String(body.plugin ?? '') }) }
 }
 
+async function agentWhere(key: unknown): Promise<Where> {
+  if (typeof key !== 'string') throw new Error('Pick an agent.')
+  const first = key.indexOf('/')
+  const last = key.lastIndexOf('/')
+  const scope = key.slice(0, first)
+  const name = key.slice(last + 1)
+  const qualified = scope === 'project' || scope === 'plugin'
+  if (first < 1 || !name || (qualified ? last <= first + 1 : last !== first)) throw new Error('Pick an agent.')
+  const qualifier = key.slice(first + 1, last)
+  return where({ scope, name, repo: qualifier, plugin: qualifier })
+}
+
+async function codexSlugs() {
+  const cache = await readJson(join(homedir(), '.codex', 'models_cache.json'))
+  return (Array.isArray(cache.models) ? cache.models : []).map((m: any) => m?.slug).filter((s: unknown): s is string => typeof s === 'string')
+}
+
 // Suggestions only: the page still takes any model name the run check allows.
 async function models() {
-  const sessions = await allSessions()
+  const [sessions, slugs] = await Promise.all([allSessions(), codexSlugs()])
   const seen = (tool: string) => sessions.filter((s) => s.tool === tool && s.model).map((s) => s.model)
-  const cache = await readJson(join(homedir(), '.codex', 'models_cache.json'))
-  const slugs = (Array.isArray(cache.models) ? cache.models : []).map((m: any) => m?.slug).filter((s: unknown): s is string => typeof s === 'string')
   const tidy = (names: string[]) => [...new Set(names)].sort()
   return { 'Claude Code': tidy(['sonnet', 'opus', 'haiku', 'fable', ...seen('Claude Code')]), Codex: tidy([...slugs, ...seen('Codex')]) }
+}
+
+async function suggestions(key: string, tool: string | null) {
+  if (tool !== 'Claude Code' && tool !== 'Codex') throw new Error('Pick a tool.')
+  const agent = await findAgent(await agentWhere(key))
+  const version = tool === 'Claude Code' ? agent.claude : agent.codex
+  if (!version) throw Object.assign(new Error('This agent has no version for that tool.'), { status: 404 })
+  const [bench, entries, ratings, sessions, slugs] = await Promise.all([
+    readBench(), readWeights().catch((): Record<string, WeightsEntry> => ({})), readRatings(), allSessions(), tool === 'Codex' ? codexSlugs() : [],
+  ])
+  const entry = entries[key]
+  const weights = entry?.weights ?? defaultWeights(agent.name)
+  const seen = sessions.filter((s) => s.tool === tool).map((s) => s.model)
+  return {
+    weights, isDefault: !entry,
+    rows: rank(candidates(bench, tool, slugs), weights, Object.values(ratings).filter((r) => r.agent === key), seen, bench),
+    sources: benchmarkStatus(bench),
+    current: { model: version.model, effort: version.effort },
+    applied: entry?.applied,
+  }
 }
 
 // A branch name goes into folder names and git arguments, so only order branches get through.
@@ -118,6 +203,10 @@ async function route(url: URL) {
       return models()
     case '/ratings':
       return readRatings()
+    case '/benchmarks':
+      return benchmarkStatus(await readBench())
+    case '/suggestions':
+      return suggestions(url.searchParams.get('agent') ?? '', url.searchParams.get('tool'))
     case '/runs':
       await loadRuns(await findRepos(roots()))
       return listRuns()
@@ -157,6 +246,11 @@ async function write(path: string, body: any, req: IncomingMessage) {
       return {}
     case '/agents/install':
       return installAgent(String(body.name ?? ''), { scope: body.scope, ...(body.scope === 'project' && { repo: await knownRepo(body.repo) }) }, body.tools)
+    case '/weights':
+      await findAgent(await agentWhere(body.agent))
+      return saveWeights(body.agent, { weights: body.weights, applied: body.applied })
+    case '/benchmarks/refresh':
+      return refreshBench()
     case '/todo':
       return editTodo(await knownRepo(body.repo), body)
     case '/todo/share':

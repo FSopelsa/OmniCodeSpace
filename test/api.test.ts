@@ -1,17 +1,47 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { api, token } from '../server/api.ts'
+import type { Bench } from '../server/benchmarks.ts'
 import type { Run } from '../server/runs.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'omni-root-'))
 mkdirSync(join(root, 'shop', '.git'), { recursive: true })
 mkdirSync(join(root, 'plain'))
 process.env.OMNI_ROOTS = root
-process.env.OMNI_RATINGS = join(root, 'ratings.json')
+const home = join(root, 'home')
+process.env[process.platform === 'win32' ? 'USERPROFILE' : 'HOME'] = home
+const ratingsFile = join(root, 'ratings.json')
+process.env.OMNI_RATINGS = ratingsFile
+const benchFile = join(root, 'benchmarks.json')
+const weightsFile = join(root, 'weights.json')
+process.env.OMNI_BENCHMARKS = benchFile
+process.env.OMNI_WEIGHTS = weightsFile
+const aaKey = 'test-artificial-analysis-key'
+process.env.OMNI_AA_KEY = aaKey
+delete process.env.OMNI_OPENROUTER_KEY
+const asOf = new Date(Date.now() - 3_600_000).toISOString()
+const model = 'claude-opus-5-5'
+const bench: Bench = {
+  aa: { asOf, fetchedAt: asOf, skipped: 0, models: [{
+    slug: `${model}-high`, name: 'Claude Opus 5.5 (High)', creator: 'Anthropic', released: asOf,
+    intelligence: 52, engineering: 54, costPerTask: 0.34, outputSpeed: 123, priceIn: 5, priceOut: null,
+  }] },
+  openrouter: { asOf, fetchedAt: asOf, evals: [], arena: [] },
+}
+writeFileSync(benchFile, JSON.stringify(bench))
+let benchmarkRequests = 0
+const realFetch = globalThis.fetch
+globalThis.fetch = async (input, init) => {
+  assert.equal(String(input), 'https://artificialanalysis.ai/api/v2/language/models/free?page=1')
+  assert.equal(new Headers(init?.headers).get('x-api-key'), aaKey)
+  benchmarkRequests++
+  return Response.json({ data: [], pagination: { has_more: false } })
+}
+const { api, token } = await import('../server/api.ts')
+after(() => { globalThis.fetch = realFetch })
 after(() => rmSync(root, { recursive: true, force: true }))
 
 function call(url: string, headers: Record<string, string> = { host: '127.0.0.1:5173' }, method = 'GET', text = '') {
@@ -41,6 +71,83 @@ test('writes need the page token, and other methods are refused', async () => {
 })
 
 const send = (url: string, body: object) => call(url, { host: '127.0.0.1:5173', 'x-omni-token': token }, 'POST', JSON.stringify(body))
+
+test('GET /benchmarks never includes the key or raw benchmark rows', async () => {
+  const result = await call('/benchmarks')
+  assert.equal(result.status, 200)
+  assert.ok(!JSON.stringify(result.body).includes(aaKey))
+  assert.deepEqual(result.body, {
+    aa: { asOf, fetchedAt: asOf, skipped: 0, hasKey: true },
+    openrouter: { asOf, fetchedAt: asOf, hasKey: false },
+  })
+})
+
+test('POST /weights needs the page token', async () => {
+  const body = { agent: 'built-in/implementer', weights: { quality: 6, cost: 3, speed: 1, focus: ['general'] } }
+  assert.equal((await call('/weights', undefined, 'POST', JSON.stringify(body))).status, 403)
+  assert.ok(!existsSync(weightsFile))
+  const saved = await send('/weights', body)
+  assert.equal(saved.status, 200)
+  assert.deepEqual(saved.body.weights, body.weights)
+})
+
+test('GET /suggestions falls back to default weights by name', async (t) => {
+  const repo = join(root, 'shop')
+  const dir = join(repo, '.claude', 'agents')
+  const agent = `project/${repo}/implementer`
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'implementer.md'), '---\nname: implementer\nmodel: sonnet\neffort: high\n---\nImplement.\n')
+  const logs = join(home, '.claude', 'projects', 'test')
+  mkdirSync(logs, { recursive: true })
+  writeFileSync(join(logs, 'test.jsonl'), JSON.stringify({
+    cwd: repo, type: 'assistant', timestamp: asOf, message: { id: 'm1', model, usage: { output_tokens: 1 } },
+  }))
+  const stars = {
+    stars: 4, at: asOf, project: 'shop', agent, tool: 'Claude Code',
+    model, effort: 'high', tokens: null, status: 'failed', started: asOf, ended: asOf,
+  }
+  writeFileSync(ratingsFile, JSON.stringify({ own: stars, other: { ...stars, agent: 'built-in/implementer', stars: 1 } }))
+  t.after(() => rmSync(ratingsFile))
+  const route = `/suggestions?${new URLSearchParams({ agent, tool: 'Claude Code' })}`
+  const result = await call(route)
+  assert.equal(result.status, 200)
+  assert.deepEqual(result.body.weights, { quality: 8, cost: 5, speed: 2, focus: ['general', 'engineering', 'tooluse'] })
+  assert.equal(result.body.isDefault, true)
+  assert.deepEqual(result.body.rows.map(({ model, effort, stars, usedHere }: any) => ({ model, effort, stars, usedHere })), [
+    { model, effort: 'high', stars: { avg: 4, count: 1, latest: asOf }, usedHere: true },
+  ])
+  assert.deepEqual(result.body.current, { model: 'sonnet', effort: 'high' })
+  assert.deepEqual(result.body.sources, (await call('/benchmarks')).body)
+  const applied = { tool: 'Claude Code', model: 'sonnet', effort: 'high', at: asOf, dataAsOf: asOf }
+  assert.equal((await send('/weights', { agent, applied })).status, 200)
+  const listed = await call(route)
+  assert.equal(listed.body.isDefault, false)
+  assert.deepEqual(listed.body.applied, applied)
+  assert.equal((await send('/weights', { agent: `project/${join(root, 'plain')}/implementer`, applied })).status, 404)
+})
+
+test('unreadable weights give defaults and stay untouched', async (t) => {
+  writeFileSync(weightsFile, 'broken')
+  t.after(() => rmSync(weightsFile))
+  const agent = 'built-in/implementer'
+  assert.equal((await call(`/suggestions?${new URLSearchParams({ agent, tool: 'Codex' })}`)).body.isDefault, true)
+  const saved = await send('/weights', { agent, weights: { quality: 6, cost: 3, speed: 1, focus: ['general'] } })
+  assert.equal(saved.status, 400)
+  assert.equal(readFileSync(weightsFile, 'utf8'), 'broken')
+})
+
+test('refresh needs a token and is refused within 10 minutes', async () => {
+  assert.equal((await call('/benchmarks/refresh', undefined, 'POST')).status, 403)
+  assert.equal(benchmarkRequests, 0)
+  const refreshed = await send('/benchmarks/refresh', {})
+  assert.equal(refreshed.status, 200)
+  assert.equal(benchmarkRequests, 1)
+  assert.deepEqual(refreshed.body, (await call('/benchmarks')).body)
+  assert.deepEqual(await send('/benchmarks/refresh', {}), {
+    status: 400, body: { error: 'Refreshed less 10 minutes ago. Try again later.' },
+  })
+  assert.equal(benchmarkRequests, 1)
+})
 
 test('run ratings use the page token and can be read back', async () => {
   const repo = join(root, 'shop')

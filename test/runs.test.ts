@@ -5,7 +5,6 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { api, token } from '../server/api.ts'
 import type { Where } from '../server/agents.ts'
 import { git, rev } from '../server/git.ts'
 import { checkQuiet, checkRun, commitAndPush, command, describe, listRuns, loadRuns, removeRun, reviewRun, startRun, stopRun, watchRun, type Run } from '../server/runs.ts'
@@ -14,6 +13,9 @@ const GATE = join(import.meta.dirname, '..', 'server', 'gate.ts')
 const root = mkdtempSync(join(tmpdir(), 'omni-runs-'))
 const home = join(root, 'home')
 process.env[process.platform === 'win32' ? 'USERPROFILE' : 'HOME'] = home
+delete process.env.OMNI_AA_KEY
+delete process.env.OMNI_OPENROUTER_KEY
+const { api, token } = await import('../server/api.ts')
 const repo = join(root, 'shop')
 const agent = join(root, 'fake-agent.mjs')
 let server: Server
