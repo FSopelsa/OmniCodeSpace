@@ -55,7 +55,16 @@ export async function post<T = unknown>(url: string, body: unknown): Promise<T> 
   return json
 }
 
-export const THEMES = { day: 'Day', night: 'Night', blueprint: 'Blueprint', graphite: 'Graphite' } as const
+export const THEMES = {
+  day: 'Day',
+  night: 'Night',
+  blueprint: 'Blueprint',
+  graphite: 'Graphite',
+  'alien-blood': 'AlienBlood',
+  'acid-moss': 'Acid Moss',
+  viridian: 'Viridian',
+  'deep-spore': 'Deep Spore',
+} as const
 export type Theme = keyof typeof THEMES
 const THEME_KEY = 'omni-theme'
 

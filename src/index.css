@@ -21,6 +21,17 @@
   --font-mono: "Overpass Mono", monospace;
 }
 
+/* Chart colours, checked with the dataviz palette validator against each theme's sheet colour.
+   Series 1 to 3 tell things apart, "other" is the rest, and low to high is a one-hue scale for amounts. */
+:root {
+  --chart-1: #2346c4;
+  --chart-2: #c25a1c;
+  --chart-3: #00897b;
+  --chart-other: #7d8982;
+  --chart-low: #cde2fb;
+  --chart-high: #104281;
+}
+
 /* Dark themes: the same tokens, redefined. Day is the @theme above. */
 [data-theme="night"] {
   color-scheme: dark;
@@ -79,15 +90,104 @@
   --color-since: rgb(227 176 75 / 0.07);
 }
 
-/* Chart colours, checked with the dataviz palette validator against each theme's sheet colour.
-   Series 1 to 3 tell things apart, "other" is the rest, and low to high is a one-hue scale for amounts. */
-:root {
-  --chart-1: #2346c4;
-  --chart-2: #c25a1c;
-  --chart-3: #00897b;
-  --chart-other: #7d8982;
-  --chart-low: #cde2fb;
-  --chart-high: #104281;
+[data-theme="alien-blood"] {
+  color-scheme: dark;
+  --color-panel: #112616;
+  --color-tile: #1d4125;
+  --color-sheet: #0f1610;
+  --color-ink: #d3ebdc;
+  --color-ink-2: #a0b7ad;
+  --color-rule: #3a5841;
+  --color-run: #18e000;
+  --color-wait: #ebc76a;
+  --color-stop: #ff978a;
+  --color-a1: #00aae0;
+  --color-a2: #a7b5ed;
+  --color-a3: #00e0c4;
+  --color-a4: #bde000;
+  --color-claude: #e08009;
+  --color-since: rgb(189 224 0 / 0.08);
+  --chart-1: var(--color-a1);
+  --chart-2: var(--color-claude);
+  --chart-3: var(--color-a4);
+  --chart-other: #819a8d;
+  --chart-low: #20462a;
+  --chart-high: #73fa91;
+}
+
+[data-theme="acid-moss"] {
+  color-scheme: dark;
+  --color-panel: #222a12;
+  --color-tile: #303b19;
+  --color-sheet: #161b0e;
+  --color-ink: #edf2cf;
+  --color-ink-2: #b2bf92;
+  --color-rule: #495331;
+  --color-run: #a4e568;
+  --color-wait: #f0cf69;
+  --color-stop: #ff9a87;
+  --color-a1: #9dc8f8;
+  --color-a2: #c5adeb;
+  --color-a3: #6fd8b6;
+  --color-a4: #cfdf62;
+  --color-claude: #eca35f;
+  --color-since: rgb(240 207 105 / 0.08);
+  --chart-1: var(--color-a1);
+  --chart-2: var(--color-claude);
+  --chart-3: var(--color-a4);
+  --chart-other: #929d79;
+  --chart-low: #3a481e;
+  --chart-high: #e0f47b;
+}
+
+[data-theme="viridian"] {
+  color-scheme: dark;
+  --color-panel: #122a25;
+  --color-tile: #1b3c34;
+  --color-sheet: #0d1c19;
+  --color-ink: #d9f3e8;
+  --color-ink-2: #a0c1b6;
+  --color-rule: #34574c;
+  --color-run: #62eca1;
+  --color-wait: #e9ce76;
+  --color-stop: #ff978c;
+  --color-a1: #85baf6;
+  --color-a2: #c2aceb;
+  --color-a3: #51e4cc;
+  --color-a4: #b5db70;
+  --color-claude: #eea264;
+  --color-since: rgb(233 206 118 / 0.08);
+  --chart-1: var(--color-a1);
+  --chart-2: var(--color-claude);
+  --chart-3: var(--color-a3);
+  --chart-other: #85a49a;
+  --chart-low: #22483d;
+  --chart-high: #80f3d0;
+}
+
+[data-theme="deep-spore"] {
+  color-scheme: dark;
+  --color-panel: #202333;
+  --color-tile: #2b3146;
+  --color-sheet: #151722;
+  --color-ink: #e8e9f5;
+  --color-ink-2: #adb6cf;
+  --color-rule: #444c66;
+  --color-run: #82e398;
+  --color-wait: #edcc79;
+  --color-stop: #ffa197;
+  --color-a1: #86bbff;
+  --color-a2: #ccaff7;
+  --color-a3: #6cdfce;
+  --color-a4: #b6d681;
+  --color-claude: #f0a26f;
+  --color-since: rgb(237 204 121 / 0.08);
+  --chart-1: var(--color-a2);
+  --chart-2: var(--color-claude);
+  --chart-3: var(--color-a3);
+  --chart-other: #919bb5;
+  --chart-low: #363b60;
+  --chart-high: #c4b8ff;
 }
 
 [data-theme="night"],
