@@ -130,7 +130,8 @@ export function rank(cands: Candidate[], w: Weights, ratings: Rating[], seenMode
       tooluse: tau?.accuracy ?? null,
       design: mean(design.filter((value) => value !== null)),
     }
-    const cost = aa?.costPerTask ?? (focus.includes('tooluse') ? tau?.costPerTask : null) ?? null
+    // τ-bench cost is per airline task, AA's is per AA suite run: different scales, so only AA's is scored.
+    const cost = aa?.costPerTask ?? null
     const speed = aa?.outputSpeed ?? null
     const numbers: Row['numbers'] = []
     if (aa) {
@@ -159,8 +160,9 @@ export function rank(cands: Candidate[], w: Weights, ratings: Rating[], seenMode
   const rows: Row[] = []
   cands.forEach(({ tool, model, effort }, i) => {
     const scores = quality.map((values) => values[i])
-    const qualityScore = mean(scores.filter((score) => score !== null))
-    if (qualityScore === null) return
+    if (scores.every((score) => score === null)) return
+    // A missing focus value counts as the lowest, so one strong benchmark can't stand in for the others.
+    const qualityScore = mean(scores.map((score) => score ?? 0))!
 
     const partial: string[] = focus.filter((_, j) => scores[j] === null)
     let total = qualityScore * w.quality

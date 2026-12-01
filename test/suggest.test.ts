@@ -86,7 +86,7 @@ test('a missing metric is scored on the rest and marked partial', () => {
   assert.deepEqual(row.partial, ['cost'])
 })
 
-test('quality averages scaled focus values and reports missing focus values', () => {
+test('quality counts a missing focus value as the lowest score and reports it', () => {
   const candidates = [
     candidate('general', { intelligence: 60 }),
     candidate('both', { intelligence: 45, engineering: 700 }),
@@ -94,8 +94,19 @@ test('quality averages scaled focus values and reports missing focus values', ()
   ]
   const rows = rank(candidates, { ...quality, focus: ['general', 'engineering'] }, [], [])
   assert.deepEqual(rows.map(({ model, score, partial }) => [model, score, partial]), [
-    ['general', 1, ['engineering']], ['engineering', 0.5, []], ['both', 0.25, []],
+    ['general', 0.5, ['engineering']], ['engineering', 0.5, []], ['both', 0.25, []],
   ])
+})
+
+test('a model with only τ-bench does not outrank a model with full data', () => {
+  const candidates = [
+    candidate('old', { intelligence: null }),
+    candidate('new', { intelligence: 60 }),
+    candidate('low', { intelligence: 30 }),
+  ]
+  candidates.forEach((cand, i) => cand.evals.push({ model: cand.model, type: 'tau_bench_verified_airline', accuracy: [0.9, 0.8, 0.7][i], costPerTask: 0.1, asOf: older }))
+  const rows = rank(candidates, { ...quality, focus: ['general', 'tooluse'] }, [], [])
+  assert.deepEqual(rows.map(({ model, score }) => [model, Math.round(score * 100) / 100]), [['new', 0.75], ['old', 0.5], ['low', 0]])
 })
 
 test('leaves out a candidate with no quality metric', () => {
@@ -103,19 +114,16 @@ test('leaves out a candidate with no quality metric', () => {
   assert.deepEqual(rank(candidates, { ...quality, quality: 0, cost: 1 }, [], []).map(({ model, score }) => [model, score]), [['rated', 0]])
 })
 
-test('uses τ-bench cost only when AA has none and Tool use is checked', () => {
-  const candidates = [candidate('fallback'), candidate('aa', { costPerTask: 10 })]
+test('cost comes only from AA, τ-bench cost is shown but not scored', () => {
+  const candidates = [candidate('tau-only'), candidate('aa', { costPerTask: 10 }), candidate('aa-cheap', { costPerTask: 1 })]
   for (const cand of candidates) {
-    cand.evals.push({ model: cand.model, type: 'tau_bench_verified_airline', accuracy: 0.8, costPerTask: 1, asOf: older })
+    cand.evals.push({ model: cand.model, type: 'tau_bench_verified_airline', accuracy: 0.8, costPerTask: 0.01, asOf: older })
   }
-  const weights = { ...quality, quality: 0, cost: 1 }
-  const [fallback, aa] = rank(candidates, { ...weights, focus: ['tooluse'] }, [], [])
-  assert.deepEqual([fallback.score, aa.score], [1, 0])
-  assert.equal(fallback.model, 'fallback')
-  assert.ok(fallback.numbers.some((entry) => entry.source === 'openrouter' && entry.value === 1 && entry.asOf === older && entry.allEfforts))
-  const withoutToolUse = rank(candidates, weights, [], []).find(({ model }) => model === 'fallback')
-  assert.deepEqual(withoutToolUse?.partial, ['cost'])
-  assert.equal(withoutToolUse?.score, 0)
+  const rows = rank(candidates, { ...quality, quality: 0, cost: 1, focus: ['tooluse'] }, [], [])
+  assert.deepEqual(Object.fromEntries(rows.map(({ model, score }) => [model, score])), { 'aa-cheap': 1, aa: 0, 'tau-only': 0 })
+  const tauOnly = rows.find(({ model }) => model === 'tau-only')
+  assert.deepEqual(tauOnly?.partial, ['cost'])
+  assert.ok(tauOnly?.numbers.some((entry) => entry.source === 'openrouter' && entry.value === 0.01 && entry.asOf === older && entry.allEfforts))
 })
 
 test('design uses only the three named categories and preserves source dates', () => {

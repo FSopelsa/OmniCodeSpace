@@ -137,11 +137,11 @@ For one agent and one of its tools:
 
 1. Take that tool's candidates.
 2. For each metric in use, scale every candidate's value to 0–1 between the lowest and highest candidate:
-   - Quality is the average of the scaled focus metrics the candidate has.
-   - Cost is AA's cost per task on a log scale, inverted so cheaper is better **(call: costs span over 100 times)**. A candidate with no AA cost uses OpenRouter's τ-bench cost per task when Tool use is checked, otherwise it has no cost.
+   - Quality is the average of the scaled focus metrics, with a missing focus metric counted as 0. Changed on 2026-12-01: skipping it let older models with only a τ-bench score outrank newer models with full data.
+   - Cost is AA's cost per task on a log scale, inverted so cheaper is better **(call: costs span over 100 times)**. A candidate with no AA cost has no cost. Changed on 2026-12-01: OpenRouter's τ-bench cost per task is shown but not scored, because it measures a different, much cheaper task than AA's and the two can't share one scale.
    - Speed is AA's median output tokens per second.
 3. Score = (Quality × q + Cost × c + Speed × s) / (q + c + s).
-4. **Missing data:** a candidate missing a metric is scored on the rest and marked "partial data". A candidate with no Quality metric at all is left out.
+4. **Missing data:** a candidate missing a metric is marked "partial data". A missing focus metric counts as 0, and a missing cost or speed is left out of the score. A candidate with no Quality metric at all is left out.
 5. Return the top 10 with every raw number, its source and date, and which metrics were missing.
 
 The #1 is the suggestion, and #2 replaces the 22 Nov design's "step up".
