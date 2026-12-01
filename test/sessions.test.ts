@@ -68,6 +68,16 @@ test('reads both tools and survives odd lines', async () => {
   assert.deepEqual(codexSession.tokens, { input: 20, cached: 30, output: 7 })
 })
 
+test('readClaude reads the effort an assistant entry logs', async () => {
+  const file = join(home, 'effort.jsonl')
+  writeFileSync(file, jsonl([
+    { type: 'assistant', effort: 'high', timestamp: '2026-11-01T10:00:00Z', message: { id: 'm1', model: 'claude-opus-5-5', usage: { input_tokens: 1, output_tokens: 1 } } },
+    { type: 'user', effort: 'low' },
+    { type: 'assistant', effort: 42 },
+  ]))
+  assert.equal((await readClaude(file)).effort, 'high')
+})
+
 test('matches folders whatever the slash direction or case, and not by name prefix', async () => {
   const sessions = await allSessions(home)
   assert.deepEqual(sessionsIn(sessions, ['c:/work/shop']).map((s) => s.id), ['agent-a1', 'claude-1'])

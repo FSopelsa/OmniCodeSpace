@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { Agent, Where } from '../server/agents.ts'
 import type { Order } from '../server/orders.ts'
+import type { Rating } from '../server/ratings.ts'
 import type { Line, Run, Tool } from '../server/runs.ts'
 import { SCOPE, fullName, keyOf, toolOf, versionOf, whereOf } from './agents.ts'
-import { Lamp, ago, button, clock, post, primary, useJson } from './ui.tsx'
+import { Lamp, ago, button, clock, modelName, post, primary, useJson } from './ui.tsx'
 
 type Repo = { name: string; path: string }
 type Review = { commits: string[]; uncommitted: string[]; diff: string; merge: { into: string; conflicts: string[] } | null; findings: string }
@@ -164,6 +165,46 @@ export function RunList({ selected, onSelect }: { selected?: string; onSelect: (
 
 const LINE_STYLE: Record<Line['kind'], string> = { say: 'whitespace-pre-wrap', tool: `${code} text-ink-2 break-all`, error: 'font-semibold text-stop break-words', note: 'text-ink-2' }
 
+function RunRating({ run }: { run: Run }) {
+  const { data: ratings, error: loadError } = useJson<Record<string, Rating>>('/api/ratings')
+  const [saved, setSaved] = useState<Rating>()
+  const [pendingStars, setPendingStars] = useState<number>()
+  const [error, setError] = useState('')
+  const pending = useRef(Promise.resolve())
+  const rating = saved ?? ratings?.[run.id]
+  const used = rating ?? run.used ?? { model: run.model, effort: run.effort ?? '' }
+  const stars = pendingStars ?? rating?.stars ?? 0
+
+  function rate(stars: number) {
+    setPendingStars(stars)
+    const write = pending.current.then(() => post<Rating>('/api/runs/rate', { id: run.id, stars })).then(
+      (rating) => { setSaved(rating); setError('') },
+      (e) => setError(e.message),
+    )
+    pending.current = write
+    void write.then(() => { if (pending.current === write) setPendingStars(undefined) })
+  }
+
+  return (
+    <fieldset className="mt-3 border border-rule px-2 pb-2">
+      <legend className="px-1 font-extrabold">How good was the result?</legend>
+      <div className="flex">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <label key={n} className="cursor-pointer">
+            <input type="radio" name={`rating-${run.id}`} aria-label={`${n} ${n === 1 ? 'star' : 'stars'}`} className="peer sr-only" checked={stars === n} onChange={() => rate(n)} />
+            <span aria-hidden="true" className="flex size-8 items-center justify-center rounded-sm text-2xl peer-focus-visible:outline">{n <= stars ? '★' : '☆'}</span>
+          </label>
+        ))}
+      </div>
+      <div className="text-sm text-ink-2" role="status">
+        {rating && <p>Rated {rating.stars} on {new Date(rating.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</p>}
+        <p>{used.model ? `Ran ${modelName(used)}` : 'model not recorded'}</p>
+      </div>
+      {(error || (!saved && loadError)) && <p role="alert" className="mt-2 text-sm font-semibold text-stop">{error || loadError}</p>}
+    </fieldset>
+  )
+}
+
 export function RunPanel({ id, onClose, onSent, onOpen }: { id: string; onClose: () => void; onSent?: () => void; onOpen?: (id: string) => void }) {
   const [run, setRun] = useState<Run>()
   const [fixing, setFixing] = useState(false)
@@ -215,6 +256,7 @@ export function RunPanel({ id, onClose, onSent, onOpen }: { id: string; onClose:
         <dd className="break-all">Folder {run.worktree}</dd>
         <dd>Started {clock(run.started)}{run.ended && `, ended ${clock(run.ended)}`}</dd>
       </dl>
+      {over && <RunRating run={run} />}
 
       {run.status === 'waiting' && (
         <div className="mt-3 border-2 border-wait p-3">

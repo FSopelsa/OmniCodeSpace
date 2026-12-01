@@ -9,6 +9,7 @@ import { listRuns, watchRun, type Run } from '../server/runs.ts'
 
 Object.assign(process.env, { GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com' })
 const root = mkdtempSync(join(tmpdir(), 'omni-orders-'))
+process.env[process.platform === 'win32' ? 'USERPROFILE' : 'HOME'] = join(root, 'home')
 const remote = join(root, 'remote.git')
 const shop = join(root, 'projects', 'shop')
 const docs = join(root, 'projects', 'docs')

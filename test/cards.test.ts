@@ -148,3 +148,11 @@ test('dirty and unpushed are counted for Commit and push', async () => {
   await commit(b.worktree, 'more.txt', 'y\n')
   assert.equal((await card(runs, b)).unpushed, 1)
 })
+
+test('the card names the run folder only while it exists', async () => {
+  const b = await branch('folder')
+  const runs = [make(b, { seen: 'x' })]
+  assert.equal((await card(runs, b)).worktree, b.worktree)
+  await git(repo, 'worktree', 'remove', '--force', b.worktree)
+  assert.equal((await card(runs, b)).worktree, '')
+})

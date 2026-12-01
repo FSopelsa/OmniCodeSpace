@@ -175,6 +175,21 @@ These are the tools' own agent files, so an agent you make here also works in yo
 - `codex exec` has no `--agent` option, so a Codex run gets the agent's instructions ahead of the task, with its model and effort.
 - An agent is instructions, not a lock: the sandbox and the push check stay the same whatever it says.
 
+#### Model suggestions and ratings
+
+Open **Suggestions** in an agent's tool version to see ranked model and effort choices. Adjust Quality, Cost, Speed and Focus for that agent. Use **Apply** to confirm a pick and save its model and effort to an editable agent file. Rate a finished run from 1 to 5 stars in its run panel. Ratings appear beside benchmark scores and can be used to sort the list.
+
+Set the benchmark API keys in PowerShell, replacing the placeholders with your own keys.
+
+```powershell
+setx OMNI_AA_KEY "<your Artificial Analysis key>"
+setx OMNI_OPENROUTER_KEY "<your OpenRouter key>"
+```
+
+Open a new terminal and restart the OmniCodeSpace server so it picks up the keys. The server skips a source if its key is missing. It fetches model benchmarks, cost and speed from the Artificial Analysis free API, plus evaluation results and Design Arena Elo from OpenRouter. The server checks for updates at startup and daily, and refreshes each source when its cache is at least seven days old. Select **Refresh** to fetch sooner, up to once every 10 minutes. A failed refresh keeps the last successful data.
+
+Benchmark data comes from [Artificial Analysis](https://artificialanalysis.ai/) and [OpenRouter evaluations and Design Arena](https://openrouter.ai/).
+
 ### Reports
 
 **Reports**, at the top of the Agents tab, shows one card per run branch: the review or run that started it, and every fix and check that carried on from it. Cards are grouped as Needs you, Working and Done, and unopened ones are marked New. The Agents tab label counts the New and Needs you cards.
@@ -245,6 +260,10 @@ Each project has one to-do list, `TODO.md` at its root, shared through git like 
 - Everything stays on your computer unless you push it. There are no accounts, no telemetry and no cloud service. Send back pushes an order's branch, including its `report.md` with this PC's name, the agent's last message and, for a question, what it read in the other project.
 - The server listens on `127.0.0.1` and refuses requests from other hosts and from other websites. Anything that writes needs a token that is made each time the server starts and is put into the page.
 - Session logs can contain anything you or an agent typed, including secrets. The app shows their metadata (title, model, branch, folder, tokens), never the conversation.
+- Benchmark requests send each API key only to its own provider. OmniCodeSpace reads keys from the server environment and stores this feature's data in three local files. These files exclude source code and task text.
+  - `~/.omni/benchmarks.json` caches model metrics, source dates and refresh status.
+  - `~/.omni/weights.json` stores each agent's ranking weights, focus and last applied pick, with dates.
+  - `~/.omni/ratings.json` stores dated stars by run ID, along with project, agent, tool, model, effort, token use and run status and timing.
 - The Data tab reads ponytail's per-project CSV files in `~/.config/ponytail/band/`, if they exist, and shows their task names, which ponytail takes from your prompts. It never writes there.
 - To show what agents can touch, the app reads Claude Code's and Codex's settings files. MCP servers appear by name only. Their commands, arguments and environment values, where keys often live, never reach the browser.
 - The Agents tab writes agent files in `~/.claude/agents/`, `~/.codex/agents/`, a project's `.claude/agents/` and `.codex/agents/`, and the plugin agent you save. **Commit and push** on a report card commits and pushes that run's branch. The web app also writes when you start an agent: it adds a branch and a worktree folder, and runs the tool there. The To-do tab writes `TODO.md`, and commits and pushes it when you click. In repos with orders turned on, it also fetches order branches from `origin`, starts questions, commits each order's `report.md`, and pushes an order branch when you click Send back. The repo buttons run `enable` or `disable` and commit the notes, and **Set up on this PC** edits the two user-level files named above. The command line writes too: `enable` makes the changes listed above, and `seen`, `arrive` and `hook` move refs under `refs/omni/`.
