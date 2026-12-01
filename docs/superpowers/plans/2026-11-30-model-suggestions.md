@@ -141,7 +141,7 @@
 - Produces: `splitSlug(slug: string, name: string): { model: string; effort: string } | null`
 - Produces: `orModel(permaslug: string): string`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - **`splitSlug`:**
 
     | Slug | Name | Result |
@@ -166,9 +166,9 @@
     - `asOf is OpenRouter's meta.as_of`.
     - `skipped counts AA slugs that didn't map`.
 
-- [ ] **Step 2:** Run `npm test`. Expected: FAIL.
+- [x] **Step 2:** Run `npm test`. Expected: FAIL.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
   - **Requests:**
     - AA: `GET https://artificialanalysis.ai/api/v2/language/models/free?page=N`, header `x-api-key`.
     - OpenRouter: `GET https://openrouter.ai/api/v1/benchmarks?source=openrouter` and `?source=design-arena`, header `Authorization: Bearer`.
@@ -177,7 +177,7 @@
   - **Errors:** an error message is reduced to `String(e.message).replaceAll(key, '…')` and capped at 200 characters.
   - **Only one refresh at a time:** use a module promise, kept on `globalThis` as `runs.ts` keeps its map.
 
-- [ ] **Step 4:** Run `npm test` and `npm run check`. Expected: PASS.
+- [x] **Step 4:** Run `npm test` and `npm run check`. Expected: PASS.
 
 ### Task 4: Weights and ranking
 
