@@ -369,6 +369,17 @@ test('run records survive a restart, and a damaged one is skipped', async () => 
   assert.ok(!listRuns().some((r) => r.id === 'bbbbbb'))
 })
 
+test('a loaded run that ended without usage gets it from the logs', async () => {
+  const store = join(repo, '.git', 'omni', 'runs')
+  const done = listRuns().find((r) => r.status === 'finished')!
+  const { used: _, ...old } = done
+  writeFileSync(join(store, 'cccccc.json'), JSON.stringify({ ...old, id: 'cccccc', model: 'asked-model', effort: 'high', ended: done.ended ?? new Date().toISOString() }))
+  await loadRuns([repo])
+  const run = await until('cccccc', (r) => !!r.used)
+  // No session logs in the test home, so it falls back to what the run asked for.
+  assert.deepEqual(run.used, { model: 'asked-model', effort: 'high', tokens: null, from: 'asked' })
+})
+
 test('a quiet run gets one warning', async () => {
   const run = await startRun(repo, { tool: 'Claude Code', task: 'hang' }, address(), fake('hang'))
   await until(run.id, (r) => r.lines.length > 0)

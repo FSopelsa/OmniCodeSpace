@@ -68,6 +68,8 @@ export function Suggestions({ agent, tool, version, revision, onUpdated, onAppli
   const [pendingWeights, setPendingWeights] = useState<Weights>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // A save gives the file a new stamp, so a "save your edits first" message no longer applies.
+  useEffect(() => setError(''), [version.stamp])
 
   useEffect(() => {
     if (!pendingWeights || busy) return

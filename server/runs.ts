@@ -181,6 +181,7 @@ function alive(pid: number) {
 
 // Adds runs saved by an earlier server. Ones already listed are left alone, so calling it on every poll is cheap. A run another live server is still working on waits until that server ends it.
 export async function loadRuns(repos: string[]) {
+  const unknownModel: Live[] = []
   for (const repo of repos) {
     const dir = join(repo, '.git', 'omni', 'runs')
     const found: Live[] = []
@@ -204,7 +205,16 @@ export async function loadRuns(repos: string[]) {
       if (live.run.status === 'running' || live.run.status === 'waiting') {
         update(live, { status: 'stopped', ask: '' }, { kind: 'note', text: "The server restarted during this run, so its later output isn't shown. Review its branch." })
       }
+      if (live.run.ended && !live.run.used) unknownModel.push(live)
     }
+  }
+  // Runs that ended before usage was recorded get it from the session logs, as a run that ends now does.
+  if (unknownModel.length) {
+    void allSessions()
+      .then((sessions) => {
+        for (const live of unknownModel) if (runs.get(live.run.id) === live) update(live, { used: findUsed(live.run, sessions) })
+      })
+      .catch(() => {})
   }
 }
 
