@@ -91,8 +91,56 @@ Treating a chat as an agent is what makes this confusing today: chats end and lo
 | [Agent Trace](https://github.com/cursor/agent-trace) | Draft spec for marking which code came from AI | Follow it if attribution matters. Still an early RFC |
 | [Beads](https://github.com/steveyegge/beads) | MIT task graph for agents, on Dolt, synced through git | Use if you want a shared task queue. Adds a database |
 | [Agent Client Protocol](https://agentclientprotocol.com/) | Standard for clients to drive coding agents, JSON-RPC over stdio. Adapters exist for Claude and Codex | **The way to connect many LLMs properly**, see step 13. TypeScript SDK: `@agentclientprotocol/sdk`. Licence not checked |
+| [Herdr](https://herdr.dev) | Apache-2.0 Rust terminal workspace for agents: panes that keep running after you detach, working/blocked/idle per pane for about 25 agents, SSH machines in one window, a CLI and socket API, plugins | **Use it alongside, build only the glue.** It owns live terminals, Omni owns git memory. See "Herdr alongside Omni" below |
 
 **Claude's own features.** [Remote Control](https://code.claude.com/docs/en/remote-control) is a window from your phone or browser into a session on your machine, so it's you controlling one session, not agents ordering each other. [Agent teams](https://code.claude.com/docs/en/agent-teams) let Claude sessions message each other through local files, but they're experimental and Claude-only. Cross-session messaging exists too, and the tool notes in this app say cloud sessions can receive messages but can't send any back yet. That is the gap git fills in step 11.
+
+## Herdr alongside Omni
+
+Noted on 2026-12-01: you'll probably run Herdr next to Omni, unless it turns out reasonable to build the parts you come to like into Omni. Facts below are from Herdr's docs (*read* 2026-12-01, version 0.9.5), not tested on this PC.
+
+**They split the work cleanly.** Herdr is about running agents now: real terminals you can type into, that survive closing the window, with a lamp per pane, across SSH machines. Omni is about what agents did and know: git history, catch-up briefs, orders, approvals and the views over them. Omni's own plan already says "git is where agents leave results, not how you control a running one", and Herdr is a good answer to the second half.
+
+**Rule for "build it in Omni or use Herdr?" (my call).** Use Herdr for anything that needs a live terminal process. Build in Omni only what is about git, memory or approval, or what Herdr's API can't give. Reasons:
+
+- **Terminals are the expensive part.** A persistent server, ConPTY on Windows, screen-state rules for about 25 agents and SSH reconnects took Herdr many releases. The Hurdles already say to avoid `node-pty` until needed, and Scope creep says not to rebuild what exists.
+- **Herdr is built to be driven.** Its socket API (named pipes on Windows) can create workspaces and panes, run commands, read a pane's output, send input, wait until an agent is done or blocked, and subscribe to events. `herdr api schema --json` prints the full schema. Omni can call the `herdr` CLI the way it already calls `git`, `claude` and `codex`.
+- **Windows is covered.** Native Windows support is generally available: ConPTY panes, persistent sessions, agent detection and SSH machines. Plugins are still a preview on Windows.
+- **Omni must still work without it.** Herdr is optional: Omni finds `herdr` on PATH (or `OMNI_HERDR`), and every feature below falls back to what's built today.
+
+**What each tool keeps.**
+
+| Need | Owner | Why |
+|---|---|---|
+| Live terminal per agent, type into it, detach and come back | Herdr | Needs a long-lived process server |
+| Working / blocked / idle for any agent | Herdr, shown in Omni's lamps | Screen detection covers agents Omni's hooks don't |
+| Other machines, live | Herdr over SSH | Already built. Omni's step 14 stays for status shared through git |
+| Worktrees and branch names for runs | Omni | `omni/<task>-<id>` and `.worktrees/` feed Tracks, review and orders. Herdr just opens the folder |
+| Catch-up brief, trailers, `seen` refs | Omni | Git memory, nothing to do with terminals |
+| Push gate, orders, review, merge check | Omni | Approval and git |
+| Roster, Tracks, Map, Data, To-do, Agents | Omni | Views over git and logs |
+
+**Glue worth building, best value first.** Each ends in something you can check, and none starts before Herdr is installed and tried here by hand.
+
+1. **Herdr lamps in Omni.** Read each pane's agent state (`herdr pane list`, or an event subscription) and match it to a project by the pane's folder. The Roster and Tracks lamps then cover every agent in Herdr, not only Claude chats with the hook switch on. *Done when: a Codex chat in a Herdr pane shows amber in Omni while it waits for you.*
+2. **Start an agent in Herdr.** A third choice in the Start dialog beside headless `claude -p` and `codex exec`: Omni makes the worktree and branch as today, then opens a Herdr workspace there and starts the tool interactively. You can watch, type and take over, and the review works as before. *Done when: a run started from Omni appears as a Herdr pane in its worktree, and its branch shows in the review.* **Check first:** the push gate is a hook passed to `claude -p`. An interactive run needs it in the worktree's `.claude/settings.local.json` instead.
+3. **Catch silent failures.** A run that can't reach its API now waits silently for 10 minutes (Rough edges). With Herdr, Omni can read the pane's last lines (`herdr pane read`) and show errors such as `API Error: Connection refused` straight away, with the proxy hint. *Done when: stopping the Headroom proxy turns a Herdr run's lamp red within a minute, with the error shown.*
+4. **Run orders in Herdr.** After your click, an order or question can run in a Herdr pane instead of headless, so you can watch it. Same branch and report as today.
+5. **A small Herdr plugin.** Actions such as "Open in Omni" and "Catch up this pane", which runs `git omni` in the pane's folder. Wait until plugins leave preview on Windows.
+
+**Check before building.**
+
+- **Hooks side by side.** `herdr integration install claude` and `codex` add their own hooks for session restore. Check they sit beside `omni enable`'s session-start hook and the event-log hooks without one replacing the other.
+- **Which machine is which.** Panes on SSH machines report folders on those machines. Omni only knows this PC's repos, so start with local panes.
+- **Shared state.** Herdr's socket answers any program run as you, like Omni's page token (see step 9's limits). Nothing new is exposed, but an agent in a pane can drive other panes. That's a Herdr feature, and worth knowing.
+
+**What would change this rule:** Herdr stops being maintained, its API stops covering something Omni needs, or you want live terminals inside the browser page itself. Even then, an xterm.js view fed by `herdr pane read` and `send_input` comes before running terminals in Omni's own server.
+
+**Things you come to like in Herdr.** Add them here as you find them, with the owner from the rule above.
+
+| Liked | Owner | Note |
+|---|---|---|
+| *(none yet)* | | |
 
 ## GUI alternatives
 
@@ -535,7 +583,7 @@ Asked for on 2026-11-30: create, tweak and configure agents in the app, so that 
 ### Later, if it earns it
 
 13. **Move to ACP** for richer control and more LLMs, once the CLI adapters feel limiting.
-14. **Other machines.** Each machine pushes `refs/omni/status/<machine>`, so all of them appear in the tree with no server.
+14. **Other machines.** Each machine pushes `refs/omni/status/<machine>`, so all of them appear in the tree with no server. For watching agents live on machines you can SSH into, use Herdr's saved machines instead (see "Herdr alongside Omni"). This step stays for status that has to travel through git, such as cloud sessions.
 15. **Package it** (decision 4).
 16. **Optional integrations:** Entire checkpoints, Beads tasks.
 
@@ -551,6 +599,7 @@ Everything has a default, so none of these block step 1.
 6. **Open source, and which licence?** My default: MIT, once it's useful. I haven't checked whether the name OmniCodeSpace is taken.
 7. **Which view is home?** My default: Tracks first, then Roster and Map as tabs, as built.
 8. **Merge `TODO.md` by union?** It ends conflicts on the list, at the cost of an occasional duplicate line. My default: not yet. Add it once two people or agents really edit the list at the same time.
+9. **Herdr: use alongside, or build its features into Omni?** My default: alongside, with Omni calling Herdr's CLI for anything needing a live terminal, and working without it. See "Herdr alongside Omni".
 
 ## Hurdles
 
@@ -567,8 +616,8 @@ Checked against the code on 2026-11-05. The fixes planned in `docs/superpowers/p
 - **Codex and `.git`.** OpenAI's docs say `.git` is read-only in the `workspace-write` sandbox. In my Windows test the pointer moved anyway, but a commit was blocked at `.git/index.lock`. If the pointer is blocked elsewhere, the brief still arrives and repeats next session until the pointer can move.
 - **Merge conflicts.** Worktrees keep agents apart while working, and conflicts still arrive at merge time. A run's review now says whether its branch merges cleanly into the current branch, and lists the files that conflict, before you merge. A person still decides each one.
 - **API relays.** Tools in this space promote third-party API relays. Sending your code through one is a privacy decision, and this app shouldn't suggest it.
-- **Windows.** `node-pty` needs a native build if you want real terminals, so avoid it until needed. Agent teams' split panes don't support Windows Terminal.
-- **Scope creep.** The largest risk is rebuilding CC Switch and Vibe Kanban. If a step duplicates them, link to them instead.
+- **Windows.** `node-pty` needs a native build if you want real terminals, so avoid it until needed. Herdr already runs real terminals on Windows through ConPTY, so get them from Herdr first. Agent teams' split panes don't support Windows Terminal.
+- **Scope creep.** The largest risk is rebuilding CC Switch, Vibe Kanban and Herdr. If a step duplicates them, link to them or call them instead.
 
 ## Rough edges in the scaffold
 
@@ -578,7 +627,7 @@ Checked against the code on 2026-11-05, after the fixes in `docs/superpowers/pla
 - Only Claude Code and Codex logs are read, and repos are found two folders deep.
 - Lamps for chats you started yourself read the log: green while the agent has the turn, amber once it has ended its turn or you pressed Esc. With the hook switch on, a Claude chat waiting on a permission prompt is amber too, and stays amber until you answer. All other lamps go dark after 10 quiet minutes. After you allow a command, the lamp stays amber until that command finishes, because nothing is logged before then.
 - The API runs inside the Vite dev server, with no production build until step 15. Editing a server file keeps started runs and the page's token.
-- **A run has no time limit.** If the tool can't reach its API, it waits silently, as a Codex run did while your Headroom proxy on port 8787 was down. After 10 quiet minutes the run says so once and points at Stop.
+- **A run has no time limit.** If the tool can't reach its API, it waits silently, as a Codex run did while your Headroom proxy on port 8787 was down. After 10 quiet minutes the run says so once and points at Stop. A run in Herdr could show the error at once (Herdr glue 3).
 - **Orders arrive only while the app is open,** and at most every 5 minutes, unless you open the page or click Check now.
 - **`claude/*` branches count as orders** when their newest commit has `Omni-Status`, because cloud sessions may only be able to push those.
 - **Codex questions wait for a click** until Codex's `read-only` sandbox has a real check on this PC.

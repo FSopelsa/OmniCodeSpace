@@ -1,6 +1,8 @@
 # To-do
 
 - [ ] Research 3D map view - solar system
+- [ ] Herdr: install it on this PC, run Claude Code and Codex in it for a few days, and note what you like in PLAN.md's "Herdr alongside Omni" table
+- [ ] Herdr: check that `herdr integration install claude` and `codex` keep `omni enable`'s session-start hook and the event-log hooks (PLAN.md, "Check before building")
 - [x] Push gate: also catch GitHub MCP push tools, not just shell commands (docs/audit-2026-11-06.md #1)
 - [x] Say in README and runs.ts that local programs can read the page token (audit #2)
 - [x] Orders: stop two overlapping checks from starting two questions at once (audit #3)
