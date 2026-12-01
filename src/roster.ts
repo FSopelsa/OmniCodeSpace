@@ -1,8 +1,9 @@
 import type { Schedule } from '../server/schedules.ts'
 import type { Session } from '../server/sessions.ts'
+import type { Worktree } from '../server/git.ts'
 import { timesOn } from './rrule.ts'
 
-export type RosterSession = Session & { project: string }
+export type RosterSession = Session & { project: string; worktree?: Worktree & { repo: string } }
 export type Row = { key: string; name: string; tool: string; project: string; sessions: RosterSession[]; bars: { from: number; to: number; session: RosterSession }[]; planned: number[] }
 
 // One row per agent per project, or per tool when a chat ran as no particular agent. Times are clipped to the day.

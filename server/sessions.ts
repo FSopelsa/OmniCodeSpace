@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { eventsFile, type Event } from './event.ts'
+import type { Worktree } from './git.ts'
 
 export type Session = {
   tool: 'Claude Code' | 'Codex'
@@ -269,9 +270,27 @@ export const normal = (p: string) => p.replaceAll('\\', '/').replace(/\/+$/, '')
 // even after git stops listing a removed one. Both paths must already be normal().
 const under = (dir: string, root: string) => dir === root || dir.startsWith(`${root}/`) || dir.startsWith(`${root}.worktrees/`)
 
-export function projectOf(cwd: string, repos: string[]) {
+export function projectPathOf(cwd: string, repos: string[]) {
   const dir = normal(cwd)
-  return basename(repos.find((r) => under(dir, normal(r))) ?? cwd)
+  return repos.find((r) => under(dir, normal(r)))
+}
+
+export function projectOf(cwd: string, repos: string[]) {
+  return basename(projectPathOf(cwd, repos) ?? cwd)
+}
+
+export function worktreeFor(cwd: string, trees: Worktree[]) {
+  const dir = normal(cwd)
+  let best: Worktree | undefined
+  let length = 0
+  for (const tree of trees) {
+    const root = normal(tree.path)
+    if (root.length > length && (dir === root || dir.startsWith(`${root}/`))) {
+      best = tree
+      length = root.length
+    }
+  }
+  return best
 }
 
 export function sessionsIn(sessions: Session[], folders: string[]) {
