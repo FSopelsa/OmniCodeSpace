@@ -142,23 +142,35 @@ export function StartDialog({ repos, current, order, after, agent, onClose, onSt
 export function RunList({ selected, onSelect }: { selected?: string; onSelect: (id: string) => void }) {
   const { data: runs } = useJson<Run[]>('/api/runs', 3000)
   if (!runs?.length) return null
-  return (
-    <section className="px-5 pb-4" aria-label="Started from here">
-      <h2 className="text-lg font-extrabold">Started from here</h2>
+  const isActive = (r: Run) => r.status === 'running' || r.status === 'waiting'
+  const active = runs.filter(isActive)
+  const history = runs.filter((r) => !isActive(r))
+  const list = (items: Run[]) => (
       <ul className="grid gap-x-8 sm:grid-cols-2 xl:grid-cols-3">
-        {runs.map((r) => (
+        {items.map((r) => (
           <li key={r.id} className="border-t border-rule">
             <button onClick={() => onSelect(r.id)} aria-current={r.id === selected} className={`flex w-full items-baseline gap-2 py-3 text-left ${r.id === selected ? 'bg-panel' : ''}`}>
               <Lamp state={lampOf(r)} />
               <span className="min-w-0">
                 <b className="block truncate font-extrabold">{r.task}</b>
-                <span className="block text-ink-2">{r.tool} in {r.project}, on <span className={code}>{r.branch}</span></span>
+                <span className="block break-words text-ink-2">{r.tool} in {r.project}, on <span className={code}>{r.branch}</span></span>
                 <span className="block text-ink-2">{STATUS[r.status]}, started {ago(r.started)}</span>
               </span>
             </button>
           </li>
         ))}
       </ul>
+  )
+  return (
+    <section className="px-5 pb-4 sm:px-7" aria-label="Started from here">
+      <h2 className="text-lg font-extrabold">Started from here</h2>
+      {list(active)}
+      {history.length > 0 && (
+        <details className="overview-surface mt-2 px-3" open={history.some((r) => r.id === selected)}>
+          <summary className="cursor-pointer rounded-lg py-2 text-sm font-semibold">Run history <span className="ml-1 font-normal text-ink-2">{history.length}</span></summary>
+          {list(history)}
+        </details>
+      )}
     </section>
   )
 }

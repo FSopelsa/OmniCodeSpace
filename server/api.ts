@@ -3,12 +3,12 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { existsSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { basename, delimiter, join } from 'node:path'
 import { catchup, findRepos, history, repoDetail, repoSummary, worktrees } from './git.ts'
 import { ORDER_BRANCH, checkOrders, dismissOrder, runOrder, sendOrder } from './orders.ts'
 import { eventsOn, guessLogin, install, installEvents, installedOwner, readState, removeEvents, skip, turnOff, turnOn } from './everywhere.ts'
 import { schedules } from './schedules.ts'
-import { allSessions, claudeLimits, codexLimits, lastScan, projectOf, sessionsIn } from './sessions.ts'
+import { allSessions, claudeLimits, codexLimits, lastScan, projectPathOf, sessionsIn, worktreeFor } from './sessions.ts'
 import { readBand } from './band.ts'
 import { cards } from './cards.ts'
 import { answerRun, askRun, checkRun, commitAndPush, getRun, listRuns, loadRuns, removeRun, reviewRun, seeRun, startRun, stopRun, watchRun } from './runs.ts'
@@ -178,7 +178,18 @@ async function route(url: URL) {
       const [repos, sessions] = await Promise.all([findRepos(roots()), allSessions()])
       // Two days back covers "today" in any time zone the browser is in.
       const recent = sessions.filter((s) => !s.parent && Date.now() - Date.parse(s.last) < 2 * 86_400_000)
-      return { host: hostname(), sessions: recent.map((s) => ({ ...s, project: projectOf(s.cwd, repos) })), schedules: await schedules(), logs: lastScan }
+      const located = recent.map((s) => ({ session: s, repo: projectPathOf(s.cwd, repos) }))
+      const waitingRepos = new Set(located.flatMap(({ session, repo }) => session.asking && repo ? [repo] : []))
+      const trees = new Map(await Promise.all([...waitingRepos].map(async (repo) => [repo, await worktrees(repo).catch(() => [])] as const)))
+      return {
+        host: hostname(),
+        sessions: located.map(({ session, repo }) => {
+          const worktree = session.asking && repo ? worktreeFor(session.cwd, trees.get(repo) ?? []) : undefined
+          return { ...session, project: basename(repo ?? session.cwd), ...(repo && worktree && { worktree: { ...worktree, repo } }) }
+        }),
+        schedules: await schedules(),
+        logs: lastScan,
+      }
     }
     case '/setup':
       return setup(await knownRepo(path))

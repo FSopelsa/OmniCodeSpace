@@ -362,6 +362,7 @@ export function App() {
   const { data, error } = useJson<{ roots: string[]; repos: Summary[] }>('/api/repos', 30000)
   const [path, setPath] = useState<string>()
   const [view, setView] = useState<keyof typeof VIEWS>('tracks')
+  const [mapWorktree, setMapWorktree] = useState<string>()
   const [run, setRun] = useState<string>()
   const [starting, setStarting] = useState(false)
   // The agent the Start dialog opens with, when it was started from the Agents page.
@@ -376,14 +377,21 @@ export function App() {
   const waiting = orders.data?.orders.filter((o) => o.state === 'open' || o.state === 'ready').length ?? 0
   const repos = (data?.repos ?? []).map((r) => ({ ...r, state: turned[r.path] ?? r.state })).sort((a, b) => b.last.localeCompare(a.last))
   const current = path ?? repos[0]?.path
+  const pickProject = (project: string) => {
+    setPath(project)
+    setMapWorktree(undefined)
+  }
 
   return (
     <div className="grid min-h-screen grid-rows-[auto_1fr] lg:h-screen">
-      <header className="flex min-h-[52px] flex-wrap items-center gap-x-4 gap-y-2 border-b border-rule px-5 py-2">
+      <header className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-rule bg-sheet px-4 py-2 sm:px-5">
         <b className="text-lg font-extrabold tracking-tight">OmniCodeSpace</b>
-        <nav aria-label="Views" className="flex gap-1">
+        <nav aria-label="Views" className="flex w-full flex-wrap gap-0.5 sm:w-auto sm:gap-1">
           {Object.entries(VIEWS).map(([key, label]) => (
-            <button key={key} onClick={() => setView(key as keyof typeof VIEWS)} aria-current={view === key ? 'page' : undefined} className={`rounded-sm px-3 py-1 font-semibold ${view === key ? 'bg-ink text-sheet' : ''}`}>
+            <button key={key} onClick={() => {
+              if (key !== 'map') setMapWorktree(undefined)
+              setView(key as keyof typeof VIEWS)
+            }} aria-current={view === key ? 'page' : undefined} className={`min-h-8 rounded-lg px-1.5 py-1 font-semibold sm:px-2.5 ${view === key ? 'bg-ink text-sheet' : 'hover:bg-panel'}`}>
               {label}{key === 'agents' && reports > 0 && ` · ${reports}`}
             </button>
           ))}
@@ -419,18 +427,27 @@ export function App() {
           }}
         />
       )}
-      {view === 'roster' ? <Roster selected={run} onSelect={setRun} orders={orders} /> : view === 'agents' ? <AgentsView repos={repos} waiting={reports} onStart={(agent) => (setStartWith(agent), setStarting(true))} /> : (
-      <div className="grid min-h-0 grid-cols-1 lg:grid-cols-[220px_1fr]">
-        <nav aria-label="Projects" className="border-b border-rule p-4 lg:overflow-y-auto lg:border-r lg:border-b-0">
-          <h2 className="font-extrabold">This PC</h2>
-          <Everywhere />
+      {view === 'roster' ? <Roster selected={run} onSelect={setRun} onWorktree={(repo, worktree) => {
+        setPath(repo)
+        setMapWorktree(worktree)
+        setView('map')
+      }} orders={orders} /> : view === 'agents' ? <AgentsView repos={repos} waiting={reports} onStart={(agent) => (setStartWith(agent), setStarting(true))} /> : (
+      <div className="grid min-h-0 min-w-0 grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)]">
+        <nav aria-label="Projects" className="min-w-0 border-b border-rule bg-sheet p-4 lg:overflow-y-auto lg:border-r lg:border-b-0">
+          <h2 className="hidden font-extrabold lg:block">This PC</h2>
           {error && <p className="mt-2">{error}</p>}
           {data && repos.length === 0 && <p className="mt-2 text-ink-2">No git repos in {data.roots.join(', ')}. Set OMNI_ROOTS to the folders that hold your projects.</p>}
-          <ul className="mt-1">
+          {repos.length > 0 && <div className="mt-2 flex items-center gap-2 text-sm font-semibold lg:hidden">
+            <label htmlFor="active-project">Project</label>
+            <select id="active-project" className="min-w-0 flex-1 rounded-lg border border-rule bg-sheet px-2 py-1.5" value={current} onChange={(e) => pickProject(e.target.value)}>
+              {repos.map((r) => <option key={r.path} value={r.path}>{r.name}</option>)}
+            </select>
+          </div>}
+          <ul className="mt-1 hidden lg:block">
             {repos.map((r) => (
               <li key={r.path}>
                 <button
-                  onClick={() => setPath(r.path)}
+                  onClick={() => pickProject(r.path)}
                   aria-current={r.path === current}
                   className={`flex w-full items-baseline gap-2 rounded-sm px-2 py-1 text-left ${r.path === current ? 'bg-panel font-bold' : ''}`}
                 >
@@ -440,8 +457,12 @@ export function App() {
               </li>
             ))}
           </ul>
+          <details className="mt-3 border-t border-rule pt-2">
+            <summary className="cursor-pointer rounded-sm text-sm font-semibold">This PC settings</summary>
+            <Everywhere />
+          </details>
         </nav>
-        {!current ? <div /> : view === 'map' ? <MapView key={current} path={current} /> : view === 'todo' ? <TodoView key={current} path={current} /> : view === 'data' ? <DataView key={current} path={current} /> : <RepoView key={current} path={current} override={turned[current]} onState={(s) => setTurned((all) => ({ ...all, [current]: s }))} />}
+        {!current ? <div /> : view === 'map' ? <MapView key={`${current}:${mapWorktree ?? ''}`} path={current} initialWorktree={mapWorktree} /> : view === 'todo' ? <TodoView key={current} path={current} /> : view === 'data' ? <DataView key={current} path={current} /> : <RepoView key={current} path={current} override={turned[current]} onState={(s) => setTurned((all) => ({ ...all, [current]: s }))} />}
       </div>
       )}
     </div>

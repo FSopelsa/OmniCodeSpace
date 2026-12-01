@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Worktree } from '../server/git.ts'
 import type { Session } from '../server/sessions.ts'
 import type { Setup } from '../server/setup.ts'
@@ -17,13 +17,16 @@ const TOOL_X = 330
 const LEAF_X = 104
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 
-function Node({ id, x, y, r, label, sub, live, dim, selected, onSelect, labelAt = 'below' }: { id: string; x: number; y: number; r: number; label: string; sub?: string; live?: boolean; dim?: boolean; selected: string; onSelect: (id: string) => void; labelAt?: 'below' | 'right' }) {
+function Node({ id, x, y, r, label, sub, live, dim, selected, onSelect, labelAt = 'below', accent = 'var(--color-ink)', name }: { id: string; x: number; y: number; r: number; label: string; sub?: string; live?: boolean; dim?: boolean; selected: string; onSelect: (id: string) => void; labelAt?: 'below' | 'right'; accent?: string; name?: string }) {
   const key = (e: KeyboardEvent) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onSelect(id))
   const tx = labelAt === 'right' ? x + r + 8 : x
   const ty = labelAt === 'right' ? y + 4 : y + r + 18
+  const active = selected === id
   return (
-    <g role="button" tabIndex={0} aria-label={`${label}${sub ? `, ${sub}` : ''}`} aria-pressed={selected === id} onClick={() => onSelect(id)} onKeyDown={key} className="cursor-pointer outline-none [&:focus-visible>circle]:stroke-[5]" opacity={dim ? 0.55 : 1}>
-      <circle cx={x} cy={y} r={r} fill={live ? 'var(--color-run)' : 'var(--color-sheet)'} stroke="var(--color-ink)" strokeWidth={selected === id ? 5 : 3} strokeDasharray={dim ? '6 5' : undefined} />
+    <g role="button" tabIndex={0} aria-label={name ?? `${label}${sub ? `, ${sub}` : ''}`} aria-pressed={active} onClick={() => onSelect(id)} onKeyDown={key} className="map-node" opacity={dim ? 0.7 : 1}>
+      <circle cx={x} cy={y} r={r + 6} fill="transparent" stroke={accent} className="map-node-ring" />
+      <circle cx={x} cy={y} r={r} fill={active ? accent : 'var(--color-sheet)'} stroke={accent} strokeWidth="2" strokeDasharray={dim ? '4 3' : undefined} />
+      {live && <circle cx={x} cy={y} r={r > 10 ? 5 : 3} fill="var(--color-run)" stroke="var(--color-sheet)" strokeWidth="1.5" />}
       <text x={tx} y={ty} textAnchor={labelAt === 'right' ? 'start' : 'middle'} fontSize="14" fontWeight="700" fill="var(--color-ink)" {...HALO}>{label}</text>
       {sub && <text x={tx} y={ty + 16} textAnchor={labelAt === 'right' ? 'start' : 'middle'} fontSize="12" fill="var(--color-ink-2)" {...HALO}>{sub}</text>}
     </g>
@@ -31,19 +34,20 @@ function Node({ id, x, y, r, label, sub, live, dim, selected, onSelect, labelAt 
 }
 
 function Branch({ id, y, label, sub, color, leaves, live, dim, selected, onSelect }: { id: string; y: number; label: string; sub: string; color: string; leaves: Leaf[]; live?: boolean; dim?: boolean; selected: string; onSelect: (id: string) => void }) {
-  const shown = leaves.slice(0, 4)
-  const spread = (i: number) => y + (i - (shown.length - 1) / 2) * 46
+  const selectedLeaf = leaves.find((leaf) => leaf.id === selected)
+  const shown = selectedLeaf && leaves.indexOf(selectedLeaf) >= 4 ? [...leaves.slice(0, 3), selectedLeaf] : leaves.slice(0, 4)
+  const spread = (i: number) => y + (i - (shown.length - 1) / 2) * 36
   return (
     <g>
-      <path d={`M${TOOL_X} ${y}H420L${HUB.x} ${HUB.y}`} fill="none" stroke="var(--color-ink)" strokeWidth="6" opacity={dim ? 0.4 : 1} strokeDasharray={dim ? '10 8' : undefined} />
+      <path d={`M${TOOL_X} ${y}H390C450 ${y} 445 ${HUB.y} ${HUB.x} ${HUB.y}`} fill="none" stroke={color} strokeWidth="4" strokeLinecap="round" opacity={dim ? 0.4 : 0.78} strokeDasharray={dim ? '6 8' : undefined} />
       {shown.map((leaf, i) => (
         <g key={leaf.id}>
-          <path d={`M${TOOL_X} ${y}L200 ${spread(i)}H${LEAF_X}`} fill="none" stroke={color} strokeWidth="4" />
-          <Node id={leaf.id} x={LEAF_X} y={spread(i)} r={9} label={cut(leaf.label, 16)} sub={cut(leaf.sub, 18)} live={leaf.live} selected={selected} onSelect={onSelect} labelAt="right" />
+          <path d={`M${TOOL_X} ${y}H264C229 ${y} 230 ${spread(i)} 196 ${spread(i)}H${LEAF_X}`} fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" opacity="0.62" />
+          <Node id={leaf.id} x={LEAF_X} y={spread(i)} r={8} label={cut(leaf.label, 16)} sub={cut(leaf.sub, 18)} name={`${leaf.label}, ${leaf.sub}`} accent={color} live={leaf.live} selected={selected} onSelect={onSelect} labelAt="right" />
         </g>
       ))}
       {leaves.length > 4 && <text x={LEAF_X - 60} y={spread(3) + 34} fontSize="12" fill="var(--color-ink-2)">and {leaves.length - 4} more</text>}
-      <Node id={id} x={TOOL_X} y={y} r={20} label={label} sub={sub} live={live} dim={dim} selected={selected} onSelect={onSelect} />
+      <Node id={id} x={TOOL_X} y={y} r={17} label={label} sub={sub} accent={color} live={live} dim={dim} selected={selected} onSelect={onSelect} />
     </g>
   )
 }
@@ -114,11 +118,17 @@ function Panel({ id, repo, setup, map, onSelect }: { id: string; repo: Repo; set
     )
   }
   if (id === 'worktrees' || id.startsWith('wt:')) {
+    const selected = repo.worktrees.find((w) => `wt:${w.path}` === id)
     return (
       <>
-        <h2 className="text-xl font-extrabold">Worktrees</h2>
-        <p className="text-ink-2">Each is a separate folder on its own branch, so agents can work side by side without touching your checkout.</p>
-        <ul className="mt-2 text-sm">{repo.worktrees.map((w) => <li key={w.path} className={`border-t border-rule py-1 break-all ${`wt:${w.path}` === id ? 'bg-panel' : ''}`}><b>{w.branch || 'detached'}</b><span className="block text-ink-2">{w.path}</span></li>)}</ul>
+        <h2 className="break-words text-xl font-extrabold">{selected ? selected.branch || 'Detached worktree' : 'Worktrees'}</h2>
+        {selected ? <p className="mt-1 text-sm text-ink-2 [overflow-wrap:anywhere]">{selected.path}</p> : id.startsWith('wt:') && <p className="text-sm text-ink-2">This worktree is no longer listed.</p>}
+        <ul className="mt-3 max-h-36 overflow-y-auto text-sm lg:max-h-none">{repo.worktrees.map((w) => (
+          <li key={w.path} className="border-t border-rule py-2 [overflow-wrap:anywhere]">
+            <button onClick={() => onSelect(`wt:${w.path}`)} aria-current={w === selected} className="max-w-full text-left font-semibold underline underline-offset-2">{w.branch || 'detached'}</button>
+            {w !== selected && <span className="block text-ink-2">{w.path}</span>}
+          </li>
+        ))}</ul>
       </>
     )
   }
@@ -163,12 +173,17 @@ function Panel({ id, repo, setup, map, onSelect }: { id: string; repo: Repo; set
   )
 }
 
-export function MapView({ path }: { path: string }) {
+export function MapView({ path, initialWorktree }: { path: string; initialWorktree?: string }) {
   const q = encodeURIComponent(path)
   const { data: repo, error } = useJson<Repo>(`/api/repo?path=${q}`, 5000)
   const { data: setup } = useJson<Setup>(`/api/setup?path=${q}`)
   const { data: map } = useJson<MapData>(`/api/map?path=${q}`)
-  const [selected, setSelected] = useState('repo')
+  const [selected, setSelected] = useState(initialWorktree ? `wt:${initialWorktree}` : 'repo')
+  const details = useRef<HTMLElement>(null)
+  const loaded = Boolean(repo)
+  useEffect(() => {
+    if (loaded && initialWorktree) details.current?.focus()
+  }, [loaded, initialWorktree])
   if (error) return <p className="p-5">{error}</p>
   if (!repo) return <p className="p-5 text-ink-2">Reading {path}</p>
 
@@ -184,52 +199,53 @@ export function MapView({ path }: { path: string }) {
   const remotes = (map?.remotes ?? []).slice(0, 2)
 
   return (
-    <div className="grid min-h-0 grid-cols-1 lg:grid-cols-[1fr_340px]">
-      <section className="min-w-0 overflow-x-auto bg-panel lg:overflow-y-auto" aria-label={`Map of ${repo.name}`}>
-        <svg viewBox="0 0 1000 660" className="block w-full min-w-[760px]" role="group" aria-label="The project in the middle, with each place that works on it around it. Select a node for details.">
-          <defs><pattern id="map-grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="var(--color-tile)" /></pattern></defs>
+    <div className="grid min-h-0 min-w-0 content-start grid-cols-[minmax(0,1fr)] gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_minmax(250px,320px)] lg:content-stretch lg:gap-4 lg:p-4">
+      <aside ref={details} tabIndex={-1} aria-label="Map details" className="overview-surface min-w-0 break-words p-4 lg:col-start-2 lg:row-start-1 lg:overflow-y-auto lg:p-5" aria-live="polite">
+        <Panel id={selected} repo={repo} setup={setup} map={map} onSelect={setSelected} />
+      </aside>
+      <section className="overview-surface map-canvas flex min-w-0 flex-col overflow-auto lg:col-start-1 lg:row-start-1" aria-label={`Map of ${repo.name}`}>
+        <svg viewBox="0 0 1000 660" className="my-auto block w-full min-w-[760px] shrink-0" role="group" aria-label="The project in the middle, with each place that works on it around it. Select a node for details.">
+          <defs><pattern id="map-grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="var(--color-rule)" opacity="0.68" /></pattern></defs>
           <rect width="1000" height="660" fill="url(#map-grid)" />
-          <rect x="16" y="16" width="450" height="628" fill="var(--color-sheet)" fillOpacity="0.6" stroke="var(--color-ink)" strokeWidth="2" />
+          <rect x="16" y="16" width="450" height="628" rx="18" className="map-zone" />
           <text x="36" y="48" fontSize="20" fontWeight="800" fill="var(--color-ink)">This PC</text>
-          <rect x="566" y="16" width="418" height="300" fill="var(--color-sheet)" fillOpacity="0.6" stroke="var(--color-ink)" strokeWidth="2" />
+          <rect x="566" y="16" width="418" height="300" rx="18" className="map-zone" />
           <text x="586" y="48" fontSize="20" fontWeight="800" fill="var(--color-ink)">Cloud and remotes</text>
-          <rect x="566" y="344" width="418" height="300" fill="var(--color-sheet)" fillOpacity="0.6" stroke="var(--color-ink)" strokeWidth="2" strokeDasharray="8 6" />
+          <rect x="566" y="344" width="418" height="300" rx="18" className="map-zone" strokeDasharray="5 6" />
           <text x="586" y="376" fontSize="20" fontWeight="800" fill="var(--color-ink)">Other machines</text>
 
-          <Branch id="worktrees" y={100} color="var(--color-a1)" label="Worktrees" sub={others.length === 1 ? '1 beside main' : `${others.length} beside main`} leaves={others.map((w) => ({ id: `wt:${w.path}`, label: w.branch || 'detached', sub: w.path.split(/[\\/]/).pop() ?? '', live: false }))} selected={selected} onSelect={setSelected} />
-          <Branch id="tool:Claude Code" y={250} color="var(--color-claude)" label="Claude Code" sub={toolSub('Claude Code')} leaves={leavesOf('Claude Code')} live={top.some((s) => s.tool === 'Claude Code' && isLive(s))} selected={selected} onSelect={setSelected} />
-          <Branch id="tool:Codex" y={410} color="var(--color-a3)" label="Codex" sub={toolSub('Codex')} leaves={leavesOf('Codex')} live={top.some((s) => s.tool === 'Codex' && isLive(s))} selected={selected} onSelect={setSelected} />
-          <Branch id="local" y={565} color="var(--color-a4)" label="Local models" sub="step 10" leaves={[]} dim selected={selected} onSelect={setSelected} />
+          <Branch id="worktrees" y={123} color="var(--color-a1)" label="Worktrees" sub={others.length === 1 ? '1 beside main' : `${others.length} beside main`} leaves={others.map((w) => ({ id: `wt:${w.path}`, label: w.branch || 'detached', sub: w.path.split(/[\\/]/).pop() ?? '', live: false }))} selected={`wt:${repo.worktrees[0]?.path}` === selected ? 'worktrees' : selected} onSelect={setSelected} />
+          <Branch id="tool:Claude Code" y={270} color="var(--color-claude)" label="Claude Code" sub={toolSub('Claude Code')} leaves={leavesOf('Claude Code')} live={top.some((s) => s.tool === 'Claude Code' && isLive(s))} selected={selected} onSelect={setSelected} />
+          <Branch id="tool:Codex" y={420} color="var(--color-a3)" label="Codex" sub={toolSub('Codex')} leaves={leavesOf('Codex')} live={top.some((s) => s.tool === 'Codex' && isLive(s))} selected={selected} onSelect={setSelected} />
+          <Branch id="local" y={565} color="var(--color-a4)" label="Local models" sub="Not connected" leaves={[]} dim selected={selected} onSelect={setSelected} />
 
           {remotes.length === 0 && <text x="586" y="170" fontSize="14" fill="var(--color-ink-2)">{map ? 'No remote, so cloud agents can’t reach this project.' : ''}</text>}
           {remotes.map((r, i) => {
             const y = 120 + i * 110
             return (
               <g key={r.name}>
-                <path d={`M${HUB.x} ${HUB.y}L640 ${y}H740`} fill="none" stroke="var(--color-ink)" strokeWidth="6" />
+                <path d={`M${HUB.x} ${HUB.y}C600 ${HUB.y} 590 ${y} 670 ${y}H740`} fill="none" stroke="var(--color-a2)" strokeWidth="4" opacity="0.76" />
                 {r.only.slice(0, 3).map((b, j) => (
                   <g key={b}>
-                    <path d={`M740 ${y}L810 ${y - 36 + j * 36}H850`} fill="none" stroke="var(--color-a1)" strokeWidth="4" />
-                    <Node id={`remote:${r.name}/${b}`} x={850} y={y - 36 + j * 36} r={8} label={cut(b, 14)} selected={selected} onSelect={setSelected} labelAt="right" />
+                    <path d={`M740 ${y}Q796 ${y} 810 ${y - 36 + j * 36}H850`} fill="none" stroke="var(--color-a2)" strokeWidth="2.5" opacity="0.62" />
+                    <Node id={`remote:${r.name}/${b}`} x={850} y={y - 36 + j * 36} r={8} label={cut(b, 14)} name={b} accent="var(--color-a2)" selected={selected} onSelect={setSelected} labelAt="right" />
                   </g>
                 ))}
-                <Node id={`remote:${r.name}`} x={740} y={y} r={18} label={r.name} sub={r.only.length ? `${r.only.length} branches only there` : 'nothing new there'} selected={selected} onSelect={setSelected} />
+                <Node id={`remote:${r.name}`} x={740} y={y} r={17} label={r.name} sub={r.only.length ? `${r.only.length} branches only there` : 'nothing new there'} accent="var(--color-a2)" selected={selected} onSelect={setSelected} />
               </g>
             )
           })}
-          <path d={`M${HUB.x} ${HUB.y}L640 494H700`} fill="none" stroke="var(--color-ink)" strokeWidth="6" strokeDasharray="10 8" opacity="0.4" />
-          <Node id="other" x={720} y={494} r={18} label="Not visible yet" sub="step 14" dim selected={selected} onSelect={setSelected} />
+          <path d={`M${HUB.x} ${HUB.y}C600 ${HUB.y} 590 494 665 494H720`} fill="none" stroke="var(--color-ink-2)" strokeWidth="3" strokeDasharray="5 7" opacity="0.4" />
+          <Node id="other" x={720} y={494} r={17} label="Not connected" dim selected={selected} onSelect={setSelected} />
 
-          <g role="button" tabIndex={0} aria-label={`${repo.name}, the project`} aria-pressed={selected === 'repo'} onClick={() => setSelected('repo')} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setSelected('repo'))} className="cursor-pointer outline-none [&:focus-visible>circle]:stroke-[6]">
-            <circle cx={HUB.x} cy={HUB.y} r="54" fill="var(--color-ink)" stroke="var(--color-ink)" strokeWidth={selected === 'repo' ? 6 : 0} />
-            <text x={HUB.x} y={HUB.y - 2} textAnchor="middle" fontSize="13" fontWeight="800" fill="var(--color-sheet)">{cut(repo.name, 12)}</text>
+          <g role="button" tabIndex={0} aria-label={`${repo.name}, the project`} aria-pressed={selected === 'repo'} onClick={() => setSelected('repo')} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setSelected('repo'))} className="map-node">
+            <circle cx={HUB.x} cy={HUB.y} r="61" fill="transparent" stroke="var(--color-ink)" className="map-node-ring" />
+            <circle cx={HUB.x} cy={HUB.y} r="54" fill="var(--color-ink)" stroke="var(--color-sheet)" strokeWidth="2" />
+            <text x={HUB.x} y={HUB.y - 2} textAnchor="middle" fontSize="13" fontWeight="800" fill="var(--color-sheet)">{cut(repo.name, 15)}</text>
             <text x={HUB.x} y={HUB.y + 16} textAnchor="middle" fontSize="12" fill="var(--color-sheet)">{cut(repo.branch || 'detached', 15)}</text>
           </g>
         </svg>
       </section>
-      <aside className="border-t border-rule p-5 lg:overflow-y-auto lg:border-t-0 lg:border-l" aria-live="polite">
-        <Panel id={selected} repo={repo} setup={setup} map={map} onSelect={setSelected} />
-      </aside>
     </div>
   )
 }

@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
-import { allSessions, applyEvent, claudeLimits, codexLimits, lastScan, projectOf, readClaude, readCodex, readEvents, sessionsIn, type Session } from '../server/sessions.ts'
+import { allSessions, applyEvent, claudeLimits, codexLimits, lastScan, projectOf, readClaude, readCodex, readEvents, sessionsIn, worktreeFor, type Session } from '../server/sessions.ts'
 import type { Event } from '../server/event.ts'
 import { git } from '../server/git.ts'
 
@@ -94,6 +94,15 @@ test('names the project a session belonged to, including worktrees this app star
   assert.equal(projectOf('C:\\Work\\Shop.worktrees\\add-login-3f2a', repos), 'Shop')
   assert.equal(projectOf('C:\\Work\\Shop-web', repos), 'Shop-web')
   assert.equal(projectOf('C:\\Elsewhere\\Tool', repos), 'Tool')
+})
+
+test('matches session folders to the most specific known worktree', () => {
+  const main = { path: 'C:/Work/Shop', branch: 'main' }
+  const linked = { path: 'C:/Work/Shop/.worktrees/change', branch: 'feature/change' }
+  assert.equal(worktreeFor('c:\\work\\shop\\.worktrees\\change\\src\\', [main, linked]), linked)
+  assert.equal(worktreeFor('c:/work/shop/src', [main, linked]), main)
+  assert.equal(worktreeFor('C:/Work/Shop.worktrees/removed', [main, linked]), undefined)
+  assert.equal(worktreeFor('C:/Work/Shop-web', [main, linked]), undefined)
 })
 
 test('reads plan usage from the newest Codex log and the Claude widget file', async () => {
