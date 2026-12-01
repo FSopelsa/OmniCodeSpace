@@ -7,6 +7,8 @@ import type { Bench, Candidate } from './benchmarks.ts'
 import type { Rating } from './ratings.ts'
 import type { Tool } from './runs.ts'
 
+export { applyPick } from '../src/apply-pick.ts'
+
 const FOCUS = ['general', 'engineering', 'tooluse', 'design'] as const
 export type Focus = typeof FOCUS[number]
 export type Weights = { quality: number; cost: number; speed: number; focus: Focus[] }

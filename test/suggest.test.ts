@@ -3,13 +3,39 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import type { Fields, Version } from '../server/agents.ts'
 import type { AaModel, Candidate } from '../server/benchmarks.ts'
 import type { Rating } from '../server/ratings.ts'
-import { defaultWeights, rank, readWeights, saveWeights, type Weights } from '../server/suggest.ts'
+import { applyPick, defaultWeights, rank, readWeights, saveWeights, type Weights, type WeightsEntry } from '../server/suggest.ts'
 
 const quality: Weights = { quality: 1, cost: 0, speed: 0, focus: ['general'] }
 const date = '2026-11-30T00:00:00.000Z'
 const older = '2026-11-17T00:00:00.000Z'
+const version: Version = {
+  tool: 'Claude Code', file: 'example.md', stamp: 'original', readable: true,
+  description: 'Example agent', model: 'sonnet', effort: 'low', tools: ['Read'], instructions: 'Review the code.',
+}
+const pick = { model: 'claude-opus-5-5', effort: 'high', dataAsOf: older }
+
+test('apply writes only model and effort', async (t) => {
+  const save = t.mock.fn(async (_fields: Fields) => {})
+  const record = t.mock.fn(async (_applied: NonNullable<WeightsEntry['applied']>) => assert.equal(save.mock.callCount(), 1))
+  await applyPick(save, record, version, pick, date)
+  assert.deepEqual(save.mock.calls[0].arguments, [{
+    description: version.description, tools: version.tools, instructions: version.instructions,
+    model: pick.model, effort: pick.effort,
+  }])
+  assert.deepEqual(record.mock.calls.map((call) => call.arguments), [[{
+    tool: version.tool, model: pick.model, effort: pick.effort, at: date, dataAsOf: older,
+  }]])
+})
+
+test('apply with a stale stamp records nothing', async (t) => {
+  const stale = Object.assign(new Error('example.md changed on disk.'), { status: 409 })
+  const record = t.mock.fn(async () => {})
+  await assert.rejects(applyPick(async () => { throw stale }, record, version, pick, date), stale)
+  assert.equal(record.mock.callCount(), 0)
+})
 
 function candidate(model: string, values: Partial<AaModel> = {}): Candidate {
   return {
