@@ -58,6 +58,8 @@ function ReportCard({ card, runs, open, onOpen, onChanged }: { card: Card; runs:
         )}
         {isReview && <button onClick={() => onOpen(review.id)} className={button}>Open review.md</button>}
       </div>
+      <p className="mt-2 text-sm">Check out: <code className={`${code} select-all`}>git switch {card.branch}</code></p>
+      {card.worktree && <p className="text-sm">Or open its worktree: <code className={`${code} select-all break-all`}>cd "{card.worktree}"</code></p>}
       {note && <p role="status" className="mt-1 text-sm">{note}</p>}
       {fixing && after && <StartDialog repos={[]} after={after} onClose={() => setFixing(false)} onStarted={(r) => (setFixing(false), onChanged(), onOpen(r.id))} />}
     </li>
