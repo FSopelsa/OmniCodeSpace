@@ -113,6 +113,7 @@ Noted on 2026-12-01: you'll probably run Herdr next to Omni, unless it turns out
 | Need | Owner | Why |
 |---|---|---|
 | Live terminal per agent, type into it, detach and come back | Herdr | Needs a long-lived process server |
+| Terminal in Omni's page for runs Omni starts, ending when Omni stops | Omni | See "Terminal view in the page" below |
 | Working / blocked / idle for any agent | Herdr, shown in Omni's lamps | Screen detection covers agents Omni's hooks don't |
 | Other machines, live | Herdr over SSH | Already built. Omni's step 14 stays for status shared through git |
 | Worktrees and branch names for runs | Omni | `omni/<task>-<id>` and `.worktrees/` feed Tracks, review and orders. Herdr just opens the folder |
@@ -134,7 +135,24 @@ Noted on 2026-12-01: you'll probably run Herdr next to Omni, unless it turns out
 - **Which machine is which.** Panes on SSH machines report folders on those machines. Omni only knows this PC's repos, so start with local panes.
 - **Shared state.** Herdr's socket answers any program run as you, like Omni's page token (see step 9's limits). Nothing new is exposed, but an agent in a pane can drive other panes. That's a Herdr feature, and worth knowing.
 
-**What would change this rule:** Herdr stops being maintained, its API stops covering something Omni needs, or you want live terminals inside the browser page itself. Even then, an xterm.js view fed by `herdr pane read` and `send_input` comes before running terminals in Omni's own server.
+**What would change this rule:** Herdr stops being maintained, or its API stops covering something Omni needs.
+
+### Terminal view in the page
+
+Asked for on 2026-12-01: a real terminal inside Omni's page for runs Omni starts, so you can watch an agent, type to it and take over without leaving the browser. It's the one terminal piece worth building in Omni, because it doesn't have to outlive Omni and only runs Claude Code and Codex. Lasting terminals, SSH and other agents stay with Herdr.
+
+- **What you see:** the Start dialog gets an **Interactive** choice. In the Roster, an interactive run's output panel is a terminal instead of today's readable lines. Headless runs don't change.
+- **How (my call):**
+  - **Server:** `node-pty` starts `claude` or `codex` without `-p` or `exec`, in the run's worktree, with the branch made as today. `@xterm/headless` keeps the screen on the server, so a reload or a second tab redraws it exactly (its serialize addon).
+  - **Page:** `@xterm/xterm` with its fit addon. Output comes over the run's existing SSE stream. Keys go back by POST with the page token, and the pty resizes with the panel. Switch to a WebSocket only if typing feels slow.
+  - **Lamps:** from the logs and hooks, as today, not from the screen.
+- **Push gate:** an interactive Claude Code doesn't get `claude -p`'s flags, so the run writes the gate hook into the worktree's `.claude/settings.local.json`, excluded from git. This is the same check as Herdr glue 2. Interactive Codex keeps the network off.
+- **Not included:** the run ends when Omni's server stops, with its branch and folder kept as now. No SSH, no other agents.
+- **Herdr panes in the same view, later:** Herdr's API has `pane.read`, `pane.wait_for_output` and `pane.send_input`, but I found no raw output stream. So a Herdr pane could only be a mirror refreshed from `pane.read`, with keys sent through `send_input`, not a full terminal. Check `herdr api schema --json` for a stream before building it.
+- **Safety:** typing is a write, so it needs the page token like other writes. Any program that can read the token can also type into the terminal (step 9's limit). The terminal shows everything the agent prints, including secrets it reads, and the server still listens only on `127.0.0.1`.
+- **Windows:** `node-pty` is a native module. Check whether its current release ships a Windows build for Node 24. If not, it needs Visual Studio's build tools (see Hurdles). Load it only when an interactive run starts, so Omni starts and works without it.
+- **Done when:** you start an interactive Claude Code run from the dialog, type a follow-up into it in the page, reload and see the same screen, and its push waits for Allow push.
+- **Size:** about a week (my estimate). `node-pty` and xterm.js are both MIT.
 
 **Things you come to like in Herdr.** Add them here as you find them, with the owner from the rule above.
 
@@ -586,6 +604,7 @@ Asked for on 2026-11-30: create, tweak and configure agents in the app, so that 
 14. **Other machines.** Each machine pushes `refs/omni/status/<machine>`, so all of them appear in the tree with no server. For watching agents live on machines you can SSH into, use Herdr's saved machines instead (see "Herdr alongside Omni"). This step stays for status that has to travel through git, such as cloud sessions.
 15. **Package it** (decision 4).
 16. **Optional integrations:** Entire checkpoints, Beads tasks.
+17. **Terminal view in the page** for runs Omni starts. Design in "Terminal view in the page", under "Herdr alongside Omni".
 
 ## Decisions for you
 
@@ -616,7 +635,7 @@ Checked against the code on 2026-11-05. The fixes planned in `docs/superpowers/p
 - **Codex and `.git`.** OpenAI's docs say `.git` is read-only in the `workspace-write` sandbox. In my Windows test the pointer moved anyway, but a commit was blocked at `.git/index.lock`. If the pointer is blocked elsewhere, the brief still arrives and repeats next session until the pointer can move.
 - **Merge conflicts.** Worktrees keep agents apart while working, and conflicts still arrive at merge time. A run's review now says whether its branch merges cleanly into the current branch, and lists the files that conflict, before you merge. A person still decides each one.
 - **API relays.** Tools in this space promote third-party API relays. Sending your code through one is a privacy decision, and this app shouldn't suggest it.
-- **Windows.** `node-pty` needs a native build if you want real terminals, so avoid it until needed. Herdr already runs real terminals on Windows through ConPTY, so get them from Herdr first. Agent teams' split panes don't support Windows Terminal.
+- **Windows.** `node-pty` needs a native build if you want real terminals, so avoid it until needed. Herdr already runs lasting terminals on Windows through ConPTY, so get those from Herdr. The terminal view in the page (step 17) is the one place Omni loads `node-pty`, and only when an interactive run starts. Agent teams' split panes don't support Windows Terminal.
 - **Scope creep.** The largest risk is rebuilding CC Switch, Vibe Kanban and Herdr. If a step duplicates them, link to them or call them instead.
 
 ## Rough edges in the scaffold
