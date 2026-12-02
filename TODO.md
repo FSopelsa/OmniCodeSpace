@@ -1,6 +1,7 @@
 # To-do
 
 - [ ] Research 3D map view - solar system
+- [ ] Try the font Cascadia Mono in the different themes
 - [ ] Terminal view in the page: an Interactive run you can type into from the Roster (PLAN.md, "Terminal view in the page")
 - [ ] Desktop notifications when a chat or run needs you, a run ends, or an order or report arrives, while an Omni tab is open (PLAN.md, "Desktop notifications")
 - [x] Push gate: also catch GitHub MCP push tools, not just shell commands (docs/audit-2026-11-06.md #1)
