@@ -1,6 +1,7 @@
 # To-do
 
 - [ ] Research 3D map view - solar system
+- [ ] Desktop notifications when a chat or run needs you, a run ends, or an order or report arrives, while an Omni tab is open (PLAN.md, "Desktop notifications")
 - [ ] Herdr: install it on this PC, run Claude Code and Codex in it for a few days, and note what you like in PLAN.md's "Herdr alongside Omni" table
 - [ ] Herdr: check that `herdr integration install claude` and `codex` keep `omni enable`'s session-start hook and the event-log hooks (PLAN.md, "Check before building")
 - [x] Push gate: also catch GitHub MCP push tools, not just shell commands (docs/audit-2026-11-06.md #1)

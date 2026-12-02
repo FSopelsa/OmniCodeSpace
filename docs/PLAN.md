@@ -158,7 +158,7 @@ Asked for on 2026-12-01: a real terminal inside Omni's page for runs Omni starts
 
 | Liked | Owner | Note |
 |---|---|---|
-| *(none yet)* | | |
+| Desktop notifications when an agent needs you | Omni, for what Omni shows | See "Desktop notifications". Herdr keeps notifying for its own panes |
 
 ## GUI alternatives
 
@@ -597,6 +597,22 @@ Asked for on 2026-11-30: create, tweak and configure agents in the app, so that 
 **Part 2, built.** [Model suggestions and star ratings](superpowers/specs/2026-11-30-model-suggestions-design.md) ranks models and efforts using benchmark data and per-agent weights. Apply saves a confirmed pick to the agent file. Finished runs can be rated, and the dated stars are shown beside the benchmark scores.
 
 **Part 3, next.** Extras include stats, live status, where an agent is available, what it can touch, try it, copy across tools or scopes, history and checks.
+
+### Desktop notifications *(planned 2026-12-02)*
+
+Asked for on 2026-12-02, after comparing with Herdr: tell me on the desktop when something needs me, so I don't have to watch the page. Lamps and **Needs you** only help while the page is in front of you.
+
+- **What notifies (my call).** One notification each time something changes into one of these states, never once per poll, and none for states that were already there when the page loaded:
+  - a chat's lamp turns amber ("Waiting for you"),
+  - a run started here waits for **Allow push**, or ends as finished or failed,
+  - a new order or report appears under **Needs you**.
+- **What it says.** The project, the agent or tool, and the state. Never prompt text, commands, file names or order text: notifications can show on the lock screen, and order text is untrusted input. Clicking one brings Omni's tab forward and opens that chat, run or order.
+- **How.** The browser's Notification API in the page, with no new dependency. `127.0.0.1` counts as a secure context, so it's allowed, and Edge or Chrome on Windows show them as Windows notifications. A **Notify me** switch in the header asks for permission on that click and is remembered per browser. The header has to watch the chats too, not only the Roster, so this works from any tab.
+- **Codex chats:** they notify when their lamp turns amber, which needs the Codex `notify` events in `TODO.md`. Until then, only their runs started here notify.
+- **Limits.** It works only while an Omni tab is open, even in the background. Browsers slow timers in hidden tabs, so a notification can come up to about a minute late. With the tab closed, nothing notifies. If that limit hurts, the server could raise a Windows notification itself through PowerShell, but that's a later step. Herdr panes notify through Herdr.
+- **Not to confuse with:** the on-everywhere design's non-goal "No Windows notifications", which was about the setup step only.
+- **Done when:** with Omni in a background tab, a Claude Code chat hitting a permission prompt shows a Windows notification within about a minute, and clicking it opens the Roster with that chat. Reloading the page doesn't notify again for states that haven't changed. Denying permission leaves the switch off, with a line saying why.
+- **Size:** about a day (my estimate).
 
 ### Later, if it earns it
 
