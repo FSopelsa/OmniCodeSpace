@@ -118,12 +118,16 @@ test('reads plan usage from the newest Codex log and the Claude widget file', as
   ]))
   writeFileSync(join(dir, 'new.jsonl'), jsonl([
     { type: 'session_meta', timestamp: '2026-11-02T09:00:00Z', payload: { id: 'new', cwd: 'C:/Work' } },
-    usage('2026-11-02T09:00:00Z', { primary: { used_percent: 20, window_minutes: 300, resets_at: 200 }, secondary: { used_percent: 140 } }),
+    usage('2026-11-02T09:00:00Z', { primary: { used_percent: 18, window_minutes: 300, resets_at: 200 } }),
+    usage('2026-11-02T09:00:01Z', { primary: { used_percent: 20, window_minutes: 300, resets_at: 200 }, secondary: { used_percent: 140 } }),
     // Another bucket and a reading with no usable windows leave the last good reading in place.
     usage('2026-11-02T09:05:00Z', { limit_id: 'other', primary: { used_percent: 5 } }),
     usage('2026-11-02T09:06:00Z', { primary: null }),
   ]))
-  assert.deepEqual(codexLimits(await allSessions(plan)), { at: '2026-11-02T09:00:00Z', windows: [{ used: 20, minutes: 300, resets: 200 }] })
+  assert.deepEqual(codexLimits(await allSessions(plan)), { at: '2026-11-02T09:00:01Z', windows: [{ used: 20, minutes: 300, resets: 200 }] })
+
+  const parsed = await readCodex(join(dir, 'new.jsonl'))
+  assert.deepEqual(parsed.firstLimits, { at: '2026-11-02T09:00:00Z', windows: [{ used: 18, minutes: 300, resets: 200 }] })
 
   assert.equal(await claudeLimits(plan), null)
   mkdirSync(join(plan, '.claude', 'usage-widget'), { recursive: true })

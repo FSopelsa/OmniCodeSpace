@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Order } from '../server/orders.ts'
+import { ReportReader } from './ReportReader.tsx'
 import { StartDialog } from './Runs.tsx'
 import { Lamp, ago, button, clock, post, primary } from './ui.tsx'
 
@@ -32,6 +33,7 @@ const STATE: Record<Order['state'], string> = { open: 'Waiting for you to run it
 export function NeedsYou({ orders, onSelect }: { orders: ReturnType<typeof useOrders>; onSelect: (id: string) => void }) {
   const { data, error, check } = orders
   const [order, setOrder] = useState<Order>()
+  const [reading, setReading] = useState<Order>()
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
   if (!data?.orders.length && !data?.errors.length && !error) return null
@@ -59,13 +61,8 @@ export function NeedsYou({ orders, onSelect }: { orders: ReturnType<typeof useOr
                 {o.note && <span className="block text-sm break-words text-ink-2">{o.note}</span>}
               </span>
             </div>
-            {o.report && (
-              <details className="mt-2 pl-5">
-                <summary className="cursor-pointer text-sm font-semibold">Read the report before sending it back</summary>
-                <pre className="mt-1 max-h-72 overflow-auto border border-rule p-2 font-mono text-[12px] whitespace-pre-wrap">{o.report}</pre>
-              </details>
-            )}
-            <div className="mt-2 flex gap-2 pl-5">
+            <div className="mt-2 flex flex-wrap gap-2 pl-5">
+              {o.report && <button onClick={() => setReading(o)} className={button}>Read report</button>}
               {o.state === 'open' && <button onClick={() => setOrder(o)} className={primary}>Run</button>}
               {o.state === 'ready' && <button onClick={() => send(o)} className={primary}>Send back</button>}
               {o.run && <button onClick={() => onSelect(o.run!)} className={button}>Show the run</button>}
@@ -82,6 +79,8 @@ export function NeedsYou({ orders, onSelect }: { orders: ReturnType<typeof useOr
       </div>
       {error && <p className="mt-1 text-sm text-stop">{error}</p>}
       {data?.errors.map((e) => <p key={e.project} className="mt-1 text-sm break-words text-ink-2">{e.project}: {e.error}</p>)}
+      {reading?.report && <ReportReader title={reading.title} project={reading.project} branch={reading.branch} status="Ready to send"
+        report={{ markdown: reading.report, source: 'report.md' }} onClose={() => setReading(undefined)} />}
       {order && (
         <StartDialog
           repos={[]}

@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { lstat, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { git } from './git.ts'
@@ -75,7 +75,9 @@ function pathsIn(text: string) {
 // The review.md this run's branch wrote or changed. Read from the folder, since a project may git-ignore it and then it isn't in the diff.
 // One the project already had at the run's base is an old report, not this run's findings.
 export async function findings(run: Pick<Run, 'worktree' | 'base'>, max = Infinity) {
-  const text = await readFile(join(run.worktree, 'review.md'), 'utf8').catch(() => '')
+  const file = join(run.worktree, 'review.md')
+  if (!(await lstat(file).catch(() => null))?.isFile()) return ''
+  const text = await readFile(file, 'utf8').catch(() => '')
   if (!text) return ''
   const before = await git(run.worktree, 'show', `${run.base}:review.md`).catch(() => null)
   const same = (a: string, b: string) => a.replaceAll('\r\n', '\n').trimEnd() === b.replaceAll('\r\n', '\n').trimEnd()

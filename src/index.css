@@ -216,6 +216,91 @@ body {
   background: color-mix(in srgb, var(--color-sheet) 88%, var(--color-panel));
 }
 
+.report-reader {
+  width: min(54rem, calc(100% - 1.5rem));
+  height: min(48rem, calc(100dvh - 4rem));
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 1rem;
+  background: var(--color-sheet);
+  color: var(--color-ink);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.26);
+}
+
+.report-reader-expanded {
+  width: min(90rem, calc(100% - 1rem));
+  height: calc(100dvh - 1rem);
+}
+
+.report-reader::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+
+.report-heading {
+  margin-bottom: 0.35rem;
+  font-size: 1.0625rem;
+  font-weight: 800;
+}
+
+.report-prose {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.report-prose > * + * {
+  margin-top: 0.65rem;
+}
+
+.report-prose p {
+  max-width: 72ch;
+}
+
+.report-prose ul, .report-prose ol {
+  padding-inline-start: 1.4rem;
+}
+
+.report-prose ul { list-style: disc; }
+.report-prose ol { list-style: decimal; }
+
+.report-prose a {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.report-reader code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+}
+
+.report-reader :not(pre) > code {
+  padding: 0.1em 0.28em;
+  border-radius: 0.25rem;
+  background: var(--color-panel);
+  box-decoration-break: clone;
+}
+
+.report-reader pre {
+  max-width: 100%;
+  overflow: auto;
+  padding: 0.8rem;
+  border: 1px solid var(--color-rule);
+  border-radius: 0.5rem;
+  background: var(--color-panel);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+}
+
+.report-reader pre code { font-size: inherit; }
+.report-source { white-space: pre-wrap; overflow-wrap: anywhere; }
+.report-prose table { width: 100%; font-size: 0.875rem; }
+.report-prose th, .report-prose td {
+  padding: 0.45rem 0.65rem;
+  border-bottom: 1px solid var(--color-rule);
+  text-align: left;
+}
+.report-prose th { background: var(--color-panel); }
+
 .map-canvas {
   background: color-mix(in srgb, var(--color-sheet) 58%, var(--color-panel));
 }
@@ -251,6 +336,7 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
+.report-reader summary:focus-visible,
 [tabindex]:focus-visible {
   outline: 2px solid var(--color-ink);
   outline-offset: 2px;

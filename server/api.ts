@@ -11,7 +11,7 @@ import { schedules } from './schedules.ts'
 import { allSessions, claudeLimits, codexLimits, lastScan, projectPathOf, sessionsIn, worktreeFor } from './sessions.ts'
 import { readBand } from './band.ts'
 import { cards } from './cards.ts'
-import { answerRun, askRun, checkRun, commitAndPush, getRun, listRuns, loadRuns, removeRun, reviewRun, seeRun, startRun, stopRun, watchRun } from './runs.ts'
+import { answerRun, askRun, checkRun, commitAndPush, getRun, listRuns, loadRuns, removeRun, reviewRun, runPlanUsage, runReport, seeRun, startRun, stopRun, watchRun } from './runs.ts'
 import { rateRun, readRatings } from './ratings.ts'
 import { createAgent, deleteAgent, findAgent, installAgent, listAgents, markDefaults, saveAgent, setDefault, type Where } from './agents.ts'
 import { candidates, readBench, refresh, type Bench, type SourceData } from './benchmarks.ts'
@@ -233,6 +233,10 @@ async function route(url: URL) {
     }
     case '/runs/review':
       return reviewRun(url.searchParams.get('id'))
+    case '/runs/usage':
+      return runPlanUsage(url.searchParams.get('id'))
+    case '/runs/report':
+      return runReport(url.searchParams.get('id'))
     case '/catchup':
       return catchup(await knownRepo(path), url.searchParams.get('agent') ?? '')
     default:

@@ -31,6 +31,15 @@ for await (const chunk of process.stdin) task += chunk
 const say = (o) => console.log(JSON.stringify(o))
 say({ type: 'system', subtype: 'init', model: 'fake-model' })
 if (process.argv[2] === 'hang') setInterval(() => {}, 1000)
+else if (process.argv[2] === 'quota') {
+  const resetsAt = Math.floor(Date.now() / 1000) + 3600
+  const emit = (hour, week) => say({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: {
+    five_hour: { utilization: hour, resetsAt }, seven_day: { utilization: week, resetsAt },
+  } } })
+  emit(0.20, 0.1)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  emit(0.23, 0.11)
+}
 else if (process.argv[2] === 'echo') {
   say({ type: 'assistant', message: { content: [{ type: 'text', text: 'Task was: ' + task }] } })
   say({ type: 'item.completed', item: { type: 'agent_message', text: 'Task was: ' + task } })
@@ -138,6 +147,22 @@ test('a run can use an existing branch, another folder, and a callback that ends
   assert.ok(done.lines.some((l) => l.text.includes(root)), 'the agent ran in cwd')
   // An order run's work goes back as a report, so no follow-up run starts on its branch.
   await assert.rejects(startRun(repo, { tool: 'Claude Code', task: 'Fix', after: run.id }, address(), fake('quick')), /order/)
+})
+
+test('a headless Claude run persists observed five-hour and weekly usage', async () => {
+  const originalKey = process.env.ANTHROPIC_API_KEY
+  delete process.env.ANTHROPIC_API_KEY
+  try {
+    const run = await startRun(repo, { tool: 'Claude Code', task: 'Observe subscription quota', home }, address(), fake('quota'))
+    await until(run.id, (r) => r.status === 'finished')
+    const saved = JSON.parse(readFileSync(join(repo, '.git', 'omni', 'runs', `${run.id}.json`), 'utf8'))
+    assert.deepEqual(saved.planUsage, { fiveHour: 3, week: 1 })
+    const response = await fetch(`${address()}/runs/usage?id=${run.id}`)
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), saved.planUsage)
+  } finally {
+    if (originalKey !== undefined) process.env.ANTHROPIC_API_KEY = originalKey
+  }
 })
 
 test("a review.md the project already had at the run's base is not this run's findings", async () => {

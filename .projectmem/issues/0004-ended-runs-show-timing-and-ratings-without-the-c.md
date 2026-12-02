@@ -1,0 +1,5 @@
+# #0004 Ended runs show timing and ratings without the change in five-hour or weekly plan usage; agent report content is split between raw review text, run output and order previews.
+
+- 2026-12-02T01:42:32Z `issue`: Ended runs show timing and ratings without the change in five-hour or weekly plan usage; agent report content is split between raw review text, run output and order previews. [src/Runs.tsx:265]
+- 2026-12-02T02:25:10Z `attempt`: Added reset-matched usage from Codex logs and Claude quota events, plus a shared document reader for Roster, Reports and ready orders. Confirmed synthetic keyboard workflows, both sizes and report disclosures in Playwright. A saved local run returned a real report and a valid usage response. (worked)
+- 2026-12-02T02:26:04Z `fix`: Finished-run panel shows observed five-hour and weekly account changes from reset-matched readings. Roster, Reports and ready orders reuse a two-size Markdown reader with foldable details. Unit/API tests and Playwright verify missing readings, Codex history, persisted Claude stream data, keyboard focus and disclosures. [src/Runs.tsx:275]

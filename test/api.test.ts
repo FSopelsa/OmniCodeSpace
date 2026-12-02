@@ -171,6 +171,60 @@ test('run ratings use the page token and can be read back', async () => {
   assert.deepEqual(await call('/ratings'), { status: 200, body: { [run.id]: rated.body } })
 })
 
+test('completed run reports prefer their own review and retain the result of a follow-up', async () => {
+  const repo = join(root, 'shop')
+  const worktree = join(root, 'shop.worktrees', 'report-test')
+  const dir = join(repo, '.git', 'omni', 'runs')
+  mkdirSync(worktree, { recursive: true })
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(worktree, 'review.md'), '## Summary\n\nOne finding.\n\n## 1. EACCES')
+  const run: Run = {
+    id: 'report-test', tool: 'Claude Code', repo, project: 'shop', branch: 'report-test', worktree, base: 'main',
+    task: 'Review permissions', model: 'sonnet', status: 'finished', started: '2026-11-30T10:00:00Z',
+    ended: '2026-11-30T10:05:00Z', ask: '', seen: '', planUsage: { fiveHour: 2, week: 0.1 },
+    lines: [{ kind: 'say', text: 'Progress.' }, { kind: 'error', text: 'exit code 1' }, { kind: 'say', text: 'Final result.' }],
+  }
+  writeFileSync(join(dir, `${run.id}.json`), JSON.stringify(run))
+  writeFileSync(join(dir, 'report-fix.json'), JSON.stringify({ ...run, id: 'report-fix', after: run.id }))
+  assert.equal((await call('/runs')).status, 200)
+  const { body: review } = await call('/runs/report?id=report-test')
+  assert.equal(review.source, 'review.md')
+  assert.match(review.markdown, /One finding/)
+  assert.deepEqual(review.errors, ['exit code 1'])
+  const { body: followup } = await call('/runs/report?id=report-fix')
+  assert.equal(followup.source, 'Agent summary')
+  assert.equal(followup.markdown, 'Final result.')
+  assert.deepEqual(await call('/runs/usage?id=report-test'), { status: 200, body: { fiveHour: 2, week: 0.1 } })
+  assert.equal((await call('/runs/report?id=missing')).status, 404)
+})
+
+test('historical Codex run usage comes from the matching session log', async () => {
+  const repo = join(root, 'shop')
+  const dir = join(repo, '.git', 'omni', 'runs')
+  const logs = join(home, '.codex', 'sessions')
+  mkdirSync(dir, { recursive: true })
+  mkdirSync(logs, { recursive: true })
+  const run: Run = {
+    id: 'usage-codex', tool: 'Codex', repo, project: 'shop', branch: 'task', worktree: join(repo, 'usage-task'), base: 'main',
+    task: 'Check the plan readings', model: 'asked-model', status: 'finished', started: '2026-10-15T10:00:00Z',
+    ended: '2026-10-15T10:05:00Z', ask: '', lines: [],
+  }
+  const entry = (timestamp: string, short: number, week: number) => ({
+    type: 'event_msg', timestamp, payload: { type: 'token_count', rate_limits: {
+      primary: { used_percent: short, window_minutes: 300, resets_at: Date.parse('2026-10-15T14:00:00Z') / 1000 },
+      secondary: { used_percent: week, window_minutes: 10080, resets_at: Date.parse('2026-10-18T14:00:00Z') / 1000 },
+    } },
+  })
+  writeFileSync(join(dir, `${run.id}.json`), JSON.stringify(run))
+  writeFileSync(join(logs, 'usage-codex.jsonl'), [
+    { type: 'session_meta', timestamp: run.started, payload: { id: run.id, cwd: run.worktree } },
+    entry('2026-10-15T10:01:00Z', 20, 33.2),
+    entry('2026-10-15T10:04:30Z', 22, 33.7),
+  ].map((line) => JSON.stringify(line)).join('\n'))
+  assert.equal((await call('/runs')).status, 200)
+  assert.deepEqual(await call('/runs/usage?id=usage-codex'), { status: 200, body: { fiveHour: 2, week: 0.5 } })
+})
+
 test('order routes are writes, so they need the page token, and take only order branches', async () => {
   for (const route of ['/orders/check', '/orders/run', '/orders/send']) assert.equal((await call(route, undefined, 'POST')).status, 403, route)
   assert.deepEqual((await send('/orders/check', {})).body.orders, [])

@@ -31,6 +31,7 @@ export type Session = {
   said?: string
   // The plan usage Codex logged most recently in this session.
   limits?: Limits
+  firstLimits?: Limits
 }
 
 // used is a percentage; resets is in Unix seconds, 0 when unknown.
@@ -135,7 +136,10 @@ export async function readCodex(file: string, titles: Map<string, string> = new 
     const rl = p?.type === 'token_count' ? p.rate_limits : undefined
     if (e.type === 'event_msg' && rl && (rl.limit_id ?? 'codex') === 'codex' && e.timestamp) {
       const windows = [...limit(rl.primary, 300), ...limit(rl.secondary, 10080)]
-      if (windows.length) s.limits = { at: e.timestamp, windows }
+      if (windows.length) {
+        s.limits = { at: e.timestamp, windows }
+        s.firstLimits ??= s.limits
+      }
     }
   })
   s.title = titles.get(s.id) ?? ''
@@ -259,6 +263,23 @@ export async function claudeLimits(home = homedir()): Promise<Limits | null> {
     const at = new Date(data.received_at)
     const windows = [...limit(data.rate_limits?.five_hour, 300), ...limit(data.rate_limits?.seven_day, 10080)]
     return isNaN(at.getTime()) || !windows.length ? null : { at: at.toISOString(), windows }
+  } catch {
+    return null
+  }
+}
+
+// Claude Code can put its subscription counters in the headless JSON stream.
+export function claudeStreamLimits(line: string, at: string): Limits | null {
+  try {
+    const event = JSON.parse(line)
+    if (event.type !== 'rate_limit_event' || !event.rate_limit_info) return null
+    const info = event.rate_limit_info
+    const windows = ([['five_hour', 300], ['seven_day', 10080]] as const).flatMap(([name, minutes]) => {
+      const reading = info.unifiedWindows?.[name] ?? (info.rateLimitType === name ? info : undefined)
+      return typeof reading?.utilization === 'number' && Number.isInteger(reading.resetsAt)
+        ? limit({ used_percentage: reading.utilization * 100, resets_at: reading.resetsAt }, minutes) : []
+    })
+    return windows.length ? { at, windows } : null
   } catch {
     return null
   }
