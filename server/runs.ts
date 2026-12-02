@@ -7,8 +7,8 @@ import { createInterface } from 'node:readline'
 import { OUTCOME_ASK, findings, parseOutcome, type Outcome } from './cards.ts'
 import { NO_HOOKS, REJECTED, failure, git, rev } from './git.ts'
 import { EFFORTS, NAME, claudeDefinition, findAgent, withInstructions, type Where } from './agents.ts'
-import { allSessions } from './sessions.ts'
-import { findUsed, type Used } from './used.ts'
+import { allSessions, claudeLimits, claudeStreamLimits, type Limits } from './sessions.ts'
+import { claudePlanUsage, codexPlanUsage, findUsed, type PlanUsage, type Used } from './used.ts'
 
 export type Tool = 'Claude Code' | 'Codex'
 export type Line = { kind: 'say' | 'tool' | 'error' | 'note'; text: string }
@@ -24,6 +24,7 @@ export type Run = {
   model: string
   effort?: string
   used?: Used
+  planUsage?: PlanUsage
   status: 'running' | 'waiting' | 'finished' | 'failed' | 'stopped'
   started: string
   ended: string
@@ -48,6 +49,16 @@ export type Run = {
   check?: boolean
 }
 
+export type RunReport = Pick<Run, 'task' | 'project' | 'branch' | 'tool' | 'status' | 'started' | 'ended' | 'outcome' | 'seen' | 'worktree'> & {
+  agent?: string
+  model: string
+  source: 'review.md' | 'Agent summary'
+  markdown: string
+  errors: string[]
+  errorCount: number
+  truncated: boolean
+}
+
 type Live = {
   run: Run
   key: string
@@ -57,6 +68,7 @@ type Live = {
   // When the agent last printed something, and whether it has been warned about going quiet since.
   quietSince: number
   warned: boolean
+  planUsage?: Promise<PlanUsage | null>
   child?: ChildProcess
   stopping?: boolean
   listeners: Set<() => void>
@@ -318,7 +330,11 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
   }
 
   // claude -p uses an API key over your subscription whenever one is set.
-  const bills: Line[] = tool === 'Claude Code' ? [{ kind: 'note', text: process.env.ANTHROPIC_API_KEY ? 'Bills your API key, because ANTHROPIC_API_KEY is set.' : 'Uses your Claude Code login.' }] : []
+  const apiKey = Boolean(process.env.ANTHROPIC_API_KEY)
+  const trackClaudePlan = tool === 'Claude Code' && !apiKey
+  const claudeBefore = trackClaudePlan ? await claudeLimits(opts.home) : null
+  const claudeReadings: Limits[] = []
+  const bills: Line[] = tool === 'Claude Code' ? [{ kind: 'note', text: apiKey ? 'Bills your API key, because ANTHROPIC_API_KEY is set.' : 'Uses your Claude Code login.' }] : []
   const run: Run = { id, tool, repo, project: basename(repo), branch, worktree, base, task, model, effort: version?.effort ?? '', status: 'running', started: new Date().toISOString(), ended: '', ask: '', lines: [...notes, ...bills], order, seen: '', ...(opts.after ? { after: String(opts.after) } : {}), ...(opts.readOnly ? { check: true } : {}), agent: agent && (agent.scope === 'plugin' ? `plugin/${agent.plugin}:${agent.name}` : `${agent.scope}/${agent.name}`) }
   const live: Live = { run, key: randomBytes(16).toString('hex'), file: join(repo, '.git', 'omni', 'runs', `${id}.json`), saved: 0, quietSince: Date.now(), warned: false, listeners: new Set() }
   runs.set(id, live)
@@ -337,6 +353,10 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
   createInterface({ input: child.stdout }).on('line', (line) => {
     live.quietSince = Date.now()
     live.warned = false
+    if (trackClaudePlan && line.includes('"rate_limit_event"')) {
+      const reading = claudeStreamLimits(line, new Date(live.quietSince).toISOString())
+      if (reading) claudeReadings.push(reading)
+    }
     update(live, {}, ...describe(tool, line))
   })
   let stderr = ''
@@ -348,6 +368,8 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
     const status = live.stopping ? 'stopped' : code === 0 ? 'finished' : 'failed'
     const tail: Line[] = status === 'failed' && stderr.trim() ? [{ kind: 'error', text: short(stderr, 1500) }] : []
     const ended = new Date().toISOString()
+    const claudeAfter = trackClaudePlan ? await claudeLimits(opts.home) : null
+    const planUsage = trackClaudePlan && claudePlanUsage({ started: run.started, ended }, claudeBefore, claudeAfter, claudeReadings)
     try {
       await opts.onEnd?.({ ...live.run, status, ended })
     } catch (e) {
@@ -356,7 +378,7 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
     const said = live.run.lines.filter((l) => l.kind === 'say').map((l) => l.text).join('\n')
     const outcome = parseOutcome(said)
     const refused = live.run.lines.some((l) => l.text.startsWith('Refused by your Claude Code permission rules'))
-    update(live, { status, ended, ask: '', ...(outcome.length && { outcome }), ...(refused && { refused }) }, ...tail)
+    update(live, { status, ended, ask: '', ...(planUsage && { planUsage }), ...(outcome.length && { outcome }), ...(refused && { refused }) }, ...tail)
     void allSessions(opts.home)
       .then((sessions) => {
         if (runs.get(run.id) === live) update(live, { used: findUsed(run, sessions) })
@@ -387,6 +409,20 @@ function find(id: unknown) {
 
 export const listRuns = () => [...runs.values()].map(({ run }) => ({ ...run, lines: [] })).sort((a, b) => b.started.localeCompare(a.started))
 export const getRun = (id: unknown) => find(id).run
+
+export async function runPlanUsage(id: unknown) {
+  const live = find(id)
+  const { run } = live
+  if (!run.ended) return null
+  if (run.tool !== 'Codex') return run.planUsage ?? null
+  // Give a newly ended run another chance if its final log hasn't reached disk yet.
+  if (Date.now() - Date.parse(run.ended) < 60_000) return codexPlanUsage(run, await allSessions())
+  live.planUsage ??= allSessions().then((sessions) => codexPlanUsage(run, sessions)).catch((error) => {
+    live.planUsage = undefined
+    throw error
+  })
+  return live.planUsage
+}
 
 export function stopRun(id: unknown) {
   const live = find(id)
@@ -514,6 +550,21 @@ export async function reviewRun(id: unknown) {
   ])
   const diff = [tracked, added].filter(Boolean).join('\n')
   return { commits: commits ? commits.split('\n') : [], uncommitted: status ? status.split('\n') : [], diff: diff.length > MAX_DIFF ? `${diff.slice(0, MAX_DIFF)}\n\nCut short. Run git diff ${run.base.slice(0, 7)} in the worktree for the rest, and git status for new files.` : diff, merge, findings: report }
+}
+
+export async function runReport(id: unknown): Promise<RunReport> {
+  const run = getRun(id)
+  if (active(run)) throw new Error('The run is still in progress.')
+  const { task, project, branch, tool, status, started, ended, outcome, seen, worktree } = run
+  const review = !run.after && !run.order ? await findings(run, MAX_DIFF + 1) : ''
+  const markdown = review || run.lines.findLast((line) => line.kind === 'say' && line.text?.trim())?.text || ''
+  const errors = [...new Set(run.lines.filter((line) => line.kind === 'error').map((line) => line.text).filter(Boolean))]
+  return {
+    task, project, branch, tool, status, started, ended, outcome, seen, worktree,
+    agent: run.agent ?? run.template, model: run.used?.model || run.model, source: review ? 'review.md' : 'Agent summary',
+    markdown: markdown.slice(0, MAX_DIFF), truncated: markdown.length > MAX_DIFF,
+    errors: errors.slice(-30), errorCount: errors.length,
+  }
 }
 
 // Removes the run's folder and its record. The branch stays, and git refuses a folder with uncommitted work.

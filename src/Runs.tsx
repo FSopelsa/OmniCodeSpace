@@ -3,7 +3,9 @@ import type { Agent, Where } from '../server/agents.ts'
 import type { Order } from '../server/orders.ts'
 import type { Rating } from '../server/ratings.ts'
 import type { Line, Run, Tool } from '../server/runs.ts'
+import type { PlanUsage } from '../server/used.ts'
 import { SCOPE, fullName, keyOf, toolOf, versionOf, whereOf } from './agents.ts'
+import { RunReportReader } from './ReportReader.tsx'
 import { Lamp, ago, button, clock, modelName, post, primary, useJson } from './ui.tsx'
 
 type Repo = { name: string; path: string }
@@ -224,6 +226,7 @@ export function RunPanel({ id, onClose, onSent, onOpen }: { id: string; onClose:
   const [gone, setGone] = useState(false)
   const [error, setError] = useState('')
   const [sent, setSent] = useState('')
+  const [reading, setReading] = useState(false)
   const end = useRef<HTMLLIElement>(null)
 
   useEffect(() => {
@@ -238,17 +241,16 @@ export function RunPanel({ id, onClose, onSent, onOpen }: { id: string; onClose:
     source.onerror = () => source.readyState === EventSource.CLOSED && setGone(true)
     return () => source.close()
   }, [id])
-  // In braces, because scrollIntoView returns a promise in newer browsers, and React would take that for a cleanup.
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: 'nearest' })
-  }, [lines.length])
-
   const over = run && ['finished', 'failed', 'stopped'].includes(run.status)
+  useEffect(() => {
+    if (over === false) end.current?.scrollIntoView({ block: 'nearest' })
+  }, [lines.length, over])
   // Opening an ended run marks it seen, so its review card stops showing as new.
   useEffect(() => {
     if (over && run?.seen === '') post('/api/runs/seen', { id }).catch(() => {})
   }, [over])
   const { data: review } = useJson<Review>(over ? `/api/runs/review?id=${encodeURIComponent(id)}` : null)
+  const { data: usage, error: usageError } = useJson<PlanUsage | null>(over ? `/api/runs/usage?id=${encodeURIComponent(id)}` : null)
   const act = (path: string, body: object) => post(path, { id, ...body }).catch((e) => setError(e.message))
   const remove = () => post('/api/runs/remove', { id }).then(onClose, (e) => setError(e.message))
   const send = (r: Run) => post('/api/orders/send', { repo: r.repo, branch: r.branch }).then(() => (setSent('Sent.'), onSent?.()), (e) => setSent(e.message))
@@ -256,7 +258,7 @@ export function RunPanel({ id, onClose, onSent, onOpen }: { id: string; onClose:
   if (gone) return <aside className="border-t border-rule p-5 lg:border-t-0 lg:border-l">This run is no longer listed. Its branch is still there.</aside>
   if (!run) return <aside className="border-t border-rule p-5 text-ink-2 lg:border-t-0 lg:border-l">Connecting to the run</aside>
   return (
-    <aside className="min-h-0 border-t border-rule p-5 lg:overflow-y-auto lg:border-t-0 lg:border-l" aria-label="Run">
+    <aside className="min-h-0 min-w-0 border-t border-rule bg-sheet p-5 lg:overflow-y-auto lg:border-t-0 lg:border-l" aria-label="Run">
       <div className="flex items-start gap-2">
         <h2 className="line-clamp-3 text-xl leading-tight font-extrabold">{run.task}</h2>
         <button onClick={onClose} className={`${button} ml-auto`} aria-label="Close the run">Close</button>
@@ -268,7 +270,27 @@ export function RunPanel({ id, onClose, onSent, onOpen }: { id: string; onClose:
         <dd className="break-all">Folder {run.worktree}</dd>
         <dd>Started {clock(run.started)}{run.ended && `, ended ${clock(run.ended)}`}</dd>
       </dl>
-      {over && <RunRating run={run} />}
+      {over && (
+        <>
+          <section aria-label="Observed plan usage" className="overview-surface mt-3 p-3">
+            <h3 className="font-extrabold">Observed plan usage</h3>
+            <dl className="mt-1 grid grid-cols-2 gap-3 text-sm">
+              {([['5-hour window', usage?.fiveHour], ['Weekly window', usage?.week]] as const).map(([label, percent]) => (
+                <div key={label}>
+                  <dt className="text-ink-2">{label}</dt>
+                  <dd className={percent === undefined ? 'font-semibold' : 'text-xl leading-tight font-extrabold tabular-nums'}>{percent === undefined ? (usage === undefined && !usageError ? 'Loading…' : 'Unavailable') : `${percent}%`}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-2 text-xs text-ink-2">{usage
+              ? run.tool === 'Codex' ? 'Between readings in this run’s log. May include other activity.' : 'From account readings available for this run. May include other activity.'
+              : usageError || 'Two readings from the same reset window are required.'}</p>
+          </section>
+          <RunRating run={run} />
+          <button onClick={() => setReading(true)} className={`${primary} mt-3`}>Read report</button>
+          {reading && <RunReportReader id={id} title={run.task} onClose={() => setReading(false)} />}
+        </>
+      )}
 
       {run.status === 'waiting' && (
         <div className="mt-3 border-2 border-wait p-3">
@@ -285,11 +307,13 @@ export function RunPanel({ id, onClose, onSent, onOpen }: { id: string; onClose:
       )}
       {error && <p role="alert" className="mt-2 font-semibold text-stop">{error}</p>}
 
-      <h3 className="mt-4 font-extrabold">Output</h3>
-      <ol className="mt-1 space-y-1 text-sm" aria-live="polite">
-        {lines.map((l, i) => <li key={i} className={LINE_STYLE[l.kind]}>{l.text}</li>)}
-        <li ref={end} />
-      </ol>
+      <details className="mt-4" open={!over}>
+        <summary className="cursor-pointer rounded-sm font-extrabold">Run log <span className="font-normal text-ink-2">{lines.length || ''}</span></summary>
+        <ol className="mt-1 space-y-1 text-sm" aria-live={over ? 'off' : 'polite'}>
+          {lines.map((l, i) => <li key={i} className={LINE_STYLE[l.kind]}>{l.text}</li>)}
+          <li ref={end} />
+        </ol>
+      </details>
 
       {review && (
         <>
@@ -311,15 +335,14 @@ export function RunPanel({ id, onClose, onSent, onOpen }: { id: string; onClose:
               {sent && <span role="status" className={sent === 'Sent.' ? '' : 'font-semibold text-stop'}>{sent}</span>}
             </div>
           )}
-          <ul className={`${code} mt-1`}>{review.commits.map((c) => <li key={c}>{c}</li>)}</ul>
-          {review.uncommitted.length > 0 && <ul className={`${code} mt-1 text-ink-2`}>{review.uncommitted.map((c) => <li key={c}>{c}</li>)}</ul>}
-          {review.findings && (
-            <details className="mt-2" open>
-              <summary className="cursor-pointer font-semibold">review.md</summary>
-              <pre className={`${code} mt-1 max-h-96 overflow-auto border border-rule p-2 text-[12px] whitespace-pre-wrap`}>{review.findings}</pre>
+          {(review.commits.length > 0 || review.uncommitted.length > 0 || review.diff) && (
+            <details className="mt-2">
+              <summary className="cursor-pointer rounded-sm font-semibold">Commits and changes</summary>
+              <ul className={`${code} mt-1 break-words`}>{review.commits.map((c) => <li key={c}>{c}</li>)}</ul>
+              {review.uncommitted.length > 0 && <ul className={`${code} mt-1 break-words text-ink-2`}>{review.uncommitted.map((c) => <li key={c}>{c}</li>)}</ul>}
+              {review.diff && <pre className={`${code} mt-2 max-h-96 overflow-auto border border-rule p-2 text-[12px] whitespace-pre`}>{review.diff}</pre>}
             </details>
           )}
-          {review.diff && <pre className={`${code} mt-2 max-h-96 overflow-auto border border-rule p-2 text-[12px] whitespace-pre`}>{review.diff}</pre>}
         </>
       )}
     </aside>

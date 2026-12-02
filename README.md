@@ -194,6 +194,8 @@ Benchmark data comes from [Artificial Analysis](https://artificialanalysis.ai/) 
 
 **Reports**, at the top of the Agents tab, shows one card per run branch: the review or run that started it, and every fix and check that carried on from it. Cards are grouped as Needs you, Working and Done, and unopened ones are marked New. The Agents tab label counts the New and Needs you cards.
 
+- **Read report** opens a focused reader with Reading and Expanded sizes. Summaries and next steps appear first when the report has them. Expand a finding, diagnostics, run details or the original Markdown as needed. The Roster and ready orders use the same reader.
+- **Observed plan usage.** The Roster’s finished-run panel shows how much the five-hour and weekly account counters changed where both readings cover the same reset window. Codex uses readings from the run’s session log. New Claude Code subscription runs can use quota events from the agent or recent readings from the usage widget. The account totals can include other activity.
 - **Findings.** The `reviewer` agent numbers its findings in `review.md`. A fix ends with one line per finding, such as `#2 fixed in ce3f319` or `#3 not fixed: needs a design decision`, and the card counts them, for example "1/2 fixed".
 - **Fix these findings** opens the Start dialog with the `bug-fixer` agent, carrying on in the review's folder and branch.
 - **Merged or not.** The card says when fixes aren't on your checkout's branch yet, also catching cherry-picked copies.
