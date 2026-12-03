@@ -6,6 +6,7 @@ import { basename, dirname, join } from 'node:path'
 import { UNSAFE, readClaude, readCodex, writeClaude, writeCodex } from './agentfile.ts'
 import type { Tool } from './runs.ts'
 import { claudePlugins, frontmatter, list, readJson } from './setup.ts'
+import { claudeDir } from './sessions.ts'
 
 export type Scope = 'built-in' | 'user' | 'project' | 'plugin'
 export type Version = { tool: Tool; file: string; stamp: string; readable: boolean; description: string; model: string; effort: string; tools: string[]; instructions: string }
@@ -28,7 +29,8 @@ const fail = (message: string, status = 400) => Object.assign(new Error(message)
 const stale = (file: string) => fail(`${file} changed on disk since you opened it. Reload to see the change.`, 409)
 const key = (tool: Tool) => (tool === 'Claude Code' ? 'claude' : 'codex')
 const ext = (tool: Tool) => (tool === 'Claude Code' ? '.md' : '.toml')
-const toolDir = (tool: Tool) => (tool === 'Claude Code' ? '.claude' : '.codex')
+const agentDir = (tool: Tool, root: string, scope: Scope) =>
+  join(tool === 'Claude Code' ? (scope === 'user' ? claudeDir(root) : join(root, '.claude')) : join(root, '.codex'), 'agents')
 const stampOf = (file: string) => stat(file).then((s) => `${s.mtimeMs}:${s.size}`, () => '')
 const byName = (agents: Agent[]) => agents.sort((a, b) => a.name.localeCompare(b.name))
 const same = (a: Agent, w: Where) => a.scope === w.scope && a.name === w.name && (w.scope !== 'project' || a.repo === w.repo) && (w.scope !== 'plugin' || a.plugin === w.plugin)
@@ -50,11 +52,11 @@ async function versionsIn(dir: string, tool: Tool) {
   return Promise.all(files.map((f) => readVersion(tool, join(dir, f))))
 }
 
-// One scope's Claude Code and Codex files, grouped by agent name. root holds .claude/agents and .codex/agents.
+// One scope's Claude Code and Codex files, grouped by agent name.
 async function scoped(base: Omit<Agent, 'name'>, root: string) {
   const agents = new Map<string, Agent>()
   for (const tool of TOOLS) {
-    for (const { name, version } of await versionsIn(join(root, toolDir(tool), 'agents'), tool)) {
+    for (const { name, version } of await versionsIn(agentDir(tool, root, base.scope), tool)) {
       const agent = agents.get(name) ?? { ...base, name }
       agents.set(name, agent)
       agent[key(tool)] ??= version
@@ -81,7 +83,7 @@ async function builtIns(dir: string): Promise<Agent[]> {
 
 // shortcut: plugins enabled in your user settings only, since one list covers every project. Read project settings too if a project-only plugin's agents should show.
 async function pluginAgents(home: string): Promise<Agent[]> {
-  const plugins = await claudePlugins('', home, [await readJson(join(home, '.claude', 'settings.json'))])
+  const plugins = await claudePlugins('', home, [await readJson(settingsFile(home, ''))])
   const found = await Promise.all(plugins.map(async (p) => (await versionsIn(join(p.path, 'agents'), 'Claude Code')).map(({ name, version }): Agent => ({ name, scope: 'plugin', plugin: p.name, claude: version }))))
   return byName(found.flat())
 }
@@ -133,8 +135,8 @@ function clean(tool: Tool, f: Fields) {
 
 // Where a new file goes. The server works out every path, from the scope, the repo and the name.
 function folder(where: Where, tool: Tool, home: string) {
-  if (where.scope === 'user') return join(home, toolDir(tool), 'agents')
-  if (where.scope === 'project' && where.repo) return join(where.repo, toolDir(tool), 'agents')
+  if (where.scope === 'user') return agentDir(tool, home, where.scope)
+  if (where.scope === 'project' && where.repo) return agentDir(tool, where.repo, where.scope)
   throw fail('New agents go at user level or in a project.')
 }
 
@@ -213,7 +215,7 @@ export async function deleteAgent(where: Where, tool: Tool, stamp: string, home 
 // Claude Code starts every session as the agent its `agent` setting names. For every project that is your user settings.
 // For one project it is that project's settings.local.json, which stays yours, stays uncommitted, and outranks your user settings.
 const defaultValue = (agent: Agent) => (agent.scope === 'plugin' ? `${agent.plugin}:${agent.name}` : agent.name)
-const settingsFile = (home: string, repo: string) => (repo ? join(repo, '.claude', 'settings.local.json') : join(home, '.claude', 'settings.json'))
+const settingsFile = (home: string, repo: string) => (repo ? join(repo, '.claude', 'settings.local.json') : join(claudeDir(home), 'settings.json'))
 
 async function readSettingsFile(file: string) {
   const text = await readFile(file, 'utf8').catch(() => '')

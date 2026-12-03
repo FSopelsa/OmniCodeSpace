@@ -51,6 +51,8 @@ put(
 )
 put(join(home, '.codex', 'agents', 'reviewer.toml'), 'name = "reviewer"\ndescription = "Reads and reviews"\nsandbox_mode = "read-only"\ndeveloper_instructions = """\nReview the diff.\nNever edit files.\n"""\n')
 put(join(home, '.agents', 'skills', 'caveman', 'SKILL.md'), '---\nname: caveman\n---\n')
+put(join(home, '.codex', 'skills', 'caveman', 'SKILL.md'), '---\nname: caveman\n---\n')
+put(join(repo, '.agents', 'skills', 'caveman', 'SKILL.md'), '---\nname: caveman\n---\n')
 put(join(home, '.codex', 'skills', '.system', 'built-in', 'SKILL.md'), 'hidden')
 
 test('frontmatter reads lists and folded text', () => {
@@ -106,7 +108,7 @@ test('reports what each tool can touch, by name only', async () => {
   assert.equal(s.codex.trust, 'trusted')
   assert.deepEqual(s.codex.mcp, [{ name: 'search', from: 'user config' }])
   assert.deepEqual(s.codex.plugins, ['docs@openai'])
-  assert.deepEqual(s.codex.skills, [{ name: 'caveman', from: 'user' }])
+  assert.deepEqual(s.codex.skills, [{ name: 'caveman', from: 'project' }, { name: 'caveman', from: 'user' }])
 
   assert.doesNotMatch(JSON.stringify(s), /secret|hunter2/)
 })
@@ -135,6 +137,29 @@ test('managed settings are read, and an untrusted project config is left out', a
   assert.equal(trusted.codex.sandbox, 'danger-full-access')
   assert.equal(trusted.codex.project, 'applied')
   assert.equal((await setup(repo, home, managed)).codex.project, '')
+})
+
+test('bad Codex TOML leaves the other setup information available', async () => {
+  const home = join(work, 'bad-toml-home')
+  const repo = join(work, 'bad-toml-repo')
+  const userConfig = join(home, '.codex', 'config.toml')
+  const broken = 'model = "bad\\q"'
+  put(userConfig, broken)
+  put(join(home, '.claude', 'settings.json'), { permissions: { deny: ['Bash'] } })
+  put(join(home, '.codex', 'agents', 'bad.toml'), broken)
+  put(join(home, '.codex', 'agents', 'good.toml'), 'name = "good"')
+  const userBad = await setup(repo, home)
+  assert.equal(userBad.codex.userConfigUnreadable, true)
+  assert.deepEqual(userBad.claude.rules[0].deny, ['Bash'])
+  assert.deepEqual(userBad.agents.map((agent) => agent.name), ['good'])
+  assert.equal((await defaults(home)).Codex.model, '')
+
+  put(userConfig, `[projects.${JSON.stringify(repo)}]\ntrust_level = "trusted"\n[mcp_servers.good]\ncommand = "node"`)
+  put(join(repo, '.codex', 'config.toml'), '[mcp_servers."bad\\q"]\ncommand = "node"')
+  const projectBad = await setup(repo, home)
+  assert.equal(projectBad.codex.userConfigUnreadable, false)
+  assert.equal(projectBad.codex.project, 'unreadable')
+  assert.deepEqual(projectBad.codex.mcp, [{ name: 'good', from: 'user config' }])
 })
 
 test('CLAUDE_CONFIG_DIR replaces ~/.claude and ~/.claude.json', async () => {

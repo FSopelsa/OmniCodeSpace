@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import { CLI, disable, enable } from './enable.ts'
 import { EVENT_SCRIPT } from './event.ts'
 import { NO_HOOKS, failure, git } from './git.ts'
+import { claudeDir } from './sessions.ts'
 
 const run = promisify(execFile)
 
@@ -114,18 +115,19 @@ const hooksOf = (config: any): any[] => (config.hooks?.SessionStart ?? []).flatM
 // The owner the session-start hook was set up for, or '' when it isn't set up.
 export function installedOwner(home = homedir()): string {
   try {
-    const config = JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'))
+    const { config } = readSettings(home)
     return hooksOf(config).map((hook) => / auto --agent claude-code --owner (\S+)/.exec(hook.command)?.[1]).find(Boolean) ?? ''
   } catch {
     return ''
   }
 }
 
-function readSettings(home: string): { settings: string; config: any } {
-  const settings = join(home, '.claude', 'settings.json')
-  if (!existsSync(settings)) return { settings, config: {} }
+function readSettings(home: string): { settings: string; label: string; config: any } {
+  const settings = join(claudeDir(home), 'settings.json')
+  const label = settings === join(home, '.claude', 'settings.json') ? '~/.claude/settings.json' : settings
+  if (!existsSync(settings)) return { settings, label, config: {} }
   try {
-    return { settings, config: JSON.parse(readFileSync(settings, 'utf8')) }
+    return { settings, label, config: JSON.parse(readFileSync(settings, 'utf8')) }
   } catch {
     throw new Error(`${settings} isn't valid JSON, so it was left alone. Fix it and run this again.`)
   }
@@ -154,7 +156,7 @@ export function eventsOn(home = homedir()) {
 }
 
 export async function installEvents(home = homedir()): Promise<{ changed: string[] }> {
-  const { settings, config } = readSettings(home)
+  const { settings, label, config } = readSettings(home)
   let changed = false
   for (const event of EVENTS) {
     const old = eventHooks(config, event)
@@ -168,11 +170,11 @@ export async function installEvents(home = homedir()): Promise<{ changed: string
     changed = true
   }
   if (changed) writeSettings(settings, config)
-  return { changed: changed ? ['~/.claude/settings.json'] : [] }
+  return { changed: changed ? [label] : [] }
 }
 
 export async function removeEvents(home = homedir()): Promise<{ changed: string[] }> {
-  const { settings, config } = readSettings(home)
+  const { settings, label, config } = readSettings(home)
   let changed = false
   for (const event of EVENTS) {
     const groups: any[] | undefined = config.hooks?.[event]
@@ -183,7 +185,7 @@ export async function removeEvents(home = homedir()): Promise<{ changed: string[
     changed = true
   }
   if (changed) writeSettings(settings, config)
-  return { changed: changed ? ['~/.claude/settings.json'] : [] }
+  return { changed: changed ? [label] : [] }
 }
 
 // Once per PC: a user-wide Claude Code hook and a Codex note that run omni auto at every session start. Both are the owner's own files, so everything else in them stays.
@@ -191,14 +193,14 @@ export async function install(owner: string, home = homedir()): Promise<{ change
   if (!LOGIN.test(owner)) throw new Error("That isn't a GitHub login.")
   const changed: string[] = []
 
-  const { settings, config } = readSettings(home)
+  const { settings, label, config } = readSettings(home)
   const command = `node "${CLI}" auto --agent claude-code --owner ${owner}`
   const old = hooksOf(config).find((hook) => hook.command?.includes(' auto --agent claude-code'))
   if (old?.command !== command) {
     if (old) old.command = command
     else ((config.hooks ??= {}).SessionStart ??= []).push({ hooks: [{ type: 'command', command, timeout: 30 }] })
     writeSettings(settings, config)
-    changed.push('~/.claude/settings.json')
+    changed.push(label)
   }
 
   const agents = join(home, '.codex', 'AGENTS.md')
