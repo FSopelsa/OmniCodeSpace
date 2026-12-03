@@ -78,6 +78,14 @@ test('readClaude reads the effort an assistant entry logs', async () => {
   assert.equal((await readClaude(file)).effort, 'high')
 })
 
+test('readClaude marks a chat started with claude -p as headless', async () => {
+  const file = join(home, 'headless.jsonl')
+  writeFileSync(file, jsonl([{ type: 'user', entrypoint: 'sdk-cli', timestamp: '2026-11-01T10:00:00Z' }]))
+  assert.equal((await readClaude(file)).headless, true)
+  writeFileSync(file, jsonl([{ type: 'user', entrypoint: 'cli', timestamp: '2026-11-01T10:00:00Z' }]))
+  assert.equal((await readClaude(file)).headless, undefined)
+})
+
 test('matches folders whatever the slash direction or case, and not by name prefix', async () => {
   const sessions = await allSessions(home)
   assert.deepEqual(sessionsIn(sessions, ['c:/work/shop']).map((s) => s.id), ['agent-a1', 'claude-1'])

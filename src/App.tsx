@@ -5,8 +5,12 @@ import type { Card } from '../server/cards.ts'
 import type { Commit, Worktree } from '../server/git.ts'
 import type { Limits, Session } from '../server/sessions.ts'
 import type { AgentDef, Named, Setup } from '../server/setup.ts'
+import type { Run } from '../server/runs.ts'
 import { AgentsView } from './Agents.tsx'
+import { cardAlerts, chatAlerts, orderAlerts, runAlerts } from './alerts.ts'
+import { NotifySwitch, useNotify, useNotifySetting } from './Notify.tsx'
 import { needsYou } from './Reports.tsx'
+import type { RosterSession } from './roster.ts'
 import { DataView } from './Data.tsx'
 import { MapView } from './Map.tsx'
 import { useOrders } from './Orders.tsx'
@@ -373,8 +377,22 @@ export function App() {
   const [turned, setTurned] = useState<Record<string, State>>({})
   const orders = useOrders()
   // Review cards that are new or need you, shown on the Agents tab, where Reports lives.
-  const reports = needsYou(useJson<Card[]>('/api/runs/cards', 30_000).data ?? [])
+  const cards = useJson<Card[]>('/api/runs/cards', 30_000).data
+  const reports = needsYou(cards ?? [])
   const waiting = orders.data?.orders.filter((o) => o.state === 'open' || o.state === 'ready').length ?? 0
+  // The header watches chats and runs too, so notifications come from any tab. Only fetched while they're on.
+  const notify = useNotifySetting()
+  const chats = useJson<{ sessions: RosterSession[] }>(notify.on ? '/api/roster' : null, 15_000).data
+  const runs = useJson<Run[]>(notify.on ? '/api/runs' : null, 15_000).data
+  useNotify(
+    notify.on,
+    { chats: chats && chatAlerts(chats.sessions), runs: runs && runAlerts(runs), orders: orders.data && orderAlerts(orders.data.orders), cards: cards && cardAlerts(cards) },
+    (alert) => {
+      setMapWorktree(undefined)
+      setView(alert.open.view)
+      if (alert.open.run) setRun(alert.open.run)
+    },
+  )
   const repos = (data?.repos ?? []).map((r) => ({ ...r, state: turned[r.path] ?? r.state })).sort((a, b) => b.last.localeCompare(a.last))
   const current = path ?? repos[0]?.path
   const pickProject = (project: string) => {
@@ -399,6 +417,7 @@ export function App() {
         <PlanLeft />
         {waiting > 0 && <button onClick={() => setView('roster')} className={`${primary} ml-auto`}>Needs you · {waiting}</button>}
         <button onClick={() => (setStartWith(undefined), setStarting(true))} disabled={!repos.length} className={`${button} ${waiting > 0 ? '' : 'ml-auto'}`}>Start an agent</button>
+        <NotifySwitch {...notify} />
         <label className="flex items-center gap-2 text-sm font-semibold">
           Theme
           <select

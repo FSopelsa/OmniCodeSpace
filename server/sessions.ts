@@ -27,6 +27,8 @@ export type Session = {
   turnOver: boolean
   // True when a hook event says the chat waits on a permission prompt or a question, which the log can't show.
   asking?: boolean
+  // Started with claude -p, as Omni's runs are. The run says when it needs you, not the chat.
+  headless?: boolean
   // The newest user or assistant entry. Hook output and system notes are logged too, but they don't mean the chat moved on.
   said?: string
   // The plan usage Codex logged most recently in this session.
@@ -78,6 +80,7 @@ export async function readClaude(file: string): Promise<Session> {
     if (e.timestamp) track(s, e.timestamp)
     if ((e.type === 'user' || e.type === 'assistant') && e.timestamp > (s.said ?? '')) s.said = e.timestamp
     if (e.cwd) s.cwd = e.cwd
+    if (e.entrypoint === 'sdk-cli') s.headless = true
     if (e.gitBranch) s.branch = e.gitBranch
     if (e.type === 'custom-title' && e.customTitle) s.title = e.customTitle
     if (e.type === 'agent-name' && e.agentName) s.title ||= e.agentName
