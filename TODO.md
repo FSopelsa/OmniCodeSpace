@@ -15,7 +15,7 @@
 - [x] Data tab: show ponytail's band tasks (cost, turns, agent time, tokens, reuse, tests) per project
 - [ ] Orders: show SSH-signed commits as signed but unchecked, since git reports them as N without an allowed-signers file
 - [ ] Orders: cache each order's signature check by commit, so a check doesn't run gpg for every order every time
-- [ ] Runs: ask before Remove folder, since it also deletes ignored files such as .env
+- [x] Runs: ask before Remove folder, since it also deletes ignored files such as .env
 - [ ] Runs: save records for repos whose .git is a file (linked worktrees, submodules)
 - [ ] Runs: check new run ids against saved ones, now that records are kept
 - [ ] Runs: save the last lines before a hard restart (saves are throttled to every 2 seconds)
@@ -24,6 +24,8 @@
 - [ ] Lamps: a Claude chat that ends in a local slash command shows Working until it goes quiet
 - [ ] Event log: add a PostToolUse hook that logs the files each chat changes, once the view of worktrees touching the same files is built (PLAN.md data step 4)
 - [ ] Event log: Codex events through the notify setting in ~/.codex/config.toml
+- [ ] Notifications: select the Claude Code chat in Roster when its notification is clicked
+- [ ] Notifications: verify a Windows desktop toast after granting browser permission
 - [ ] Runs: append each new line to a .jsonl record instead of rewriting the whole <id>.json every 2 seconds, if long runs make saving slow
 - [ ] Codex: turn repos on from Codex sessions too, if its sandbox ever allows .git writes
 - [ ] On everywhere: skip a gitignored AGENTS.md or CLAUDE.md in the notes commit instead of failing and leaving the other note staged
@@ -31,5 +33,7 @@
 - [ ] Agents: click through Install on a built-in in the browser (the route is checked, the form is not)
 - [ ] Reports: /api/runs/cards runs several git commands per card on every poll, so many old run records slow it down
 - [ ] Agents: a Codex agent whose effort is outside low..max (such as minimal) can't be started from the app
+- [ ] Agents and On everywhere: use CLAUDE_CONFIG_DIR for user settings.json in agents.ts and everywhere.ts
 - [x] Reports: the fix report paragraph is written twice, in server/cards.ts (OUTCOME_ASK) and in the Fix task in src/Runs.tsx
 - [ ] Setup: a quoted TOML value with an unknown backslash escape in config.toml or a Codex agent file makes /api/setup fail for the whole repo view, since toml() throws; the Agents page already shows such a file read-only
+- [ ] Setup: deduplicate Codex user skills found in both ~/.agents/skills and ~/.codex/skills so React keys stay unique

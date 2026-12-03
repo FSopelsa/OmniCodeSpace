@@ -7,6 +7,7 @@ import type { PlanUsage } from '../server/used.ts'
 import { OUTCOME_ASK } from '../server/outcome.ts'
 import { SCOPE, fullName, keyOf, toolOf, versionOf, whereOf } from './agents.ts'
 import { RunReportReader } from './ReportReader.tsx'
+import { confirmRunRemoval } from './run-actions.ts'
 import { Lamp, ago, button, clock, modelName, post, primary, useJson } from './ui.tsx'
 
 type Repo = { name: string; path: string }
@@ -253,11 +254,11 @@ export function RunPanel({ id, onClose, onSent, onOpen }: { id: string; onClose:
   const { data: review } = useJson<Review>(over ? `/api/runs/review?id=${encodeURIComponent(id)}` : null)
   const { data: usage, error: usageError } = useJson<PlanUsage | null>(over ? `/api/runs/usage?id=${encodeURIComponent(id)}` : null)
   const act = (path: string, body: object) => post(path, { id, ...body }).catch((e) => setError(e.message))
-  const remove = () => post('/api/runs/remove', { id }).then(onClose, (e) => setError(e.message))
   const send = (r: Run) => post('/api/orders/send', { repo: r.repo, branch: r.branch }).then(() => (setSent('Sent.'), onSent?.()), (e) => setSent(e.message))
 
   if (gone) return <aside className="border-t border-rule p-5 lg:border-t-0 lg:border-l">This run is no longer listed. Its branch is still there.</aside>
   if (!run) return <aside className="border-t border-rule p-5 text-ink-2 lg:border-t-0 lg:border-l">Connecting to the run</aside>
+  const remove = () => confirmRunRemoval(run.worktree, () => post('/api/runs/remove', { id }).then(onClose, (e) => setError(e.message)))
   return (
     <aside className="min-h-0 min-w-0 border-t border-rule bg-sheet p-5 lg:overflow-y-auto lg:border-t-0 lg:border-l" aria-label="Run">
       <div className="flex items-start gap-2">
