@@ -149,6 +149,19 @@ test('a run can use an existing branch, another folder, and a callback that ends
   await assert.rejects(startRun(repo, { tool: 'Claude Code', task: 'Fix', after: run.id }, address(), fake('quick')), /order/)
 })
 
+test('branches claude/a-b and claude/a/b get folders of their own, and a later run uses its branch folder again', async () => {
+  await git(repo, 'branch', 'claude/a-b')
+  await git(repo, 'branch', 'claude/a/b')
+  const runs: Run[] = []
+  for (const branch of ['claude/a-b', 'claude/a/b', 'claude/a/b']) {
+    const run = await startRun(repo, { tool: 'Claude Code', task: 'x', branch }, address(), fake('quick'))
+    runs.push(await until(run.id, (r) => r.status === 'finished'))
+  }
+  assert.notEqual(runs[1].worktree, runs[0].worktree)
+  assert.equal(runs[2].worktree, runs[1].worktree)
+  assert.equal(await git(runs[1].worktree, 'branch', '--show-current'), 'claude/a/b')
+})
+
 test('a headless Claude run persists observed five-hour and weekly usage', async () => {
   const originalKey = process.env.ANTHROPIC_API_KEY
   delete process.env.ANTHROPIC_API_KEY

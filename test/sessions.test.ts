@@ -105,6 +105,19 @@ test('matches session folders to the most specific known worktree', () => {
   assert.equal(worktreeFor('C:/Work/Shop-web', [main, linked]), undefined)
 })
 
+test('reads Claude Code chats from CLAUDE_CONFIG_DIR when it is set', async () => {
+  const config = mkdtempSync(join(tmpdir(), 'omni-config-'))
+  after(() => rmSync(config, { recursive: true, force: true }))
+  mkdirSync(join(config, 'projects', 'shop'), { recursive: true })
+  writeFileSync(join(config, 'projects', 'shop', 'moved.jsonl'), jsonl([reply('m1', '2026-11-01T10:00:00Z')]))
+  process.env.CLAUDE_CONFIG_DIR = config
+  try {
+    assert.deepEqual((await allSessions(join(home, 'nobody'))).map((s) => s.log), [join(config, 'projects', 'shop', 'moved.jsonl')])
+  } finally {
+    delete process.env.CLAUDE_CONFIG_DIR
+  }
+})
+
 test('reads plan usage from the newest Codex log and the Claude widget file', async () => {
   const plan = mkdtempSync(join(tmpdir(), 'omni-plan-'))
   after(() => rmSync(plan, { recursive: true, force: true }))

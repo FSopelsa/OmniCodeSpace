@@ -6,7 +6,7 @@ import type { Session } from '../server/sessions.ts'
 
 export const DAY = 86_400_000
 export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-const midnight = (t: number) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() }
+export const midnight = (t: number) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() }
 const monday =(t: number) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)).getTime() }
 
 // Uncached tokens are the ones billed at full price: input, cache writes and output. Subagents count, as their tokens are spent too.

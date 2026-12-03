@@ -7,10 +7,10 @@
 - [x] Push gate: also catch GitHub MCP push tools, not just shell commands (docs/audit-2026-11-06.md #1)
 - [x] Say in README and runs.ts that local programs can read the page token (audit #2)
 - [x] Orders: stop two overlapping checks from starting two questions at once (audit #3)
-- [ ] Honour CLAUDE_CONFIG_DIR for the session list and "What agents can touch" (sessions.ts, setup.ts), not only Plan left (audit #4, wider in 2026-11-09 audit #5)
+- [x] Honour CLAUDE_CONFIG_DIR for the session list and "What agents can touch" (sessions.ts, setup.ts), not only Plan left (audit #4, wider in 2026-11-09 audit #5)
 - [x] Share one pushError helper between orders.ts and todo.ts (audit #5)
-- [ ] Keep one midnight() in datasets.ts and import it in Data.tsx (2026-11-09 audit #6)
-- [ ] Order branches claude/a-b and claude/a/b get the same worktree folder, so the second run fails
+- [x] Keep one midnight() in datasets.ts and import it in Data.tsx (2026-11-09 audit #6)
+- [x] Order branches claude/a-b and claude/a/b get the same worktree folder, so the second run fails
 - [x] Template editor in Omni: create, edit and delete a project's .omni/templates from the app, with a reminder to commit, like the To-do view
 - [x] Data tab: show ponytail's band tasks (cost, turns, agent time, tokens, reuse, tests) per project
 - [ ] Orders: show SSH-signed commits as signed but unchecked, since git reports them as N without an allowed-signers file
@@ -31,5 +31,5 @@
 - [ ] Agents: click through Install on a built-in in the browser (the route is checked, the form is not)
 - [ ] Reports: /api/runs/cards runs several git commands per card on every poll, so many old run records slow it down
 - [ ] Agents: a Codex agent whose effort is outside low..max (such as minimal) can't be started from the app
-- [ ] Reports: the fix report paragraph is written twice, in server/cards.ts (OUTCOME_ASK) and in the Fix task in src/Runs.tsx
+- [x] Reports: the fix report paragraph is written twice, in server/cards.ts (OUTCOME_ASK) and in the Fix task in src/Runs.tsx
 - [ ] Setup: a quoted TOML value with an unknown backslash escape in config.toml or a Codex agent file makes /api/setup fail for the whole repo view, since toml() throws; the Agents page already shows such a file read-only

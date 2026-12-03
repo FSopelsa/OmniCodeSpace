@@ -3,13 +3,12 @@ import type { BandTask } from '../server/band.ts'
 import type { Commit } from '../server/git.ts'
 import type { Session } from '../server/sessions.ts'
 import { Chart } from './Chart.tsx'
-import { DAY, DAYS, activityByHour, commitsByWeek, taskRows, tokensByDay } from './datasets.ts'
+import { DAY, DAYS, activityByHour, commitsByWeek, midnight, taskRows, tokensByDay } from './datasets.ts'
 import { count, useJson } from './ui.tsx'
 
 const RANGES = [[7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days'], [0, 'All time']] as const
 const WEEK = 7 * DAY
 const date = (t: number) => new Date(t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
-const midnight = (t: number) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() }
 const minutes = (m: number) => count(Math.round(m))
 
 // Bars sit in the middle of their day or week, at most 24px wide.
