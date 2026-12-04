@@ -110,6 +110,7 @@ function Agents({ defs, runs }: { defs: AgentDef[]; runs: Session[] }) {
 
 function Scope({ setup }: { setup: Setup }) {
   const { claude, codex } = setup
+  const codexConfigUnreadable = codex.userConfigUnreadable || codex.project === 'unreadable'
   const rule = (label: string, items: string[]) => items.length > 0 && <dd className="break-all">{label}: {items.join(', ')}</dd>
   return (
     <>
@@ -133,11 +134,13 @@ function Scope({ setup }: { setup: Setup }) {
       </div>
       <h3 className="mt-3 font-semibold">Codex</h3>
       <dl className="text-sm text-ink-2">
-        <dd>Sandbox: {codex.sandbox || 'not set, so Codex picks its default'}</dd>
-        <dd>Asks for approval: {codex.approval || 'not set'}</dd>
-        {codex.network && <dd>Network inside the sandbox: {codex.network === 'true' ? 'on' : 'off'}</dd>}
-        <dd>This project: {codex.trust || 'not trusted yet'}</dd>
-        {codex.project === 'ignored' && <dd>This project's .codex/config.toml is ignored until Codex trusts the project.</dd>}
+        {codex.userConfigUnreadable && <dd role="status">Your .codex/config.toml could not be read.</dd>}
+        {codex.project === 'unreadable' && <dd role="status">This project's .codex/config.toml could not be read.</dd>}
+        <dd>Sandbox: {codexConfigUnreadable ? 'unknown' : codex.sandbox || 'not set, so Codex picks its default'}</dd>
+        <dd>Asks for approval: {codexConfigUnreadable ? 'unknown' : codex.approval || 'not set'}</dd>
+        {!codexConfigUnreadable && codex.network && <dd>Network inside the sandbox: {codex.network === 'true' ? 'on' : 'off'}</dd>}
+        <dd>This project: {codex.userConfigUnreadable ? 'trust unknown' : codex.trust || 'not trusted yet'}</dd>
+        {codex.project === 'ignored' && !codex.userConfigUnreadable && <dd>This project's .codex/config.toml is ignored until Codex trusts the project.</dd>}
       </dl>
       <div className="space-y-1 text-sm">
         <Names items={codex.mcp} label="MCP servers" />

@@ -178,6 +178,29 @@ test('install writes both tools and refuses a taken name', async () => {
   await assert.rejects(installAgent('nobody', { scope: 'user' }, ['Codex'], other), /No agent with that name there/)
 })
 
+test('user Claude agents, plugins and defaults use CLAUDE_CONFIG_DIR', async (t) => {
+  const config = join(work, 'alternate-claude')
+  const settings = join(config, 'settings.json')
+  const originalSettings = readFileSync(join(home, '.claude', 'settings.json'), 'utf8')
+  const previous = process.env.CLAUDE_CONFIG_DIR
+  t.after(() => {
+    if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR
+    else process.env.CLAUDE_CONFIG_DIR = previous
+  })
+  process.env.CLAUDE_CONFIG_DIR = config
+  put(settings, { enabledPlugins: { 'p@market': true } })
+  put(join(config, 'plugins', 'installed_plugins.json'), { plugins: { 'p@market': [{ scope: 'user', installPath: plugin }] } })
+  const where = { scope: 'user', name: 'alternate' } as const
+  const made = await createAgent(where, [{ tool: 'Claude Code', fields }], home)
+  assert.equal(made.claude?.file, join(config, 'agents', 'alternate.md'))
+  await setDefault(where, true, '', home)
+  const all = await markDefaults(await listAgents([repo], home), [repo], home)
+  assert.deepEqual(all.find((agent) => agent.name === 'alternate')?.defaultIn, [''])
+  assert.ok(all.some((agent) => agent.scope === 'plugin' && agent.name === 'helper'))
+  assert.equal(JSON.parse(readFileSync(settings, 'utf8')).agent, 'alternate')
+  assert.equal(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'), originalSettings)
+})
+
 test('a plugin agent can be saved', async () => {
   const where = { scope: 'plugin', plugin: 'p', name: 'helper' } as const
   const helper = await findAgent(where, home)

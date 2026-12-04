@@ -114,6 +114,17 @@ export function toml(text: string) {
   return tables
 }
 
+function setupToml(text: string) {
+  try {
+    const config = toml(text)
+    for (const name of config.keys()) keyPath(name)
+    return config
+  } catch (error) {
+    if (error instanceof SyntaxError) return null
+    throw error
+  }
+}
+
 const tablesOf = (config: Map<string, Record<string, string>>, first: string) =>
   [...config].map(([name, values]) => ({ path: keyPath(name), values })).filter((t) => t.path.length === 2 && t.path[0] === first)
 
@@ -147,12 +158,13 @@ export async function claudeAgents(dir: string, from: string, prefix = ''): Prom
 
 export async function codexAgents(dir: string, from: string): Promise<AgentDef[]> {
   const files = (await readdir(dir).catch(() => [])).filter((f) => f.endsWith('.toml'))
-  return Promise.all(
+  return (await Promise.all(
     files.map(async (f) => {
-      const t = toml(await readText(join(dir, f))).get('')!
+      const t = setupToml(await readText(join(dir, f)))?.get('')
+      if (!t) return null
       return { tool: 'Codex', name: t.name || basename(f, '.toml'), from, file: join(dir, f), description: t.description ?? '', model: t.model ?? '', effort: t.model_reasoning_effort ?? '', tools: [], sandbox: t.sandbox_mode ?? '', instructions: t.developer_instructions ?? '' } as AgentDef
     }),
-  )
+  )).filter((agent) => agent !== null)
 }
 
 // Plugins come with their own agents, skills and MCP servers, so they count for both questions: who's here, and what they can touch.
@@ -199,10 +211,10 @@ export async function defaults(home = homedir()) {
   // Claude Code keeps effort per full model id, such as claude-opus-5-5, while model is often an alias such as opus.
   // shortcut: an alias takes the last id in sort order that names it, which can miss when two versions of one model both have an effort.
   const id = Object.keys(claude.modelSettings ?? {}).filter((k) => k === model || k.startsWith(`claude-${model}-`)).sort().at(-1)
-  const codex = toml(await readText(join(home, '.codex', 'config.toml'))).get('')!
+  const codex = setupToml(await readText(join(home, '.codex', 'config.toml')))?.get('')
   return {
     'Claude Code': { model, effort: String((id && claude.modelSettings[id]?.effortLevel) || claude.effortLevel || '') },
-    Codex: { model: codex.model ?? '', effort: codex.model_reasoning_effort ?? '' },
+    Codex: { model: codex?.model ?? '', effort: codex?.model_reasoning_effort ?? '' },
   }
 }
 
@@ -241,12 +253,19 @@ export async function setup(repo: string, home = homedir(), managed = MANAGED) {
     }),
   )
 
-  const codexConfig = toml(await readText(join(home, '.codex', 'config.toml')))
+  const userConfig = setupToml(await readText(join(home, '.codex', 'config.toml')))
+  const codexConfig = userConfig ?? toml('')
   const trust = tablesOf(codexConfig, 'projects').find((t) => normal(t.path[1]) === normal(repo))?.values.trust_level ?? ''
   // Codex applies a project's own config only once you trust the project.
   const projectText = await readText(join(repo, '.codex', 'config.toml'))
-  const codexProject = toml(trust === 'trusted' ? projectText : '')
+  const projectConfig = setupToml(trust === 'trusted' ? projectText : '')
+  const codexProject = projectConfig ?? toml('')
   const codexTop = { ...codexConfig.get(''), ...codexProject.get('') }
+  const codexSkills = (await Promise.all([
+    skillsIn(join(repo, '.agents', 'skills'), 'project'),
+    skillsIn(join(home, '.agents', 'skills'), 'user'),
+    skillsIn(join(home, '.codex', 'skills'), 'user'),
+  ])).flat()
 
   const agents = (
     await Promise.all([
@@ -277,9 +296,10 @@ export async function setup(repo: string, home = homedir(), managed = MANAGED) {
       approval: codexTop.approval_policy ?? '',
       network: (codexProject.get('sandbox_workspace_write') ?? codexConfig.get('sandbox_workspace_write'))?.network_access ?? '',
       trust,
-      project: (projectText ? (trust === 'trusted' ? 'applied' : 'ignored') : '') as 'applied' | 'ignored' | '',
+      userConfigUnreadable: userConfig === null,
+      project: !projectConfig ? 'unreadable' : projectText ? (trust === 'trusted' ? 'applied' : 'ignored') : '',
       mcp: [...tablesOf(codexConfig, 'mcp_servers').map((t) => ({ name: t.path[1], from: 'user config' })), ...tablesOf(codexProject, 'mcp_servers').map((t) => ({ name: t.path[1], from: 'project config' }))],
-      skills: (await Promise.all([skillsIn(join(repo, '.agents', 'skills'), 'project'), skillsIn(join(home, '.agents', 'skills'), 'user'), skillsIn(join(home, '.codex', 'skills'), 'user')])).flat(),
+      skills: [...new Map(codexSkills.map((skill) => [`${skill.from}:${skill.name}`, skill])).values()],
       plugins: tablesOf(codexConfig, 'plugins').filter((t) => t.values.enabled === 'true').map((t) => t.path[1]),
     },
   }

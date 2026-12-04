@@ -329,6 +329,25 @@ test('setup leaves a settings file that is not valid JSON alone', async () => {
 })
 
 const EVENTS = ['UserPromptSubmit', 'PermissionRequest', 'Notification', 'Stop', 'StopFailure']
+test('hook setup, detection and removal use CLAUDE_CONFIG_DIR', async (t) => {
+  const home = join(work, 'alternate-home')
+  const config = join(work, 'alternate-claude')
+  const settings = join(config, 'settings.json')
+  const previous = process.env.CLAUDE_CONFIG_DIR
+  t.after(() => {
+    if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR
+    else process.env.CLAUDE_CONFIG_DIR = previous
+  })
+  process.env.CLAUDE_CONFIG_DIR = config
+  assert.ok((await install('FSopelsa', home)).changed.includes(settings))
+  assert.equal(installedOwner(home), 'FSopelsa')
+  assert.deepEqual((await installEvents(home)).changed, [settings])
+  assert.equal(eventsOn(home), true)
+  assert.deepEqual((await removeEvents(home)).changed, [settings])
+  assert.equal(eventsOn(home), false)
+  assert.throws(() => readFileSync(join(home, '.claude', 'settings.json')), { code: 'ENOENT' })
+})
+
 const settingsIn = (home: string) => JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'))
 const commandsOf = (groups: any[] = []): string[] => groups.flatMap((group) => group.hooks.map((hook: any) => hook.command))
 
