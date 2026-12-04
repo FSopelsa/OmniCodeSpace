@@ -274,6 +274,10 @@ Each project has one to-do list, `TODO.md` at its root, shared through git like 
 - Remote URLs are shown without any login they contain.
 - Briefs go into the agent's conversation, so whichever model provider that tool uses receives them, as it does everything else in the session.
 
+## Read-only copy on GitHub Pages
+
+`.github/workflows/pages.yml` publishes Tracks, Map, To-do and Data for this repo, without a server. On each push to `main`, and once a day, it runs `npm run snapshot`, which writes those views as JSON files from a full checkout, then builds the app with `VITE_STATIC=1`. The copy has no sessions, runs or agents, and nothing in it can be changed. It is public: it shows commit messages, authors, `TODO.md` and the file and dependency counts on the Map. To turn it on, set **Settings > Pages > Source** to **GitHub Actions**.
+
 ## Checks
 
 ```bash

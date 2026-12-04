@@ -151,7 +151,7 @@ function orderBranch(branch: unknown) {
   return branch
 }
 
-async function route(url: URL) {
+export async function route(url: URL) {
   const path = url.searchParams.get('path')
   switch (url.pathname) {
     case '/repos': {

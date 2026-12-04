@@ -4,20 +4,24 @@ import { isLive, sessionLamp } from './lamp.ts'
 
 export { isLive, sessionLamp }
 
+// The Pages build reads JSON files made by server/snapshot.ts instead of asking a server.
+export const STATIC = Boolean(import.meta.env.VITE_STATIC)
+const snapshot = (url: string) => `${import.meta.env.BASE_URL}snapshot/${new URL(url, 'http://x').pathname.replace('/api/', '').replaceAll('/', '-')}.json`
+
 export function useJson<T>(url: string | null, every = 0) {
   const [state, setState] = useState<{ url?: string; data?: T; error?: string }>({})
   useEffect(() => {
     if (!url) return
     let alive = true
     const load = () =>
-      fetch(url)
+      fetch(STATIC ? snapshot(url) : url)
         .then(async (r) => {
           const body = await r.json()
           if (alive) setState(r.ok ? { url, data: body } : { url, error: body.error })
         })
-        .catch(() => alive && setState({ url, error: 'The local server is not responding. Start it with npm run dev.' }))
+        .catch(() => alive && setState({ url, error: STATIC ? 'Not part of this read-only copy.' : 'The local server is not responding. Start it with npm run dev.' }))
     load()
-    const timer = every ? setInterval(load, every) : undefined
+    const timer = every && !STATIC ? setInterval(load, every) : undefined
     return () => {
       alive = false
       clearInterval(timer)
@@ -49,6 +53,7 @@ export function Lamp({ on, state = on ? 'run' : 'off', label }: { on?: boolean; 
 // Writes carry the token that the dev server put into the page, so other sites and processes can't start or approve anything.
 const token = () => document.querySelector<HTMLMetaElement>('meta[name="omni-token"]')?.content ?? ''
 export async function post<T = unknown>(url: string, body: unknown): Promise<T> {
+  if (STATIC) throw new Error('This is a read-only copy. Run OmniCodeSpace on your PC to make changes.')
   const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-omni-token': token() }, body: JSON.stringify(body) })
   const json = await r.json()
   if (!r.ok) throw new Error(json.error)

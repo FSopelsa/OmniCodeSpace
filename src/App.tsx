@@ -15,7 +15,7 @@ import { StartDialog } from './Runs.tsx'
 import { TodoView } from './Todo.tsx'
 import { Tracks } from './Tracks.tsx'
 import { AgentInfo, Names, agentRows, usedHere } from './parts.tsx'
-import { LAMP_LABEL, Lamp, THEMES, ago, applyTheme, busiest, button, count, modelName, post, primary, savedTheme, sessionLamp, sessionName, useJson, type Theme } from './ui.tsx'
+import { LAMP_LABEL, Lamp, THEMES, ago, applyTheme, busiest, button, count, modelName, post, primary, savedTheme, sessionLamp, sessionName, STATIC, useJson, type Theme } from './ui.tsx'
 
 type Summary = { name: string; path: string; branch: string; last: string; changed: number; state: State }
 type Detail = Summary & {
@@ -299,14 +299,14 @@ function RepoView({ path, override, onState }: { path: string; override?: State;
           <span className="text-ink-2">
             {repo.branch || 'detached'}{repo.changed > 0 && `, ${repo.changed} uncommitted ${repo.changed === 1 ? 'file' : 'files'}`}
           </span>
-          <Placement path={repo.path} state={override ?? repo.state} onState={onState} />
+          {!STATIC && <Placement path={repo.path} state={override ?? repo.state} onState={onState} />}
         </div>
         {repo.commits.length === 0 ? (
           <p className="bg-panel p-5">This repo has no commits yet. Tracks appear after the first commit.</p>
         ) : (
           <Tracks commits={repo.commits} sessions={repo.sessions.filter((s) => !s.parent)} seen={brief?.seen || undefined} fresh={brief?.shas ?? []} selected={sha} onSelect={setSha} />
         )}
-        <CatchUp repo={repo} agent={agent} typed={typed} onType={setTyped} data={brief} error={briefError} />
+        {!STATIC && <CatchUp repo={repo} agent={agent} typed={typed} onType={setTyped} data={brief} error={briefError} />}
         <table className="mx-5 my-3 w-[calc(100%-2.5rem)] border-collapse">
           <tbody>
             {repo.commits.slice(0, 40).map((c) => (
@@ -357,6 +357,8 @@ function PlanLeft() {
 }
 
 const VIEWS = { tracks: 'Tracks', roster: 'Roster', agents: 'Agents', map: 'Map', todo: 'To-do', data: 'Data' } as const
+// The Pages copy has no sessions, runs or agents to show, so those views stay out.
+const SHOWN = Object.entries(VIEWS).filter(([key]) => !STATIC || !['roster', 'agents'].includes(key))
 
 export function App() {
   const { data, error } = useJson<{ roots: string[]; repos: Summary[] }>('/api/repos', 30000)
@@ -387,7 +389,7 @@ export function App() {
       <header className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-rule bg-sheet px-4 py-2 sm:px-5">
         <b className="text-lg font-extrabold tracking-tight">OmniCodeSpace</b>
         <nav aria-label="Views" className="flex w-full flex-wrap gap-0.5 sm:w-auto sm:gap-1">
-          {Object.entries(VIEWS).map(([key, label]) => (
+          {SHOWN.map(([key, label]) => (
             <button key={key} onClick={() => {
               if (key !== 'map') setMapWorktree(undefined)
               setView(key as keyof typeof VIEWS)
@@ -398,7 +400,7 @@ export function App() {
         </nav>
         <PlanLeft />
         {waiting > 0 && <button onClick={() => setView('roster')} className={`${primary} ml-auto`}>Needs you · {waiting}</button>}
-        <button onClick={() => (setStartWith(undefined), setStarting(true))} disabled={!repos.length} className={`${button} ${waiting > 0 ? '' : 'ml-auto'}`}>Start an agent</button>
+        {!STATIC && <button onClick={() => (setStartWith(undefined), setStarting(true))} disabled={!repos.length} className={`${button} ${waiting > 0 ? '' : 'ml-auto'}`}>Start an agent</button>}
         <label className="flex items-center gap-2 text-sm font-semibold">
           Theme
           <select
@@ -457,10 +459,10 @@ export function App() {
               </li>
             ))}
           </ul>
-          <details className="mt-3 border-t border-rule pt-2">
+          {!STATIC && <details className="mt-3 border-t border-rule pt-2">
             <summary className="cursor-pointer rounded-sm text-sm font-semibold">This PC settings</summary>
             <Everywhere />
-          </details>
+          </details>}
         </nav>
         {!current ? <div /> : view === 'map' ? <MapView key={`${current}:${mapWorktree ?? ''}`} path={current} initialWorktree={mapWorktree} /> : view === 'todo' ? <TodoView key={current} path={current} /> : view === 'data' ? <DataView key={current} path={current} /> : <RepoView key={current} path={current} override={turned[current]} onState={(s) => setTurned((all) => ({ ...all, [current]: s }))} />}
       </div>

@@ -9,7 +9,8 @@
     "dev": "vite",
     "check": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
-    "omni": "node server/cli.ts"
+    "omni": "node server/cli.ts",
+    "snapshot": "node server/snapshot.ts"
   },
   "dependencies": {
     "@fontsource-variable/overpass": "^5.3.0",
