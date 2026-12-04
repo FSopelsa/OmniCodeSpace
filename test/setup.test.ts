@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
@@ -135,6 +135,24 @@ test('managed settings are read, and an untrusted project config is left out', a
   assert.equal(trusted.codex.sandbox, 'danger-full-access')
   assert.equal(trusted.codex.project, 'applied')
   assert.equal((await setup(repo, home, managed)).codex.project, '')
+})
+
+test('CLAUDE_CONFIG_DIR replaces ~/.claude and ~/.claude.json', async () => {
+  const config = join(work, 'config')
+  cpSync(join(home, '.claude'), config, { recursive: true })
+  cpSync(join(home, '.claude.json'), join(config, '.claude.json'))
+  const expected = await setup(repo, home)
+  put(join(config, 'agents', 'mine.md'), '---\nname: mine\n---\n')
+  process.env.CLAUDE_CONFIG_DIR = config
+  try {
+    const moved = await setup(repo, join(work, 'nobody'))
+    assert.deepEqual(moved.claude, expected.claude)
+    assert.deepEqual(moved.agents.filter((a) => a.tool === 'Claude Code').map((a) => a.name), ['builder', 'mine', 'helper:reviewer'])
+    put(join(config, 'settings.json'), { model: 'opus' })
+    assert.equal((await defaults(join(work, 'nobody')))['Claude Code'].model, 'opus')
+  } finally {
+    delete process.env.CLAUDE_CONFIG_DIR
+  }
 })
 
 test('defaults name the model and effort, matching an alias to its full model id', async () => {

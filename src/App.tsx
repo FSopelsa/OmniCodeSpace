@@ -5,8 +5,12 @@ import type { Card } from '../server/cards.ts'
 import type { Commit, Worktree } from '../server/git.ts'
 import type { Limits, Session } from '../server/sessions.ts'
 import type { AgentDef, Named, Setup } from '../server/setup.ts'
+import type { Run } from '../server/runs.ts'
 import { AgentsView } from './Agents.tsx'
+import { cardAlerts, chatAlerts, orderAlerts, runAlerts } from './alerts.ts'
+import { NotifySwitch, useNotify, useNotifySetting } from './Notify.tsx'
 import { needsYou } from './Reports.tsx'
+import type { RosterSession } from './roster.ts'
 import { DataView } from './Data.tsx'
 import { MapView } from './Map.tsx'
 import { useOrders } from './Orders.tsx'
@@ -343,7 +347,7 @@ function PlanLeft() {
   const tool = (name: string, l: Limits | null, missing: string) => (
     <span title={l ? l.windows.map((w) => `${span(w.minutes)} resets ${w.resets ? resetTime(w.resets) : 'at an unknown time'}`).join('. ') : missing}>
       <b>{name}</b>{' '}
-      {l ? l.windows.map((w) => `${span(w.minutes)} ${w.resets && w.resets < now ? '—' : `${Math.round(100 - w.used)}%`}`).join(' · ') : 'no reading'}
+      {l ? l.windows.map((w) => `${span(w.minutes)} ${w.resets && w.resets < now ? 'â€”' : `${Math.round(100 - w.used)}%`}`).join(' Â· ') : 'no reading'}
       {l && now - Date.parse(l.at) / 1000 > 3600 && <span className="text-ink-2">, {ago(l.at)}</span>}
     </span>
   )
@@ -375,8 +379,22 @@ export function App() {
   const [turned, setTurned] = useState<Record<string, State>>({})
   const orders = useOrders()
   // Review cards that are new or need you, shown on the Agents tab, where Reports lives.
-  const reports = needsYou(useJson<Card[]>('/api/runs/cards', 30_000).data ?? [])
+  const cards = useJson<Card[]>('/api/runs/cards', 30_000).data
+  const reports = needsYou(cards ?? [])
   const waiting = orders.data?.orders.filter((o) => o.state === 'open' || o.state === 'ready').length ?? 0
+  // The header watches chats and runs too, so notifications come from any tab. Only fetched while they're on.
+  const notify = useNotifySetting()
+  const chats = useJson<{ sessions: RosterSession[] }>(notify.on ? '/api/roster' : null, 15_000).data
+  const runs = useJson<Run[]>(notify.on ? '/api/runs' : null, 15_000).data
+  useNotify(
+    notify.on,
+    { chats: chats && chatAlerts(chats.sessions), runs: runs && runAlerts(runs), orders: orders.data && orderAlerts(orders.data.orders), cards: cards && cardAlerts(cards) },
+    (alert) => {
+      setMapWorktree(undefined)
+      setView(alert.open.view)
+      if (alert.open.run) setRun(alert.open.run)
+    },
+  )
   const repos = (data?.repos ?? []).map((r) => ({ ...r, state: turned[r.path] ?? r.state })).sort((a, b) => b.last.localeCompare(a.last))
   const current = path ?? repos[0]?.path
   const pickProject = (project: string) => {
@@ -394,13 +412,15 @@ export function App() {
               if (key !== 'map') setMapWorktree(undefined)
               setView(key as keyof typeof VIEWS)
             }} aria-current={view === key ? 'page' : undefined} className={`min-h-8 rounded-lg px-1.5 py-1 font-semibold sm:px-2.5 ${view === key ? 'bg-ink text-sheet' : 'hover:bg-panel'}`}>
-              {label}{key === 'agents' && reports > 0 && ` · ${reports}`}
+              {label}{key === 'agents' && reports > 0 && ` Â· ${reports}`}
             </button>
           ))}
         </nav>
         <PlanLeft />
-        {waiting > 0 && <button onClick={() => setView('roster')} className={`${primary} ml-auto`}>Needs you · {waiting}</button>}
+        {waiting > 0 && <button onClick={() => setView('roster')} className={`${primary} ml-auto`}>Needs you Â· {waiting}</button>}
         {!STATIC && <button onClick={() => (setStartWith(undefined), setStarting(true))} disabled={!repos.length} className={`${button} ${waiting > 0 ? '' : 'ml-auto'}`}>Start an agent</button>}
+
+        <NotifySwitch {...notify} />
         <label className="flex items-center gap-2 text-sm font-semibold">
           Theme
           <select

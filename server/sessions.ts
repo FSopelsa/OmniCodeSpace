@@ -27,6 +27,8 @@ export type Session = {
   turnOver: boolean
   // True when a hook event says the chat waits on a permission prompt or a question, which the log can't show.
   asking?: boolean
+  // Started with claude -p, as Omni's runs are. The run says when it needs you, not the chat.
+  headless?: boolean
   // The newest user or assistant entry. Hook output and system notes are logged too, but they don't mean the chat moved on.
   said?: string
   // The plan usage Codex logged most recently in this session.
@@ -78,6 +80,7 @@ export async function readClaude(file: string): Promise<Session> {
     if (e.timestamp) track(s, e.timestamp)
     if ((e.type === 'user' || e.type === 'assistant') && e.timestamp > (s.said ?? '')) s.said = e.timestamp
     if (e.cwd) s.cwd = e.cwd
+    if (e.entrypoint === 'sdk-cli') s.headless = true
     if (e.gitBranch) s.branch = e.gitBranch
     if (e.type === 'custom-title' && e.customTitle) s.title = e.customTitle
     if (e.type === 'agent-name' && e.agentName) s.title ||= e.agentName
@@ -162,6 +165,9 @@ async function codexTitles(home: string) {
 }
 
 // What the last scan found: log files, and how many gave no session, which may mean a tool changed its log format.
+// Claude Code keeps its settings, chats and .claude.json in CLAUDE_CONFIG_DIR when it is set.
+export const claudeDir = (home: string) => process.env.CLAUDE_CONFIG_DIR || join(home, '.claude')
+
 export let lastScan = { files: 0, unread: 0 }
 
 // Logs reach megabytes, so a file is only parsed again once it has changed.
@@ -178,7 +184,7 @@ export async function allSessions(home = homedir()) {
     cache.set(file, { stamp, session })
     return session
   }
-  const [claude, codex] = await Promise.all([jsonlFiles(join(home, '.claude', 'projects')), jsonlFiles(join(home, '.codex', 'sessions'))])
+  const [claude, codex] = await Promise.all([jsonlFiles(join(claudeDir(home), 'projects')), jsonlFiles(join(home, '.codex', 'sessions'))])
   // allSettled because a tool can delete or rotate a log between listing and reading it.
   const results = await Promise.allSettled([
     ...claude.map((f) => read(f, basename(dirname(f)) === 'subagents' ? readClaudeSubagent : readClaude)),
@@ -257,7 +263,7 @@ export const codexLimits = (sessions: Session[]) =>
 
 // TokenUsageTracker's status-line bridge keeps the latest Claude Code allowances here. Null when it isn't set up.
 export async function claudeLimits(home = homedir()): Promise<Limits | null> {
-  const file = join(process.env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'usage-widget', 'usage.json')
+  const file = join(claudeDir(home), 'usage-widget', 'usage.json')
   try {
     const data = JSON.parse(await readFile(file, 'utf8'))
     const at = new Date(data.received_at)

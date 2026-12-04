@@ -1,10 +1,11 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { OUTCOME_ASK, findings, parseOutcome, type Outcome } from './cards.ts'
+import { findings, parseOutcome, type Outcome } from './cards.ts'
+import { OUTCOME_ASK } from './outcome.ts'
 import { NO_HOOKS, REJECTED, failure, git, rev } from './git.ts'
 import { EFFORTS, NAME, claudeDefinition, findAgent, withInstructions, type Where } from './agents.ts'
 import { allSessions, claudeLimits, claudeStreamLimits, type Limits } from './sessions.ts'
@@ -313,11 +314,15 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
   } else if (opts.branch) {
     branch = opts.branch
     base = await git(repo, 'rev-parse', '--verify', `${opts.from ?? branch}^{commit}`)
-    worktree = `${repo}.worktrees/${branch.replaceAll('/', '-')}`
+    // claude/a-b and claude/a/b share a folder name, so a branch that finds it taken gets one named with a hash of the branch too.
+    const name = `${repo}.worktrees/${branch.replaceAll('/', '-')}`
+    const folders = [name, `${name}-${createHash('sha1').update(branch).digest('hex').slice(0, 6)}`]
     // An earlier run on this branch leaves its folder, which is used again.
-    const reuse = existsSync(worktree) && (await git(worktree, 'branch', '--show-current').catch(() => '')) === branch
+    let held = ''
+    for (const f of folders) if (!held && existsSync(f) && (await git(f, 'branch', '--show-current').catch(() => '')) === branch) held = f
+    worktree = held || (folders.find((f) => !existsSync(f)) ?? folders[1])
     // An existing branch is never reset, so its local commits can't be lost.
-    if (!reuse) await git(repo, ...NO_HOOKS, 'worktree', 'add', ...((await rev(repo, `refs/heads/${branch}`)) ? [worktree, branch] : ['-b', branch, worktree, base]))
+    if (!held) await git(repo, ...NO_HOOKS, 'worktree', 'add', ...((await rev(repo, `refs/heads/${branch}`)) ? [worktree, branch] : ['-b', branch, worktree, base]))
     // Fast-forward only: picks up what was pushed since, and fails rather than drop a local commit.
     await git(worktree, ...NO_HOOKS, 'merge', '--ff-only', '-q', base)
   } else {

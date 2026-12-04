@@ -4,8 +4,10 @@ import type { Order } from '../server/orders.ts'
 import type { Rating } from '../server/ratings.ts'
 import type { Line, Run, Tool } from '../server/runs.ts'
 import type { PlanUsage } from '../server/used.ts'
+import { OUTCOME_ASK } from '../server/outcome.ts'
 import { SCOPE, fullName, keyOf, toolOf, versionOf, whereOf } from './agents.ts'
 import { RunReportReader } from './ReportReader.tsx'
+import { confirmRunRemoval } from './run-actions.ts'
 import { Lamp, ago, button, clock, modelName, post, primary, useJson } from './ui.tsx'
 
 type Repo = { name: string; path: string }
@@ -23,8 +25,8 @@ export function StartDialog({ repos, current, order, after, agent, onClose, onSt
   const [tool, setTool] = useState<Tool>(order?.to ?? 'Claude Code')
   const [model, setModel] = useState(order?.model ?? '')
   // Deleting review.md once all is fixed keeps the report off the branch, and a later Review stops offering a fix.
-  // The last paragraph is the report the server reads for the review card. server/cards.ts asks Check for the same.
-  const [task, setTask] = useState(after ? 'Fix the findings in review.md, most severe first. Don\'t commit review.md. Delete it once every finding is fixed.\n\nEnd with one line per finding in review.md, using its number: `#2 fixed in <short sha>`, or `#3 not fixed: <one-line reason>`. Use "fixed in" only for a commit you made or checked.' : '')
+  // The last paragraph is the report the server reads for the review card. Check asks for the same.
+  const [task, setTask] = useState(after ? `Fix the findings in review.md, most severe first. Don't commit review.md. Delete it once every finding is fixed.\n\n${OUTCOME_ASK}` : '')
   const [picked, setPicked] = useState(agent ? keyOf(agent) : after ? keyOf({ scope: 'built-in', name: 'bug-fixer' }) : '')
   const all = useJson<Agent[]>(order ? null : '/api/agents').data ?? []
   // Another project's agents can't run here.
@@ -252,11 +254,11 @@ export function RunPanel({ id, onClose, onSent, onOpen }: { id: string; onClose:
   const { data: review } = useJson<Review>(over ? `/api/runs/review?id=${encodeURIComponent(id)}` : null)
   const { data: usage, error: usageError } = useJson<PlanUsage | null>(over ? `/api/runs/usage?id=${encodeURIComponent(id)}` : null)
   const act = (path: string, body: object) => post(path, { id, ...body }).catch((e) => setError(e.message))
-  const remove = () => post('/api/runs/remove', { id }).then(onClose, (e) => setError(e.message))
   const send = (r: Run) => post('/api/orders/send', { repo: r.repo, branch: r.branch }).then(() => (setSent('Sent.'), onSent?.()), (e) => setSent(e.message))
 
   if (gone) return <aside className="border-t border-rule p-5 lg:border-t-0 lg:border-l">This run is no longer listed. Its branch is still there.</aside>
   if (!run) return <aside className="border-t border-rule p-5 text-ink-2 lg:border-t-0 lg:border-l">Connecting to the run</aside>
+  const remove = () => confirmRunRemoval(run.worktree, () => post('/api/runs/remove', { id }).then(onClose, (e) => setError(e.message)))
   return (
     <aside className="min-h-0 min-w-0 border-t border-rule bg-sheet p-5 lg:overflow-y-auto lg:border-t-0 lg:border-l" aria-label="Run">
       <div className="flex items-start gap-2">

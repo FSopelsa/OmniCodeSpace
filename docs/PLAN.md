@@ -91,8 +91,18 @@ Treating a chat as an agent is what makes this confusing today: chats end and lo
 | [Agent Trace](https://github.com/cursor/agent-trace) | Draft spec for marking which code came from AI | Follow it if attribution matters. Still an early RFC |
 | [Beads](https://github.com/steveyegge/beads) | MIT task graph for agents, on Dolt, synced through git | Use if you want a shared task queue. Adds a database |
 | [Agent Client Protocol](https://agentclientprotocol.com/) | Standard for clients to drive coding agents, JSON-RPC over stdio. Adapters exist for Claude and Codex | **The way to connect many LLMs properly**, see step 13. TypeScript SDK: `@agentclientprotocol/sdk`. Licence not checked |
+| [Herdr](https://herdr.dev) | Apache-2.0 Rust terminal workspace for agents: panes that keep running after you detach, working/blocked/idle per pane for about 25 agents, SSH machines in one window, a CLI and socket API, plugins | **Not needed for now** (decided 2026-12-02). Use it, don't rebuild it, if lasting terminals or other machines live are ever needed. See "Herdr (reference)" below |
 
 **Claude's own features.** [Remote Control](https://code.claude.com/docs/en/remote-control) is a window from your phone or browser into a session on your machine, so it's you controlling one session, not agents ordering each other. [Agent teams](https://code.claude.com/docs/en/agent-teams) let Claude sessions message each other through local files, but they're experimental and Claude-only. Cross-session messaging exists too, and the tool notes in this app say cloud sessions can receive messages but can't send any back yet. That is the gap git fills in step 11.
+
+## Herdr (reference)
+
+Checked on 2026-12-01 from Herdr's docs (version 0.9.5), not tried on this PC. **Decided 2026-12-02: not needed for now.** Of what Herdr has, only desktop notifications were wanted, and Omni builds those itself (see "Desktop notifications"). The terminal view in the page is Omni's own too.
+
+- **What it is:** a terminal workspace for agents. Panes keep running after you close the window, each pane shows working, blocked or idle for about 25 agents, SSH machines share one window, and plugins extend it. Native Windows support is generally available, with plugins still a preview there.
+- **If a need for it comes up:** use Herdr for terminals that must outlive Omni, for many kinds of agents, or for watching other machines live. Don't rebuild those. The persistent server, Windows terminal quirks, per-agent screen rules and SSH reconnects are where its months of work went.
+- **How Omni would drive it:** its CLI and socket API (named pipes on Windows) create workspaces and panes, read a pane's text, send input, wait until an agent is done or blocked, and subscribe to events. `herdr api schema --json` prints the schema. I found no raw output stream, so a Herdr pane couldn't be a full terminal in Omni's page, only a copy that refreshes.
+- **Before running it next to Omni:** check that `herdr integration install claude` and `codex` keep `omni enable`'s session-start hook and the event-log hooks. Herdr's socket answers any program run as you, so an agent in one pane can drive the others.
 
 ## GUI alternatives
 
@@ -532,12 +542,45 @@ Asked for on 2026-11-30: create, tweak and configure agents in the app, so that 
 
 **Part 3, next.** Extras include stats, live status, where an agent is available, what it can touch, try it, copy across tools or scopes, history and checks.
 
+### Terminal view in the page *(planned 2026-12-01)*
+
+Asked for on 2026-12-01: a real terminal inside Omni's page for runs Omni starts, so you can watch an agent, type to it and take over without leaving the browser. It's the one terminal piece worth building in Omni, because it doesn't have to outlive Omni and only runs Claude Code and Codex. Lasting terminals, SSH and other agents are out of scope (see "Herdr (reference)").
+
+- **What you see:** the Start dialog gets an **Interactive** choice. In the Roster, an interactive run's output panel is a terminal instead of today's readable lines. Headless runs don't change.
+- **How (my call):**
+  - **Server:** `node-pty` starts `claude` or `codex` without `-p` or `exec`, in the run's worktree, with the branch made as today. `@xterm/headless` keeps the screen on the server, so a reload or a second tab redraws it exactly (its serialize addon).
+  - **Page:** `@xterm/xterm` with its fit addon. Output comes over the run's existing SSE stream. Keys go back by POST with the page token, and the pty resizes with the panel. Switch to a WebSocket only if typing feels slow.
+  - **Lamps:** from the logs and hooks, as today, not from the screen.
+- **Push gate:** an interactive Claude Code doesn't get `claude -p`'s flags, so the run writes the gate hook into the worktree's `.claude/settings.local.json`, excluded from git. Interactive Codex keeps the network off.
+- **Not included:** the run ends when Omni's server stops, with its branch and folder kept as now. No SSH, no other agents.
+- **Safety:** typing is a write, so it needs the page token like other writes. Any program that can read the token can also type into the terminal (step 9's limit). The terminal shows everything the agent prints, including secrets it reads, and the server still listens only on `127.0.0.1`.
+- **Windows:** `node-pty` is a native module. Check whether its current release ships a Windows build for Node 24. If not, it needs Visual Studio's build tools (see Hurdles). Load it only when an interactive run starts, so Omni starts and works without it.
+- **Done when:** you start an interactive Claude Code run from the dialog, type a follow-up into it in the page, reload and see the same screen, and its push waits for Allow push.
+- **Size:** about a week (my estimate). `node-pty` and xterm.js are both MIT.
+
+### Desktop notifications *(planned 2026-12-02)*
+
+Asked for on 2026-12-02, after comparing with Herdr: tell me on the desktop when something needs me, so I don't have to watch the page. Lamps and **Needs you** only help while the page is in front of you.
+
+- **What notifies (my call).** One notification each time something changes into one of these states, never once per poll, and none for states that were already there when the page loaded:
+  - a chat's lamp turns amber ("Waiting for you"),
+  - a run started here waits for **Allow push**, or ends as finished or failed,
+  - a new order or report appears under **Needs you**.
+- **What it says.** The project, the agent or tool, and the state. Never prompt text, commands, file names or order text: notifications can show on the lock screen, and order text is untrusted input. Clicking one brings Omni's tab forward and opens that chat, run or order.
+- **How.** The browser's Notification API in the page, with no new dependency. `127.0.0.1` counts as a secure context, so it's allowed, and Edge or Chrome on Windows show them as Windows notifications. A **Notify me** switch in the header asks for permission on that click and is remembered per browser. The header has to watch the chats too, not only the Roster, so this works from any tab.
+- **Codex chats:** they notify when their lamp turns amber, which needs the Codex `notify` events in `TODO.md`. Until then, only their runs started here notify.
+- **Limits.** It works only while an Omni tab is open, even in the background. Browsers slow timers in hidden tabs, so a notification can come up to about a minute late. With the tab closed, nothing notifies. If that limit hurts, the server could raise a Windows notification itself through PowerShell, but that's a later step.
+- **Not to confuse with:** the on-everywhere design's non-goal "No Windows notifications", which was about the setup step only.
+- **Done when:** with Omni in a background tab, a Claude Code chat hitting a permission prompt shows a Windows notification within about a minute, and clicking it opens the Roster with that chat. Reloading the page doesn't notify again for states that haven't changed. Denying permission leaves the switch off, with a line saying why.
+- **Size:** about a day (my estimate).
+
 ### Later, if it earns it
 
 13. **Move to ACP** for richer control and more LLMs, once the CLI adapters feel limiting.
-14. **Other machines.** Each machine pushes `refs/omni/status/<machine>`, so all of them appear in the tree with no server.
+14. **Other machines.** Each machine pushes `refs/omni/status/<machine>`, so all of them appear in the tree with no server. Herdr's saved machines already show agents live over SSH, if that need ever comes up (see "Herdr (reference)"). This step is for status that travels through git, such as cloud sessions.
 15. **Package it** (decision 4).
 16. **Optional integrations:** Entire checkpoints, Beads tasks.
+17. **Herdr glue,** only if you start using Herdr: its lamps in the Roster, starting a run or an order in a Herdr pane, reading a pane's last lines to catch errors such as a refused connection, and a small Herdr plugin. See "Herdr (reference)".
 
 ## Decisions for you
 
@@ -551,6 +594,7 @@ Everything has a default, so none of these block step 1.
 6. **Open source, and which licence?** My default: MIT, once it's useful. I haven't checked whether the name OmniCodeSpace is taken.
 7. **Which view is home?** My default: Tracks first, then Roster and Map as tabs, as built.
 8. **Merge `TODO.md` by union?** It ends conflicts on the list, at the cost of an occasional duplicate line. My default: not yet. Add it once two people or agents really edit the list at the same time.
+9. **Herdr: use alongside, or build its features into Omni?** Decided 2026-12-02: neither for now. Omni builds the two things wanted, desktop notifications and the terminal view in the page. See "Herdr (reference)".
 
 ## Hurdles
 
@@ -567,8 +611,8 @@ Checked against the code on 2026-11-05. The fixes planned in `docs/superpowers/p
 - **Codex and `.git`.** OpenAI's docs say `.git` is read-only in the `workspace-write` sandbox. In my Windows test the pointer moved anyway, but a commit was blocked at `.git/index.lock`. If the pointer is blocked elsewhere, the brief still arrives and repeats next session until the pointer can move.
 - **Merge conflicts.** Worktrees keep agents apart while working, and conflicts still arrive at merge time. A run's review now says whether its branch merges cleanly into the current branch, and lists the files that conflict, before you merge. A person still decides each one.
 - **API relays.** Tools in this space promote third-party API relays. Sending your code through one is a privacy decision, and this app shouldn't suggest it.
-- **Windows.** `node-pty` needs a native build if you want real terminals, so avoid it until needed. Agent teams' split panes don't support Windows Terminal.
-- **Scope creep.** The largest risk is rebuilding CC Switch and Vibe Kanban. If a step duplicates them, link to them instead.
+- **Windows.** `node-pty` needs a native build if you want real terminals, so avoid it until needed. The terminal view in the page is the one place Omni loads `node-pty`, and only when an interactive run starts. Terminals that must outlive Omni would come from Herdr. Agent teams' split panes don't support Windows Terminal.
+- **Scope creep.** The largest risk is rebuilding CC Switch, Vibe Kanban and Herdr. If a step duplicates them, link to them or call them instead.
 
 ## Rough edges in the scaffold
 
@@ -578,7 +622,7 @@ Checked against the code on 2026-11-05, after the fixes in `docs/superpowers/pla
 - Only Claude Code and Codex logs are read, and repos are found two folders deep.
 - Lamps for chats you started yourself read the log: green while the agent has the turn, amber once it has ended its turn or you pressed Esc. With the hook switch on, a Claude chat waiting on a permission prompt is amber too, and stays amber until you answer. All other lamps go dark after 10 quiet minutes. After you allow a command, the lamp stays amber until that command finishes, because nothing is logged before then.
 - The API runs inside the Vite dev server, with no production build until step 15. Editing a server file keeps started runs and the page's token.
-- **A run has no time limit.** If the tool can't reach its API, it waits silently, as a Codex run did while your Headroom proxy on port 8787 was down. After 10 quiet minutes the run says so once and points at Stop.
+- **A run has no time limit.** If the tool can't reach its API, it waits silently, as a Codex run did while your Headroom proxy on port 8787 was down. After 10 quiet minutes the run says so once and points at Stop. An interactive run in the terminal view shows the error on screen at once.
 - **Orders arrive only while the app is open,** and at most every 5 minutes, unless you open the page or click Check now.
 - **`claude/*` branches count as orders** when their newest commit has `Omni-Status`, because cloud sessions may only be able to push those.
 - **Codex questions wait for a click** until Codex's `read-only` sandbox has a real check on this PC.

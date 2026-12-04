@@ -78,6 +78,14 @@ test('readClaude reads the effort an assistant entry logs', async () => {
   assert.equal((await readClaude(file)).effort, 'high')
 })
 
+test('readClaude marks a chat started with claude -p as headless', async () => {
+  const file = join(home, 'headless.jsonl')
+  writeFileSync(file, jsonl([{ type: 'user', entrypoint: 'sdk-cli', timestamp: '2026-11-01T10:00:00Z' }]))
+  assert.equal((await readClaude(file)).headless, true)
+  writeFileSync(file, jsonl([{ type: 'user', entrypoint: 'cli', timestamp: '2026-11-01T10:00:00Z' }]))
+  assert.equal((await readClaude(file)).headless, undefined)
+})
+
 test('matches folders whatever the slash direction or case, and not by name prefix', async () => {
   const sessions = await allSessions(home)
   assert.deepEqual(sessionsIn(sessions, ['c:/work/shop']).map((s) => s.id), ['agent-a1', 'claude-1'])
@@ -103,6 +111,19 @@ test('matches session folders to the most specific known worktree', () => {
   assert.equal(worktreeFor('c:/work/shop/src', [main, linked]), main)
   assert.equal(worktreeFor('C:/Work/Shop.worktrees/removed', [main, linked]), undefined)
   assert.equal(worktreeFor('C:/Work/Shop-web', [main, linked]), undefined)
+})
+
+test('reads Claude Code chats from CLAUDE_CONFIG_DIR when it is set', async () => {
+  const config = mkdtempSync(join(tmpdir(), 'omni-config-'))
+  after(() => rmSync(config, { recursive: true, force: true }))
+  mkdirSync(join(config, 'projects', 'shop'), { recursive: true })
+  writeFileSync(join(config, 'projects', 'shop', 'moved.jsonl'), jsonl([reply('m1', '2026-11-01T10:00:00Z')]))
+  process.env.CLAUDE_CONFIG_DIR = config
+  try {
+    assert.deepEqual((await allSessions(join(home, 'nobody'))).map((s) => s.log), [join(config, 'projects', 'shop', 'moved.jsonl')])
+  } finally {
+    delete process.env.CLAUDE_CONFIG_DIR
+  }
 })
 
 test('reads plan usage from the newest Codex log and the Claude widget file', async () => {

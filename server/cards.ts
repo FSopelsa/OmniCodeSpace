@@ -23,9 +23,6 @@ export type Card = {
   worktree: string
 }
 
-// The paragraph a fix or a check ends its task with, so the server can read how each finding went.
-export const OUTCOME_ASK = 'End with one line per finding in review.md, using its number: `#2 fixed in <short sha>`, or `#3 not fixed: <one-line reason>`. Use "fixed in" only for a commit you made or checked.'
-
 const REPORT = /^\s*(?:[-*+]\s+)?(?:\*\*)?#(\d+)(?:\*\*)?:?\s+(fixed in|not fixed)\b:?\s*(.*)$/i
 
 // One line per finding, with or without bullets or bold. A later line about the same finding wins.

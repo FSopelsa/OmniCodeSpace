@@ -16,6 +16,9 @@ _What we're working toward now. Use `- [ ]` / `- [x]` checklists._
 ## Next
 _Queued, but not started._
 
+- [ ] Terminal view in the page for interactive runs. Design in `docs/PLAN.md`, "Terminal view in the page"
+- [ ] Desktop notifications when an agent needs you, a run ends, or an order or report arrives. Design in `docs/PLAN.md`, "Desktop notifications"
+
 ## Someday / maybe
 
 ## Shipped

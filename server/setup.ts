@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import { normal } from './sessions.ts'
+import { claudeDir, normal } from './sessions.ts'
 
 export type AgentDef = {
   tool: 'Claude Code' | 'Codex'
@@ -129,7 +129,7 @@ async function skillsIn(dir: string, from: string, prefix = ''): Promise<Named[]
 }
 
 async function claudeUserSkills(home: string) {
-  const dir = join(home, '.claude', 'skills')
+  const dir = join(claudeDir(home), 'skills')
   const synced = await Promise.all((await folders(join(dir, 'synced'))).map((bucket) => skillsIn(join(dir, 'synced', bucket), 'synced from claude.ai')))
   return [...(await skillsIn(dir, 'user')), ...synced.flat()]
 }
@@ -159,7 +159,7 @@ export async function codexAgents(dir: string, from: string): Promise<AgentDef[]
 export async function claudePlugins(repo: string, home: string, settings: any[]) {
   // Later settings files override earlier ones, as in Claude Code.
   const enabled: Record<string, unknown> = Object.assign({}, ...settings.map((s) => s.enabledPlugins ?? {}))
-  const installed = (await readJson(join(home, '.claude', 'plugins', 'installed_plugins.json'))).plugins ?? {}
+  const installed = (await readJson(join(claudeDir(home), 'plugins', 'installed_plugins.json'))).plugins ?? {}
   const own = Object.entries(enabled)
     .filter(([, on]) => on === true)
     .flatMap(([id]) => {
@@ -172,7 +172,7 @@ export async function claudePlugins(repo: string, home: string, settings: any[])
 // Plugins turned on for your claude.ai account, which Claude Code downloads to plugins/synced/<bucket>/<folder>.
 // Each loads unless a setting turns <name>@synced off or its manifest is off by default, and a same-named plugin of your own wins.
 async function syncedPlugins(home: string, enabled: Record<string, unknown>, taken: Set<string>) {
-  const root = join(home, '.claude', 'plugins', 'synced')
+  const root = join(claudeDir(home), 'plugins', 'synced')
   const found: { id: string; name: string; path: string }[] = []
   for (const bucket of await folders(root)) {
     // The bucket's manifest lists the current folders. Older copies stay beside them until Claude Code clears them.
@@ -194,7 +194,7 @@ async function syncedPlugins(home: string, enabled: Record<string, unknown>, tak
 // The model and effort each tool uses when an agent names none. Empty when your settings don't name one.
 // shortcut: only your user settings are read, so a project's or an administrator's setting can differ. Add them when that matters.
 export async function defaults(home = homedir()) {
-  const claude = await readJson(join(home, '.claude', 'settings.json'))
+  const claude = await readJson(join(claudeDir(home), 'settings.json'))
   const model = typeof claude.model === 'string' ? claude.model : ''
   // Claude Code keeps effort per full model id, such as claude-opus-5-5, while model is often an alias such as opus.
   // shortcut: an alias takes the last id in sort order that names it, which can miss when two versions of one model both have an effort.
@@ -217,14 +217,14 @@ const MANAGED =
 export async function setup(repo: string, home = homedir(), managed = MANAGED) {
   // Last, because managed settings override the rest.
   const sources = [
-    ['user settings', join(home, '.claude', 'settings.json')],
+    ['user settings', join(claudeDir(home), 'settings.json')],
     ['project settings', join(repo, '.claude', 'settings.json')],
     ['local settings', join(repo, '.claude', 'settings.local.json')],
     ['managed settings', managed],
   ]
   const settings = await Promise.all(sources.map(([, file]) => readJson(file)))
   const plugins = await claudePlugins(repo, home, settings)
-  const claudeJson = await readJson(join(home, '.claude.json'))
+  const claudeJson = await readJson(join(process.env.CLAUDE_CONFIG_DIR || home, '.claude.json'))
   const project: any = Object.entries(claudeJson.projects ?? {}).find(([path]) => normal(path) === normal(repo))?.[1] ?? {}
 
   const rules: Rules[] = sources.map(([from], i) => {
@@ -251,7 +251,7 @@ export async function setup(repo: string, home = homedir(), managed = MANAGED) {
   const agents = (
     await Promise.all([
       claudeAgents(join(repo, '.claude', 'agents'), 'project'),
-      claudeAgents(join(home, '.claude', 'agents'), 'user'),
+      claudeAgents(join(claudeDir(home), 'agents'), 'user'),
       ...plugins.map((p) => claudeAgents(join(p.path, 'agents'), `plugin ${p.name}`, `${p.name}:`)),
       codexAgents(join(repo, '.codex', 'agents'), 'project'),
       codexAgents(join(home, '.codex', 'agents'), 'user'),
