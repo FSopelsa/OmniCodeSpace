@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type CSSProperties } from 'react'
 import type { Card } from '../server/cards.ts'
 import type { Run } from '../server/runs.ts'
 import { RunReportReader } from './ReportReader.tsx'
+import { usePanelWidth } from './panel-width.ts'
 import { RunPanel, StartDialog } from './Runs.tsx'
 import { button, post, primary, useJson } from './ui.tsx'
 
@@ -74,6 +75,7 @@ function ReportCard({ card, runs, open, onOpen, onRead, onChanged }: { card: Car
 }
 
 export function Reports() {
+  const [panelWidth, setPanelWidth] = usePanelWidth()
   const [version, setVersion] = useState(0)
   const { data, error } = useJson<Card[]>(`/api/runs/cards?v=${version}`, 15_000)
   const { data: runs } = useJson<Run[]>(`/api/runs?v=${version}`, 15_000)
@@ -86,7 +88,7 @@ export function Reports() {
   const changed = () => setVersion((v) => v + 1)
 
   return (
-    <div className={`grid min-h-0 grid-cols-[minmax(0,1fr)] ${open ? 'xl:grid-cols-[minmax(0,1fr)_440px]' : ''}`}>
+    <div style={{ '--run-w': `${panelWidth}px` } as CSSProperties} className={`grid min-h-0 grid-cols-[minmax(0,1fr)] ${open ? 'xl:grid-cols-[minmax(0,1fr)_var(--run-w)]' : ''}`}>
       <div className="min-w-0">
         <h2 className="text-xl font-extrabold">Reports</h2>
         {error && <p role="alert" className="mt-2 text-stop">{error}</p>}
@@ -103,7 +105,7 @@ export function Reports() {
           )
         })}
       </div>
-      {open && <RunPanel key={open} id={open} onClose={() => (setOpen(undefined), changed())} onOpen={setOpen} />}
+      {open && <RunPanel key={open} at="xl" width={panelWidth} onWidth={setPanelWidth} id={open} onClose={() => (setOpen(undefined), changed())} onOpen={setOpen} />}
       {reading && <RunReportReader id={reading.id} title={reading.title} onClose={() => { setReading(undefined); changed() }} onOpenRun={() => setOpen(reading.id)} />}
     </div>
   )

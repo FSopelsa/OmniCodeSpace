@@ -1,9 +1,11 @@
+import type { CSSProperties } from 'react'
 import type { Schedule } from '../server/schedules.ts'
 import { dayRows, type RosterSession, type Row } from './roster.ts'
 import { describe, nextTime } from './rrule.ts'
 import { NeedsYou, type useOrders } from './Orders.tsx'
 import { RunList, RunPanel } from './Runs.tsx'
 import { sessionLamp } from './lamp.ts'
+import { usePanelWidth } from './panel-width.ts'
 import { LAMP_LABEL, Lamp, ago, clock, modelName, sessionName, useJson } from './ui.tsx'
 
 type RosterData = { host: string; sessions: RosterSession[]; schedules: Schedule[]; logs: { files: number; unread: number } }
@@ -91,6 +93,7 @@ function Card({ row }: { row: Row }) {
 }
 
 export function Roster({ selected, onSelect, onWorktree, orders }: { selected?: string; onSelect: (id?: string) => void; onWorktree: (repo: string, worktree: string) => void; orders: ReturnType<typeof useOrders> }) {
+  const [panelWidth, setPanelWidth] = usePanelWidth()
   const { data, error } = useJson<RosterData>('/api/roster', 5000)
   const now = new Date()
   const day = new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -101,7 +104,7 @@ export function Roster({ selected, onSelect, onWorktree, orders }: { selected?: 
   const asking = data.sessions.filter((s) => s.asking)
 
   return (
-    <div className={`grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] ${selected ? 'lg:grid-cols-[minmax(0,1fr)_440px]' : ''}`}>
+    <div style={{ '--run-w': `${panelWidth}px` } as CSSProperties} className={`grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] ${selected ? 'lg:grid-cols-[minmax(0,1fr)_var(--run-w)]' : ''}`}>
     <div className="min-h-0 min-w-0 lg:overflow-y-auto">
       <div className="flex flex-wrap items-baseline gap-x-4 px-5 pt-5 pb-4 sm:px-7">
         <h1 className="text-3xl font-extrabold tracking-tight">Today</h1>
@@ -165,7 +168,7 @@ export function Roster({ selected, onSelect, onWorktree, orders }: { selected?: 
         </section>
       </div>
     </div>
-    {selected && <RunPanel key={selected} id={selected} onClose={() => onSelect(undefined)} onSent={() => orders.check()} onOpen={onSelect} />}
+    {selected && <RunPanel key={selected} width={panelWidth} onWidth={setPanelWidth} id={selected} onClose={() => onSelect(undefined)} onSent={() => orders.check()} onOpen={onSelect} />}
     </div>
   )
 }

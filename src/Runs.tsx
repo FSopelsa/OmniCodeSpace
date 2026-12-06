@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import type { Agent, Where } from '../server/agents.ts'
 import type { Order } from '../server/orders.ts'
 import type { Rating } from '../server/ratings.ts'
@@ -7,7 +7,9 @@ import type { PlanUsage } from '../server/used.ts'
 import { OUTCOME_ASK } from '../server/outcome.ts'
 import { SCOPE, fullName, keyOf, toolOf, versionOf, whereOf } from './agents.ts'
 import { RunReportReader } from './ReportReader.tsx'
+import { PANEL_DEFAULT, PANEL_MIN } from './panel-width.ts'
 import { confirmRunRemoval } from './run-actions.ts'
+import { RunTerminal } from './Terminal.tsx'
 import { Lamp, ago, button, clock, modelName, post, primary, useJson } from './ui.tsx'
 
 type Repo = { name: string; path: string }
@@ -49,6 +51,7 @@ export function StartDialog({ repos, current, order, after, agent, onClose, onSt
   }, [loaded])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [interactive, setInteractive] = useState(false)
   useEffect(() => {
     ref.current?.showModal()
   }, [])
@@ -59,7 +62,7 @@ export function StartDialog({ repos, current, order, after, agent, onClose, onSt
     setBusy(true)
     setError('')
     try {
-      onStarted(await (order ? post<Run>('/api/orders/run', { repo, branch: order.branch, sha: order.sha, tool, model }) : post<Run>('/api/runs', { repo, tool, model, task, agent: chosen && whereOf(chosen), after: after?.id })))
+      onStarted(await (order ? post<Run>('/api/orders/run', { repo, branch: order.branch, sha: order.sha, tool, model }) : post<Run>('/api/runs', { repo, tool, model, task, agent: chosen && whereOf(chosen), after: after?.id, interactive })))
     } catch (err) {
       setError((err as Error).message)
       setBusy(false)
@@ -113,6 +116,11 @@ export function StartDialog({ repos, current, order, after, agent, onClose, onSt
           <label className="grid gap-1 font-semibold">
             Task
             <textarea required value={task} onChange={(e) => setTask(e.target.value)} rows={5} className="rounded-sm border border-ink-2 bg-transparent px-2 py-1 font-normal" />
+          </label>
+        )}
+        {!order && (
+          <label className="flex items-center gap-1.5 font-semibold">
+            <input type="checkbox" checked={interactive} onChange={(e) => setInteractive(e.target.checked)} /> Interactive: you type to the agent in a terminal
           </label>
         )}
         <div className="bg-panel p-3 text-sm">
@@ -221,7 +229,24 @@ function RunRating({ run }: { run: Run }) {
   )
 }
 
-export function RunPanel({ id, onClose, onSent, onOpen }: { id: string; onClose: () => void; onSent?: () => void; onOpen?: (id: string) => void }) {
+// The panel's left edge. Dragging or Left and Right change the width, and a double-click resets it.
+function PanelHandle({ width, onWidth, panel, at }: { width: number; onWidth: (w: number) => void; panel: React.RefObject<HTMLElement | null>; at: 'lg' | 'xl' }) {
+  const drag = (e: PointerEvent) => e.buttons === 1 && panel.current && onWidth(panel.current.getBoundingClientRect().right - e.clientX)
+  const key = (e: KeyboardEvent) => {
+    const step = e.key === 'ArrowLeft' ? 24 : e.key === 'ArrowRight' ? -24 : 0
+    if (step) (e.preventDefault(), onWidth(width + step))
+  }
+  return (
+    <div
+      role="separator" aria-orientation="vertical" aria-label="Resize the run panel" aria-valuenow={width} aria-valuemin={PANEL_MIN} tabIndex={0}
+      onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={drag} onKeyDown={key} onDoubleClick={() => onWidth(PANEL_DEFAULT)}
+      className={`absolute inset-y-0 left-0 z-10 hidden w-2 cursor-col-resize touch-none hover:bg-rule focus-visible:bg-rule ${at === 'lg' ? 'lg:block' : 'xl:block'}`}
+    />
+  )
+}
+
+export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg' }: { id: string; onClose: () => void; onSent?: () => void; onOpen?: (id: string) => void; width?: number; onWidth?: (w: number) => void; at?: 'lg' | 'xl' }) {
+  const panel = useRef<HTMLElement>(null)
   const [run, setRun] = useState<Run>()
   const [fixing, setFixing] = useState(false)
   const [lines, setLines] = useState<Line[]>([])
@@ -260,7 +285,9 @@ export function RunPanel({ id, onClose, onSent, onOpen }: { id: string; onClose:
   if (!run) return <aside className="border-t border-rule p-5 text-ink-2 lg:border-t-0 lg:border-l">Connecting to the run</aside>
   const remove = () => confirmRunRemoval(run.worktree, () => post('/api/runs/remove', { id }).then(onClose, (e) => setError(e.message)))
   return (
-    <aside className="min-h-0 min-w-0 border-t border-rule bg-sheet p-5 lg:overflow-y-auto lg:border-t-0 lg:border-l" aria-label="Run">
+    <div className="relative min-h-0 min-w-0">
+    {width && onWidth && <PanelHandle width={width} onWidth={onWidth} panel={panel} at={at} />}
+    <aside ref={panel} className="h-full min-h-0 min-w-0 border-t border-rule bg-sheet p-5 lg:overflow-y-auto lg:border-t-0 lg:border-l" aria-label="Run">
       <div className="flex items-start gap-2">
         <h2 className="line-clamp-3 text-xl leading-tight font-extrabold">{run.task}</h2>
         <button onClick={onClose} className={`${button} ml-auto`} aria-label="Close the run">Close</button>
@@ -309,6 +336,7 @@ export function RunPanel({ id, onClose, onSent, onOpen }: { id: string; onClose:
       )}
       {error && <p role="alert" className="mt-2 font-semibold text-stop">{error}</p>}
 
+      {run.interactive ? <RunTerminal run={run} /> : (
       <details className="mt-4" open={!over}>
         <summary className="cursor-pointer rounded-sm font-extrabold">Run log <span className="font-normal text-ink-2">{lines.length || ''}</span></summary>
         <ol className="mt-1 space-y-1 text-sm" aria-live={over ? 'off' : 'polite'}>
@@ -316,6 +344,7 @@ export function RunPanel({ id, onClose, onSent, onOpen }: { id: string; onClose:
           <li ref={end} />
         </ol>
       </details>
+      )}
 
       {review && (
         <>
@@ -348,5 +377,6 @@ export function RunPanel({ id, onClose, onSent, onOpen }: { id: string; onClose:
         </>
       )}
     </aside>
+    </div>
   )
 }
