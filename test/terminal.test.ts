@@ -52,3 +52,41 @@ test('kill ends the program', async () => {
   t.kill()
   await done
 })
+
+test('snapshot after exit still redraws the last screen', async () => {
+  const t = await open(`process.stdout.write('bye\r\n')`)
+  await exited(t)
+  assert.ok((await t.snapshot()).includes('bye'))
+  t.resize(80, 24)
+})
+
+test('kill after exit does nothing and onExit fires once', async () => {
+  const t = await open('process.exit(0)')
+  let n = 0
+  t.onExit(() => n++)
+  await exited(t)
+  t.kill()
+  t.kill()
+  await new Promise(r => setTimeout(r, 200))
+  assert.equal(n, 1)
+})
+
+test('a throwing listener does not starve others and unsubscribe stops data', async () => {
+  const t = await open(`process.stdin.on('data', d => process.stdout.write('x' + d))`)
+  t.onData(() => {
+    throw new Error('boom')
+  })
+  let got = ''
+  const off = t.onData(c => (got += c))
+  const first = waitFor(t, 'xa')
+  t.write('a\r')
+  await first
+  off()
+  const len = got.length
+  const second = waitFor(t, 'xb')
+  t.write('b\r')
+  await second
+  assert.ok(len > 0)
+  assert.equal(got.length, len)
+  t.kill()
+})

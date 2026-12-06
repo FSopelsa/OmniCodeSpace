@@ -45,13 +45,25 @@ export async function openTerminal(bin: string, args: string[], opts: { cwd: str
   // Each write resolves when the screen has parsed it, so snapshot can wait for the last one.
   let applied: Promise<void> = Promise.resolve()
   // node-pty on Windows keeps the event loop alive until kill() releases its handles, even after exit.
+  let exited = false
+  let finalScreen = ''
+  let exitDone: Promise<void> = Promise.resolve()
   pty.onExit(() => {
+    exited = true
     if (process.platform === 'win32') pty.kill()
-    void applied.then(() => screen.dispose())
+    // Keep the last screen so a late attach still redraws a finished run.
+    exitDone = applied.then(() => {
+      finalScreen = serializer.serialize()
+      screen.dispose()
+    })
   })
   pty.onData(chunk => {
     applied = new Promise(resolve => screen.write(chunk, resolve))
-    for (const fn of listeners) fn(chunk)
+    for (const fn of listeners) {
+      try {
+        fn(chunk)
+      } catch {} // one broken listener must not starve the rest
+    }
   })
 
   return {
@@ -59,10 +71,12 @@ export async function openTerminal(bin: string, args: string[], opts: { cwd: str
     write: data => pty.write(data),
     resize(c, r) {
       if (!okSize(c, 500) || !okSize(r, 200)) throw new Error('Bad size.')
+      if (exited) return
       pty.resize(c, r)
       screen.resize(c, r)
     },
     kill() {
+      if (exited) return // the pid may be recycled by now
       // The agent starts its own processes, so the whole tree goes.
       if (process.platform === 'win32') execFile('taskkill', ['/pid', String(pty.pid), '/T', '/F'], () => {})
       else
@@ -74,6 +88,10 @@ export async function openTerminal(bin: string, args: string[], opts: { cwd: str
     },
     async snapshot() {
       await applied
+      if (exited) {
+        await exitDone
+        return finalScreen
+      }
       return serializer.serialize()
     },
     onData(fn) {
