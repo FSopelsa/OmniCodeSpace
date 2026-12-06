@@ -11,7 +11,7 @@ import { schedules } from './schedules.ts'
 import { allSessions, claudeLimits, codexLimits, lastScan, projectPathOf, sessionsIn, worktreeFor } from './sessions.ts'
 import { readBand } from './band.ts'
 import { cards } from './cards.ts'
-import { answerRun, askRun, checkRun, commitAndPush, getRun, listRuns, loadRuns, removeRun, reviewRun, runPlanUsage, runReport, seeRun, startRun, stopRun, watchRun } from './runs.ts'
+import { answerRun, askRun, checkRun, commitAndPush, getRun, getTerm, listRuns, loadRuns, removeRun, reviewRun, runPlanUsage, runReport, seeRun, startRun, stopRun, watchRun } from './runs.ts'
 import { rateRun, readRatings } from './ratings.ts'
 import { createAgent, deleteAgent, findAgent, installAgent, listAgents, markDefaults, saveAgent, setDefault, type Where } from './agents.ts'
 import { candidates, readBench, refresh, type Bench, type SourceData } from './benchmarks.ts'
@@ -254,7 +254,7 @@ async function write(path: string, body: any, req: IncomingMessage) {
       // Only these fields: the rest of startRun's options are for orders, set on the server.
       const repo = await knownRepo(body.repo)
       // The page names an agent by scope, repo or plugin, and name. Only a listed agent's file is read.
-      return startRun(repo, { tool: body.tool, task: body.task, model: body.model, agent: body.agent ? await where(body.agent) : undefined, after: body.after }, self)
+      return startRun(repo, { tool: body.tool, task: body.task, model: body.model, agent: body.agent ? await where(body.agent) : undefined, after: body.after, interactive: body.interactive === true }, self)
     }
     case '/agents/save':
       return saveAgent(await where(body), body.tool, body.fields ?? {}, { create: body.create === true, stamp: String(body.stamp ?? '') })
@@ -288,6 +288,17 @@ async function write(path: string, body: any, req: IncomingMessage) {
       return commitAndPush(body.id)
     case '/runs/remove':
       return removeRun(body.id)
+    case '/runs/type': {
+      const term = getTerm(body.id)
+      if (typeof body.data !== 'string' || !body.data || body.data.length > 10_000) throw new Error('Type 1 to 10,000 characters.')
+      if (!['running', 'waiting'].includes(getRun(body.id).status)) throw new Error('That run has ended.')
+      term.write(body.data)
+      return {}
+    }
+    case '/runs/resize':
+      // Term.resize throws 'Bad size.' for values a pty can't take.
+      getTerm(body.id).resize(body.cols, body.rows)
+      return {}
     case '/runs/answer':
       return answerRun(body.id, body.allow === true)
     case '/everywhere/on':
@@ -343,6 +354,22 @@ function stream(id: string | null, req: IncomingMessage, res: ServerResponse) {
   req.on('close', watched.stop)
 }
 
+// Server-sent events: the screen as it is now, then each chunk of output.
+async function terminalStream(id: string | null, req: IncomingMessage, res: ServerResponse) {
+  const term = getTerm(id)
+  const sse = (event: object) => res.write(`data: ${JSON.stringify(event)}\n\n`)
+  // Chunks that arrive while the screen is read wait behind it, so none is lost or shown twice.
+  const waiting: string[] = []
+  let ready = false
+  const stop = term.onData((out) => (ready ? sse({ out }) : waiting.push(out)))
+  req.on('close', stop)
+  const screen = await term.snapshot()
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
+  sse({ screen })
+  ready = true
+  for (const out of waiting) sse({ out })
+}
+
 // Reads are open to this PC. Writes start agents, so they need the page's token.
 export function api(req: IncomingMessage, res: ServerResponse) {
   const send = (status: number, body: unknown) => {
@@ -363,5 +390,6 @@ export function api(req: IncomingMessage, res: ServerResponse) {
       return send(e.status ?? 400, { error: e.message })
     }
   }
+  if (url.pathname === '/runs/terminal') return terminalStream(url.searchParams.get('id'), req, res).catch((e) => res.headersSent ? res.end() : send(e.status ?? 400, { error: e.message }))
   done(route(url))
 }

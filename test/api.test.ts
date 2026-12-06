@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import type { Bench } from '../server/benchmarks.ts'
+import { git } from '../server/git.ts'
 import type { Run } from '../server/runs.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'omni-root-'))
@@ -41,6 +42,7 @@ globalThis.fetch = async (input, init) => {
   return Response.json({ data: [], pagination: { has_more: false } })
 }
 const { api, token } = await import('../server/api.ts')
+const { getRun, getTerm, startRun, stopRun } = await import('../server/runs.ts')
 after(() => { globalThis.fetch = realFetch })
 after(() => rmSync(root, { recursive: true, force: true }))
 
@@ -272,6 +274,102 @@ test('an agent save in an unknown folder is refused', async () => {
     assert.deepEqual([status, reply.error], [404, 'That folder is not a repo in this workspace.'], route)
   }
   assert.ok(!existsSync('C:/elsewhere'))
+})
+
+// A repo with a commit, outside the roots listing above, for runs that need a real worktree. Made on first use.
+let live = ''
+async function liveRepo() {
+  if (live) return live
+  live = join(root, 'live')
+  mkdirSync(live)
+  await git(live, 'init', '-b', 'main')
+  writeFileSync(join(live, 'a.txt'), 'a\n')
+  await git(live, 'add', '.')
+  await git(live, '-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'First')
+  return live
+}
+const node = (code: string): [string, string[]] => [process.execPath, ['-e', code]]
+const hang = 'setInterval(()=>{},1000)'
+
+async function waitFor(done: () => boolean) {
+  for (let i = 0; i < 200 && !done(); i++) await new Promise((r) => setTimeout(r, 50))
+  assert.ok(done(), 'timed out')
+}
+
+test('type and resize need the token, and only a run with a terminal takes them', async () => {
+  for (const route of ['/runs/type', '/runs/resize']) assert.equal((await call(route, undefined, 'POST')).status, 403, route)
+  const headless = await startRun(await liveRepo(), { tool: 'Claude Code', task: 'x' }, 'http://127.0.0.1:1/api', node(hang))
+  const reply = await send('/runs/type', { id: headless.id, data: 'x' })
+  assert.deepEqual([reply.status, reply.body.error], [404, 'That run has no terminal.'])
+  stopRun(headless.id)
+  await waitFor(() => getRun(headless.id).status !== 'running')
+})
+
+test('type checks its data and the run status, resize checks its size', async () => {
+  const run = await startRun(await liveRepo(), { tool: 'Claude Code', task: 'x', interactive: true }, 'http://127.0.0.1:1/api', node(hang))
+  const long = await send('/runs/type', { id: run.id, data: 'x'.repeat(10_001) })
+  assert.equal(long.status, 400)
+  assert.equal((await send('/runs/type', { id: run.id, data: 5 })).status, 400)
+  assert.equal((await send('/runs/type', { id: run.id, data: '' })).status, 400)
+  assert.equal((await send('/runs/type', { id: run.id, data: 'ok' })).status, 200)
+  const size = await send('/runs/resize', { id: run.id, cols: 0, rows: 24 })
+  assert.deepEqual([size.status, size.body.error], [400, 'Bad size.'])
+  assert.equal((await send('/runs/resize', { id: run.id, cols: 100, rows: 30 })).status, 200)
+  stopRun(run.id)
+  await waitFor(() => getRun(run.id).status !== 'running')
+  const ended = await send('/runs/type', { id: run.id, data: 'x' })
+  assert.deepEqual([ended.status, ended.body.error], [400, 'That run has ended.'])
+})
+
+test('the terminal stream starts with the screen, then output', async () => {
+  const run = await startRun(await liveRepo(), { tool: 'Claude Code', task: 'x', interactive: true }, 'http://127.0.0.1:1/api',
+    node('console.log("ready");process.stdin.on("data",d=>process.stdout.write("got "+d))'))
+  // Wait until the pty has printed, so the first event has something to show.
+  for (let i = 0; i < 200 && !/ready/.test(await getTerm(run.id).snapshot()); i++) await new Promise((r) => setTimeout(r, 50))
+  const server = createServer((req, res) => api(req, res))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const abort = new AbortController()
+  try {
+    const res = await realFetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/runs/terminal?id=${run.id}`, { signal: abort.signal })
+    assert.equal(res.headers.get('content-type'), 'text/event-stream')
+    const reader = res.body!.getReader()
+    const events: any[] = []
+    let text = ''
+    const next = async () => {
+      while (!text.includes('\n\n')) {
+        const { value, done } = await reader.read()
+        assert.ok(!done)
+        text += new TextDecoder().decode(value)
+      }
+      const end = text.indexOf('\n\n')
+      events.push(JSON.parse(text.slice(0, end).replace(/^data: /, '')))
+      text = text.slice(end + 2)
+    }
+    await next()
+    assert.match(events[0].screen, /ready/)
+    await send('/runs/type', { id: run.id, data: 'hi\r' })
+    while (!events.some((e) => e.out?.includes('got'))) await next()
+    assert.equal((await call(`/runs/terminal?id=nope`)).status, 404)
+  } finally {
+    abort.abort()
+    server.close()
+    stopRun(run.id)
+    await waitFor(() => getRun(run.id).status !== 'running')
+  }
+})
+
+test('POST /runs with interactive true starts an interactive run', async () => {
+  const before = process.env.OMNI_CLAUDE
+  // A command that is no agent: the run starts, then ends at once, which is enough to see the flag.
+  process.env.OMNI_CLAUDE = process.execPath
+  try {
+    const { body } = await send('/runs', { repo: await liveRepo(), tool: 'Claude Code', task: 'x', interactive: true })
+    assert.equal(body.interactive, true)
+    await waitFor(() => getRun(body.id).status !== 'running')
+  } finally {
+    if (before === undefined) delete process.env.OMNI_CLAUDE
+    else process.env.OMNI_CLAUDE = before
+  }
 })
 
 test('templates are gone', async () => {
