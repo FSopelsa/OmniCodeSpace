@@ -336,7 +336,7 @@ export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg
       )}
       {error && <p role="alert" className="mt-2 font-semibold text-stop">{error}</p>}
 
-      {run.interactive ? <RunTerminal run={run} /> : (
+      {run.interactive && <RunTerminal run={run} />}
       <details className="mt-4" open={!over}>
         <summary className="cursor-pointer rounded-sm font-extrabold">Run log <span className="font-normal text-ink-2">{lines.length || ''}</span></summary>
         <ol className="mt-1 space-y-1 text-sm" aria-live={over ? 'off' : 'polite'}>
@@ -344,7 +344,6 @@ export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg
           <li ref={end} />
         </ol>
       </details>
-      )}
 
       {review && (
         <>

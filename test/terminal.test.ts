@@ -124,3 +124,9 @@ test('off stops what attach delivers', async () => {
   assert.deepEqual(got, [])
   t.kill()
 })
+
+test('a bare program name runs on Windows, where node-pty ignores PATHEXT', { skip: process.platform !== 'win32' }, async () => {
+  const t = await openTerminal('node', ['-e', "process.stdout.write('bare-ok')"], { cwd: process.cwd(), env: process.env })
+  await waitFor(t, 'bare-ok')
+  t.kill()
+})

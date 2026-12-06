@@ -6,7 +6,8 @@ import type { Run } from '../server/runs.ts'
 import { focusChord, keyQueue } from './run-actions.ts'
 import { post } from './ui.tsx'
 
-const GONE = "This screen isn't kept after the server restarts. The branch and folder are still there."
+// Neutral on purpose: a 404 means a restart or a run that never started, and the page can't tell which.
+const GONE = 'No terminal screen is kept for this run. The branch and folder are still there.'
 
 export function RunTerminal({ run }: { run: Run }) {
   const box = useRef<HTMLDivElement>(null)
@@ -51,6 +52,7 @@ export function RunTerminal({ run }: { run: Run }) {
     const observer = new ResizeObserver(() => (clearTimeout(timer), (timer = setTimeout(resize, 150))))
     observer.observe(box.current!)
     fit.fit()
+    // shortcut: two open tabs both answer the agent's terminal queries (DA/CPR), so replies are typed twice, and each tab resizes the shared pty to its own size. Let one tab answer if that bites.
     const source = new EventSource(`/api/runs/terminal?id=${id}`)
     let got = false
     // After a reconnect the server sends the whole screen again.
@@ -74,7 +76,7 @@ export function RunTerminal({ run }: { run: Run }) {
     <div className="mt-4">
       {gone && <p role="status" className="mb-2 text-sm text-ink-2">{GONE}</p>}
       <div ref={box} role="group" aria-label="Agent terminal" className="h-[28rem] min-w-0 overflow-hidden border border-rule bg-sheet p-1" />
-      <p className="mt-1 text-xs text-ink-2">Esc, then Tab, moves focus out of the terminal.</p>
+      <p className="mt-1 text-xs text-ink-2">Esc, then Tab, moves focus out of the terminal. Esc also interrupts the agent.</p>
     </div>
   )
 }

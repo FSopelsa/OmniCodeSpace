@@ -3,6 +3,7 @@
 - [ ] Research 3D map view - solar system
 - [ ] Try the font Cascadia Mono in the different themes
 - [ ] Terminal view in the page: an Interactive run you can type into from the Roster (PLAN.md, "Terminal view in the page"). Page built; still to check with a real Claude Code and Codex run, Allow push and a missing node-pty
+  - Claude Code checked 2026-12-07. Still to check: Codex interactive, and Esc then Tab in a real run.
 - [x] Desktop notifications when a chat or run needs you, a run ends, or an order or report arrives, while an Omni tab is open (PLAN.md, "Desktop notifications")
 - [x] Push gate: also catch GitHub MCP push tools, not just shell commands (docs/audit-2026-11-06.md #1)
 - [x] Say in README and runs.ts that local programs can read the page token (audit #2)

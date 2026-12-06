@@ -129,7 +129,7 @@ const claudeAgentArgs = (model: string, extra: AgentArgs) => [...(extra.agentFil
 
 // The command for a run in a terminal. The task goes after --, so one that starts with a dash isn't read as a flag.
 export function interactiveCommand(tool: Tool, model: string, task: string, extra: AgentArgs & { settingsFile?: string } = {}): [string, string[]] {
-  if (tool === 'Codex') return [codexBin(), ['-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=false', ...(extra.effort ? ['-c', `model_reasoning_effort=${extra.effort}`] : []), ...(model ? ['-m', model] : []), '--', task]]
+  if (tool === 'Codex') return [codexBin(), ['-s', 'workspace-write', '-a', 'never', '-c', 'sandbox_workspace_write.network_access=false', ...(extra.effort ? ['-c', `model_reasoning_effort=${extra.effort}`] : []), ...(model ? ['-m', model] : []), '--', task]]
   return [process.env.OMNI_CLAUDE ?? 'claude', ['--permission-mode', 'acceptEdits', '--allowedTools', ...COMMITS, ...(extra.settingsFile ? ['--settings', extra.settingsFile] : []), ...claudeAgentArgs(model, extra), '--', task]]
 }
 
@@ -399,11 +399,13 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
 
   if (opts.interactive) {
     const settingsFile = tool === 'Claude Code' ? join(repo, '.git', 'omni', 'runs', `${id}-settings.json`) : undefined
-    if (settingsFile) writeFileSync(settingsFile, JSON.stringify(GATE_SETTINGS))
     // Codex's agent instructions already go ahead of the task in input.
     const real = interactiveCommand(tool, model, input, { ...extra, settingsFile })
     const [bin, args] = typeof cmd === 'function' ? cmd(real) : (cmd ?? real)
     try {
+      // Inside the try, so a write that fails ends the run as failed and no Claude starts without the gate.
+      if (settingsFile) writeFileSync(settingsFile, JSON.stringify(GATE_SETTINGS))
+      // shortcut: a .cmd/.bat shim (OMNI_CLAUDE, OMNI_CODEX) goes through cmd.exe, so & | %VAR% in the task are interpreted and 8,191 chars is the limit; Windows also caps a command line at 32,767 chars, so a 20,000-char task full of quotes ends the run as failed. Pass the task on stdin or in a file if that bites.
       live.term = await openTerminal(bin, args, { cwd: opts.cwd ?? worktree, env })
     } catch (e) {
       // The run is already listed, so it ends as failed instead of staying "running" with nothing behind it.

@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { extname } from 'node:path'
 import serialize from '@xterm/addon-serialize'
 import headless from '@xterm/headless'
 
@@ -39,6 +40,8 @@ export async function openTerminal(bin: string, args: string[], opts: { cwd: str
   const cols = opts.cols ?? 100
   const rows = opts.rows ?? 30
   const env = Object.fromEntries(Object.entries(opts.env).filter(([, v]) => v !== undefined)) as Record<string, string>
+  // node-pty's Windows search ignores PATHEXT, so a bare name like `claude` isn't found but `claude.exe` is.
+  if (process.platform === 'win32' && !extname(bin)) bin += '.exe'
   const pty = loaded!.spawn(bin, args, { name: 'xterm-256color', cols, rows, cwd: opts.cwd, env })
   const screen = new Terminal({ cols, rows, scrollback: 2000, allowProposedApi: true })
   const serializer = new SerializeAddon()
@@ -46,8 +49,7 @@ export async function openTerminal(bin: string, args: string[], opts: { cwd: str
   const listeners = new Set<(chunk: string) => void>()
   // Each write resolves when the screen has parsed it, so snapshot can wait for the last one.
   let applied: Promise<void> = Promise.resolve()
-  // Chunks get a number as they arrive. pending counts writes xterm has not parsed yet, so attach can wait for a whole screen.
-  let seq = 0
+  // pending counts writes xterm has not parsed yet, so attach can wait for a whole screen.
   let pending = 0
   const idle: (() => void)[] = []
   // node-pty on Windows keeps the event loop alive until kill() releases its handles, even after exit.
@@ -64,7 +66,6 @@ export async function openTerminal(bin: string, args: string[], opts: { cwd: str
     })
   })
   pty.onData(chunk => {
-    seq++
     pending++
     applied = new Promise(resolve => screen.write(chunk, () => {
       resolve()
@@ -109,21 +110,20 @@ export async function openTerminal(bin: string, args: string[], opts: { cwd: str
     snapshot,
     async attach(fn) {
       if (exited) return { screen: await snapshot(), off: () => {} }
-      const held: [number, string][] = []
       let live = false
-      const listener = (chunk: string) => (live ? fn(chunk) : held.push([seq, chunk]))
+      // Chunks before live are already in the screen: the wait below ends only once every one is parsed.
+      const listener = (chunk: string) => live && fn(chunk)
       listeners.add(listener)
       const off = () => void listeners.delete(listener)
+      // shortcut: this waits forever if output never pauses long enough for xterm to catch up, add a timeout if a flooding agent shows up.
       while (pending > 0) await new Promise<void>(wake => idle.push(wake))
       if (exited) {
         off()
         return { screen: await snapshot(), off }
       }
-      // Nothing is half-parsed here, so the screen holds exactly the chunks up to seq.
-      const covered = seq
+      // Nothing is half-parsed here, so the screen holds every chunk so far.
       const screenNow = serializer.serialize()
       live = true
-      for (const [n, chunk] of held) if (n > covered) fn(chunk)
       return { screen: screenNow, off }
     },
     onData(fn) {

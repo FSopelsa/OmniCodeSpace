@@ -632,6 +632,8 @@ test('interactiveCommand puts the task after --', () => {
     assert.deepEqual(args.slice(-2), ['--', '-rf x'])
     assert.ok(!args.includes('-p') && !args.includes('exec'))
     if (tool === 'Claude Code') assert.equal(args[args.indexOf('--settings') + 1], 's.json')
+    // The TUI would otherwise let the model ask to run outside the sandbox.
+    if (tool === 'Codex') assert.equal(args[args.indexOf('-a') + 1], 'never')
   }
 })
 

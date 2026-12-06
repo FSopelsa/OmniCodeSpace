@@ -356,6 +356,7 @@ function stream(id: string | null, req: IncomingMessage, res: ServerResponse) {
 
 // Server-sent events: the screen as it is now, then each chunk of output.
 async function terminalStream(id: string | null, req: IncomingMessage, res: ServerResponse) {
+  // shortcut: each open run panel holds one stream open and browsers allow 6 per origin, so a 7th panel waits, close panels or move to a WebSocket if that bites.
   const term = getTerm(id)
   const sse = (event: object) => res.write(`data: ${JSON.stringify(event)}
 
