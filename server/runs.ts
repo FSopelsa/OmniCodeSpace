@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } f
 import { readdir, readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { openTerminal, ptyReady, type Term } from './terminal.ts'
 import { findings, parseOutcome, type Outcome } from './cards.ts'
 import { OUTCOME_ASK } from './outcome.ts'
 import { NO_HOOKS, REJECTED, failure, git, rev } from './git.ts'
@@ -48,6 +49,8 @@ export type Run = {
   refused?: boolean
   // A read-only run that checks a review's findings against the project as it is now.
   check?: boolean
+  // True when the agent runs in a terminal you type into, and its output isn't kept in lines.
+  interactive?: true
 }
 
 export type RunReport = Pick<Run, 'task' | 'project' | 'branch' | 'tool' | 'status' | 'started' | 'ended' | 'outcome' | 'seen' | 'worktree'> & {
@@ -71,6 +74,8 @@ type Live = {
   warned: boolean
   planUsage?: Promise<PlanUsage | null>
   child?: ChildProcess
+  // The terminal of an interactive run. It stays after the run ends, so a reload shows the last screen.
+  term?: Term
   stopping?: boolean
   listeners: Set<() => void>
   answer?: (allow: boolean) => void
@@ -80,6 +85,10 @@ type Live = {
 const kept = globalThis as { omniRuns?: Map<string, Live>; omniQuiet?: NodeJS.Timeout }
 const runs = (kept.omniRuns ??= new Map<string, Live>())
 kept.omniQuiet ??= setInterval(() => checkQuiet(), 60_000).unref()
+const INTERACTIVE_NOTES: Line[] = [
+  { kind: 'note', text: "Interactive run: type in the terminal. Its output isn't kept in this log." },
+  { kind: 'note', text: 'The agent may ask you to trust this folder. Answer in the terminal.' },
+]
 const STALL_MS = 10 * 60_000
 const GATE = join(import.meta.dirname, 'gate.ts').replaceAll('\\', '/')
 const WAIT_MS = 530_000
@@ -110,10 +119,18 @@ export function command(tool: Tool, model: string, readOnly = false, extra: Agen
     // Network off, so a Codex agent can't push. Its sandbox also keeps .git read-only, so its work stays uncommitted for review.
     return [codexBin(), ['exec', '--json', '-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=false', ...(extra.effort ? ['-c', `model_reasoning_effort=${extra.effort}`] : []), ...(model ? ['-m', model] : []), '-']]
   }
-  const gate = { hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell|mcp__.*', hooks: [{ type: 'command', command: `node "${GATE}"`, timeout: 600 }] }] } }
-  // Committing only touches the run's own branch, and the review needs commits to show.
-  const commits = ['Bash(git add:*)', 'Bash(git commit:*)', 'PowerShell(git add:*)', 'PowerShell(git commit:*)']
-  return [process.env.OMNI_CLAUDE ?? 'claude', ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--allowedTools', ...commits, '--settings', JSON.stringify(gate), ...(extra.agentFile ? ['--agents', extra.agentFile] : []), ...(extra.agentName ? ['--agent', extra.agentName] : []), ...(model ? ['--model', model] : [])]]
+  return [process.env.OMNI_CLAUDE ?? 'claude', ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--allowedTools', ...COMMITS, '--settings', JSON.stringify(GATE_SETTINGS), ...claudeAgentArgs(model, extra)]]
+}
+
+const GATE_SETTINGS = { hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell|mcp__.*', hooks: [{ type: 'command', command: `node "${GATE}"`, timeout: 600 }] }] } }
+// Committing only touches the run's own branch, and the review needs commits to show.
+const COMMITS = ['Bash(git add:*)', 'Bash(git commit:*)', 'PowerShell(git add:*)', 'PowerShell(git commit:*)']
+const claudeAgentArgs = (model: string, extra: AgentArgs) => [...(extra.agentFile ? ['--agents', extra.agentFile] : []), ...(extra.agentName ? ['--agent', extra.agentName] : []), ...(model ? ['--model', model] : [])]
+
+// The command for a run in a terminal. The task goes after --, so one that starts with a dash isn't read as a flag.
+export function interactiveCommand(tool: Tool, model: string, task: string, extra: AgentArgs & { settingsFile?: string } = {}): [string, string[]] {
+  if (tool === 'Codex') return [codexBin(), ['-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=false', ...(extra.effort ? ['-c', `model_reasoning_effort=${extra.effort}`] : []), ...(model ? ['-m', model] : []), '--', task]]
+  return [process.env.OMNI_CLAUDE ?? 'claude', ['--permission-mode', 'acceptEdits', '--allowedTools', ...COMMITS, ...(extra.settingsFile ? ['--settings', extra.settingsFile] : []), ...claudeAgentArgs(model, extra), '--', task]]
 }
 
 // Turns one line of a tool's JSON output into what the app shows. Lines it doesn't know are skipped.
@@ -260,6 +277,8 @@ type StartOptions = {
   after?: unknown
   // Only reads: a Check of a review runs this way, in the project's own checkout.
   readOnly?: boolean
+  // Runs the agent in a terminal you type into.
+  interactive?: boolean
   // Awaited when the agent exits, before the run's status changes.
   onEnd?: (run: Run) => Promise<void>
 }
@@ -283,6 +302,12 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
   // A model name goes on the command line, so it can't look like a flag.
   if (!/^[\w.:/-]*$/.test(model) || model.startsWith('-')) throw new Error('That model name has characters a model name never has.')
   if (effort && !EFFORTS.includes(effort)) throw new Error("That agent's effort isn't one Omni passes on.")
+
+  if (opts.interactive) {
+    if (order || opts.readOnly) throw new Error("An interactive run can't carry an order or only read.")
+    // Before the worktree exists, so a pty that won't load leaves no folder and no record.
+    await ptyReady()
+  }
 
   const id = randomBytes(3).toString('hex')
   // A plugin agent is already known to Claude Code by its prefixed name. Any other is passed in a file, which covers one a fresh worktree doesn't have yet.
@@ -340,35 +365,16 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
   const claudeBefore = trackClaudePlan ? await claudeLimits(opts.home) : null
   const claudeReadings: Limits[] = []
   const bills: Line[] = tool === 'Claude Code' ? [{ kind: 'note', text: apiKey ? 'Bills your API key, because ANTHROPIC_API_KEY is set.' : 'Uses your Claude Code login.' }] : []
-  const run: Run = { id, tool, repo, project: basename(repo), branch, worktree, base, task, model, effort: version?.effort ?? '', status: 'running', started: new Date().toISOString(), ended: '', ask: '', lines: [...notes, ...bills], order, seen: '', ...(opts.after ? { after: String(opts.after) } : {}), ...(opts.readOnly ? { check: true } : {}), agent: agent && (agent.scope === 'plugin' ? `plugin/${agent.plugin}:${agent.name}` : `${agent.scope}/${agent.name}`) }
+  const run: Run = { id, tool, repo, project: basename(repo), branch, worktree, base, task, model, effort: version?.effort ?? '', status: 'running', started: new Date().toISOString(), ended: '', ask: '', lines: [...notes, ...bills, ...(opts.interactive ? INTERACTIVE_NOTES : [])], order, seen: '', ...(opts.after ? { after: String(opts.after) } : {}), ...(opts.readOnly ? { check: true } : {}), ...(opts.interactive ? { interactive: true as const } : {}), agent: agent && (agent.scope === 'plugin' ? `plugin/${agent.plugin}:${agent.name}` : `${agent.scope}/${agent.name}`) }
   const live: Live = { run, key: randomBytes(16).toString('hex'), file: join(repo, '.git', 'omni', 'runs', `${id}.json`), saved: 0, quietSince: Date.now(), warned: false, listeners: new Set() }
   runs.set(id, live)
   save(live)
 
-  const real = command(tool, model, Boolean(order?.ask || opts.readOnly), extra)
-  const [bin, args] = typeof cmd === 'function' ? cmd(real) : (cmd ?? real)
   // The agent gets a key that can only ask for approval. Approving needs the page's token, which it isn't given,
   // though any program on this PC can read it from the page, so an agent allowed to run curl could approve itself.
   const env = { ...process.env, ...(process.env.OMNI_PROXY && { ANTHROPIC_BASE_URL: process.env.OMNI_PROXY }), OMNI_API: api, OMNI_RUN: id, OMNI_ASK_KEY: live.key }
-  const child = spawn(bin, args, { cwd: opts.cwd ?? worktree, env, windowsHide: true, detached: process.platform !== 'win32' })
-  live.child = child
-  // If the tool never started, writing the task fails too, and the error event already reports why.
-  child.stdin.on('error', () => {})
-  child.stdin.end(input)
-  createInterface({ input: child.stdout }).on('line', (line) => {
-    live.quietSince = Date.now()
-    live.warned = false
-    if (trackClaudePlan && line.includes('"rate_limit_event"')) {
-      const reading = claudeStreamLimits(line, new Date(live.quietSince).toISOString())
-      if (reading) claudeReadings.push(reading)
-    }
-    update(live, {}, ...describe(tool, line))
-  })
-  let stderr = ''
-  child.stderr.on('data', (d) => (stderr = (stderr + d).slice(-2000)))
-  // The close event follows, which ends the run, so an order gets its report even then.
-  child.on('error', (e) => update(live, {}, { kind: 'error', text: `Couldn't start ${bin}: ${e.message}` }))
-  child.on('close', async (code) => {
+
+  async function finish(code: number | null, stderr: string) {
     live.answer?.(false)
     const status = live.stopping ? 'stopped' : code === 0 ? 'finished' : 'failed'
     const tail: Line[] = status === 'failed' && stderr.trim() ? [{ kind: 'error', text: short(stderr, 1500) }] : []
@@ -389,7 +395,51 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
         if (runs.get(run.id) === live) update(live, { used: findUsed(run, sessions) })
       })
       .catch(() => {})
+  }
+
+  if (opts.interactive) {
+    const settingsFile = tool === 'Claude Code' ? join(repo, '.git', 'omni', 'runs', `${id}-settings.json`) : undefined
+    if (settingsFile) writeFileSync(settingsFile, JSON.stringify(GATE_SETTINGS))
+    // Codex's agent instructions already go ahead of the task in input.
+    const real = interactiveCommand(tool, model, input, { ...extra, settingsFile })
+    const [bin, args] = typeof cmd === 'function' ? cmd(real) : (cmd ?? real)
+    try {
+      live.term = await openTerminal(bin, args, { cwd: opts.cwd ?? worktree, env })
+    } catch (e) {
+      // The run is already listed, so it ends as failed instead of staying "running" with nothing behind it.
+      update(live, {}, { kind: 'error', text: `Couldn't start ${bin}: ${(e as Error).message}` })
+      void finish(null, '')
+      return run
+    }
+    live.term.onData(() => {
+      live.quietSince = Date.now()
+      live.warned = false
+    })
+    live.term.onExit((code) => void finish(code, ''))
+    return run
+  }
+
+  const real = command(tool, model, Boolean(order?.ask || opts.readOnly), extra)
+  const [bin, args] = typeof cmd === 'function' ? cmd(real) : (cmd ?? real)
+  const child = spawn(bin, args, { cwd: opts.cwd ?? worktree, env, windowsHide: true, detached: process.platform !== 'win32' })
+  live.child = child
+  // If the tool never started, writing the task fails too, and the error event already reports why.
+  child.stdin.on('error', () => {})
+  child.stdin.end(input)
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    live.quietSince = Date.now()
+    live.warned = false
+    if (trackClaudePlan && line.includes('"rate_limit_event"')) {
+      const reading = claudeStreamLimits(line, new Date(live.quietSince).toISOString())
+      if (reading) claudeReadings.push(reading)
+    }
+    update(live, {}, ...describe(tool, line))
   })
+  let stderr = ''
+  child.stderr.on('data', (d) => (stderr = (stderr + d).slice(-2000)))
+  // The close event follows, which ends the run, so an order gets its report even then.
+  child.on('error', (e) => update(live, {}, { kind: 'error', text: `Couldn't start ${bin}: ${e.message}` }))
+  child.on('close', (code) => void finish(code, stderr))
   return run
 }
 
@@ -429,8 +479,21 @@ export async function runPlanUsage(id: unknown) {
   return live.planUsage
 }
 
+export function getTerm(id: unknown) {
+  const { term } = find(id)
+  if (!term) throw Object.assign(new Error('That run has no terminal.'), { status: 404 })
+  return term
+}
+
 export function stopRun(id: unknown) {
   const live = find(id)
+  if (live.term) {
+    if (live.run.status === 'running' || live.run.status === 'waiting') {
+      live.stopping = true
+      live.term.kill()
+    }
+    return live.run
+  }
   const pid = live.child?.pid
   if (!pid || live.child?.exitCode !== null) return live.run
   live.stopping = true
@@ -586,5 +649,6 @@ export async function removeRun(id: unknown) {
   runs.delete(run.id)
   rmSync(live.file, { force: true })
   rmSync(join(dirname(live.file), `${run.id}-agent.json`), { force: true })
+  rmSync(join(dirname(live.file), `${run.id}-settings.json`), { force: true })
   return { removed: run.worktree }
 }

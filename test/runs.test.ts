@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
 import type { Where } from '../server/agents.ts'
 import { git, rev } from '../server/git.ts'
-import { checkQuiet, checkRun, commitAndPush, command, describe, listRuns, loadRuns, removeRun, reviewRun, startRun, stopRun, watchRun, type Run } from '../server/runs.ts'
+import { checkQuiet, checkRun, commitAndPush, command, describe, getTerm, interactiveCommand, listRuns, loadRuns, removeRun, reviewRun, startRun, stopRun, watchRun, type Run } from '../server/runs.ts'
 
 const GATE = join(import.meta.dirname, '..', 'server', 'gate.ts')
 const root = mkdtempSync(join(tmpdir(), 'omni-runs-'))
@@ -599,4 +599,44 @@ test('commit and push after a Check takes its message from the run that did the 
   const message = await git(run.worktree, 'log', '-1', '--format=%B')
   assert.equal(message.split('\n')[0], 'Fix the login bug')
   assert.match(message, /Agent: Codex as bug-fixer, committed from OmniCodeSpace/)
+})
+
+test('an interactive run shows as running, takes typed text and ends finished', async () => {
+  const echo: [string, string[]] = [process.execPath, ['-e', 'process.stdin.on("data",d=>{process.stdout.write(d);process.exit(0)})']]
+  const run = await startRun(repo, { tool: 'Claude Code', task: 'x', interactive: true }, address(), echo)
+  assert.equal(run.interactive, true)
+  assert.equal(run.status, 'running')
+  getTerm(run.id).write('hi\r')
+  const done = await until(run.id, (r) => r.status === 'finished')
+  assert.ok(done.lines.some((l) => l.text.startsWith('Interactive run:')))
+  assert.ok(done.lines.some((l) => l.text.includes('trust this folder')))
+  assert.match(await getTerm(run.id).snapshot(), /hi/)
+})
+
+test('interactive refuses an order or readOnly', async () => {
+  const order = { branch: 'omni/orders/t1', ask: '' }
+  await assert.rejects(startRun(repo, { tool: 'Claude Code', task: 'x', interactive: true, order }, address(), fake()), /can't carry an order/)
+  await assert.rejects(startRun(repo, { tool: 'Claude Code', task: 'x', interactive: true, readOnly: true }, address(), fake()), /can't carry an order/)
+})
+
+test('Stop ends an interactive run as stopped', async () => {
+  const hang: [string, string[]] = [process.execPath, ['-e', 'setInterval(()=>{},1000)']]
+  const run = await startRun(repo, { tool: 'Claude Code', task: 'x', interactive: true }, address(), hang)
+  stopRun(run.id)
+  assert.equal((await until(run.id, (r) => r.status !== 'running')).status, 'stopped')
+})
+
+test('interactiveCommand puts the task after --', () => {
+  for (const tool of ['Claude Code', 'Codex'] as const) {
+    const [, args] = interactiveCommand(tool, '', '-rf x', { settingsFile: 's.json' })
+    assert.deepEqual(args.slice(-2), ['--', '-rf x'])
+    assert.ok(!args.includes('-p') && !args.includes('exec'))
+    if (tool === 'Claude Code') assert.equal(args[args.indexOf('--settings') + 1], 's.json')
+  }
+})
+
+test('getTerm on a headless run throws', async () => {
+  const run = await startRun(repo, { tool: 'Claude Code', task: 'x' }, address(), fake('quick'))
+  assert.throws(() => getTerm(run.id), /no terminal/)
+  await until(run.id, (r) => r.status === 'finished')
 })
