@@ -1,0 +1,87 @@
+import { execFile } from 'node:child_process'
+import serialize from '@xterm/addon-serialize'
+import headless from '@xterm/headless'
+
+// Both xterm packages are CommonJS, so named imports fail under Node ESM.
+const { SerializeAddon } = serialize
+const { Terminal } = headless
+
+export type Term = {
+  pid: number
+  write(data: string): void
+  resize(cols: number, rows: number): void
+  kill(): void
+  snapshot(): Promise<string>
+  onData(fn: (chunk: string) => void): () => void
+  onExit(fn: (code: number) => void): void
+}
+
+type Pty = typeof import('node-pty')
+let loaded: Pty | undefined
+
+// node-pty is a native module: load it on demand so a broken install only fails interactive runs.
+export async function ptyReady(): Promise<void> {
+  if (loaded) return
+  try {
+    const mod = await import('node-pty')
+    loaded = (mod.default ?? mod) as Pty
+  } catch (e) {
+    throw new Error(`Interactive runs need node-pty, which didn't load: ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
+const okSize = (n: number, max: number) => Number.isInteger(n) && n >= 1 && n <= max
+
+export async function openTerminal(bin: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; cols?: number; rows?: number }): Promise<Term> {
+  await ptyReady()
+  const cols = opts.cols ?? 100
+  const rows = opts.rows ?? 30
+  const env = Object.fromEntries(Object.entries(opts.env).filter(([, v]) => v !== undefined)) as Record<string, string>
+  const pty = loaded!.spawn(bin, args, { name: 'xterm-256color', cols, rows, cwd: opts.cwd, env })
+  const screen = new Terminal({ cols, rows, scrollback: 2000, allowProposedApi: true })
+  const serializer = new SerializeAddon()
+  screen.loadAddon(serializer)
+  const listeners = new Set<(chunk: string) => void>()
+  // Each write resolves when the screen has parsed it, so snapshot can wait for the last one.
+  let applied: Promise<void> = Promise.resolve()
+  // node-pty on Windows keeps the event loop alive until kill() releases its handles, even after exit.
+  pty.onExit(() => {
+    if (process.platform === 'win32') pty.kill()
+    void applied.then(() => screen.dispose())
+  })
+  pty.onData(chunk => {
+    applied = new Promise(resolve => screen.write(chunk, resolve))
+    for (const fn of listeners) fn(chunk)
+  })
+
+  return {
+    pid: pty.pid,
+    write: data => pty.write(data),
+    resize(c, r) {
+      if (!okSize(c, 500) || !okSize(r, 200)) throw new Error('Bad size.')
+      pty.resize(c, r)
+      screen.resize(c, r)
+    },
+    kill() {
+      // The agent starts its own processes, so the whole tree goes.
+      if (process.platform === 'win32') execFile('taskkill', ['/pid', String(pty.pid), '/T', '/F'], () => {})
+      else
+        try {
+          process.kill(-pty.pid, 'SIGTERM')
+        } catch {
+          pty.kill()
+        }
+    },
+    async snapshot() {
+      await applied
+      return serializer.serialize()
+    },
+    onData(fn) {
+      listeners.add(fn)
+      return () => listeners.delete(fn)
+    },
+    onExit(fn) {
+      pty.onExit(e => fn(e.exitCode))
+    },
+  }
+}
