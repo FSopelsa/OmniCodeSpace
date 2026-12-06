@@ -3,7 +3,7 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import type { Run } from '../server/runs.ts'
-import { keyQueue } from './run-actions.ts'
+import { focusChord, keyQueue } from './run-actions.ts'
 import { post } from './ui.tsx'
 
 const GONE = "This screen isn't kept after the server restarts. The branch and folder are still there."
@@ -23,13 +23,25 @@ export function RunTerminal({ run }: { run: Run }) {
 
   useEffect(() => {
     const style = getComputedStyle(document.documentElement)
-    const t = new Terminal({ fontFamily: '"Overpass Mono", monospace', fontSize: 13, cursorBlink: true, theme: { background: style.getPropertyValue('--color-sheet').trim(), foreground: style.getPropertyValue('--color-ink').trim() } })
+    const t = new Terminal({ fontFamily: '"Overpass Mono", monospace', fontSize: 13, cursorBlink: true, disableStdin: !live.current, theme: { background: style.getPropertyValue('--color-sheet').trim(), foreground: style.getPropertyValue('--color-ink').trim(), cursor: style.getPropertyValue('--color-ink').trim(), selectionBackground: 'color-mix(in srgb, ' + style.getPropertyValue('--color-ink').trim() + ' 30%, transparent)' } })
     const fit = new FitAddon()
     t.loadAddon(fit)
     t.open(box.current!)
     term.current = t
     const id = encodeURIComponent(run.id)
     const send = keyQueue((data) => post('/api/runs/type', { id: run.id, data }))
+    const chord = focusChord()
+    t.attachCustomKeyEventHandler((e) => {
+      if (e.type !== 'keydown' || chord(e.key, e.timeStamp) !== 'out') return true
+      e.preventDefault()
+      // The next control after the terminal, in page order.
+      const box0 = box.current!
+      const next = [...document.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, summary, [tabindex="0"]')].find((x) => !box0.contains(x) && !(x as HTMLButtonElement).disabled && box0.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING)
+      // A running run has no control below the terminal, so Close is the fallback.
+      const target = next ?? document.querySelector<HTMLElement>('[aria-label="Close the run"]')
+      target?.focus()
+      return false
+    })
     t.onData((data) => live.current && send(data))
     let timer: ReturnType<typeof setTimeout>
     const resize = () => {
@@ -61,7 +73,8 @@ export function RunTerminal({ run }: { run: Run }) {
   return (
     <div className="mt-4">
       {gone && <p role="status" className="mb-2 text-sm text-ink-2">{GONE}</p>}
-      <div ref={box} aria-label="Agent terminal" className="h-[28rem] min-w-0 overflow-hidden border border-rule bg-sheet p-1" />
+      <div ref={box} role="group" aria-label="Agent terminal" className="h-[28rem] min-w-0 overflow-hidden border border-rule bg-sheet p-1" />
+      <p className="mt-1 text-xs text-ink-2">Esc, then Tab, moves focus out of the terminal.</p>
     </div>
   )
 }
