@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import headless from '@xterm/headless'
 import { test } from 'node:test'
 import { openTerminal, type Term } from '../server/terminal.ts'
 
@@ -88,5 +89,38 @@ test('a throwing listener does not starve others and unsubscribe stops data', as
   await second
   assert.ok(len > 0)
   assert.equal(got.length, len)
+  t.kill()
+})
+
+test('attach gives a screen and later chunks that add up to the terminal, with none lost or doubled', async () => {
+  // One line: a newline inside an argument gets mangled by the Windows command line.
+  const t = await open(`let n = 0; const timer = setInterval(() => { process.stdout.write('line ' + ++n + '\\r\\n'); if (n === 200) { clearInterval(timer); process.stdout.write('done\\r\\n'); process.stdin.resume() } }, 1)`)
+  await waitFor(t, 'line 30')
+  const chunks: string[] = []
+  let finish = () => {}
+  const finished = new Promise<void>(resolve => (finish = resolve))
+  const { screen, off } = await t.attach(c => {
+    chunks.push(c)
+    if (chunks.join('').includes('done')) finish()
+  })
+  await finished
+  off()
+  const replay = new headless.Terminal({ cols: 100, rows: 30, scrollback: 2000, allowProposedApi: true })
+  await new Promise<void>(resolve => replay.write(screen + chunks.join(''), resolve))
+  const lines = Array.from({ length: replay.buffer.active.length }, (_, i) => replay.buffer.active.getLine(i)!.translateToString(true))
+  assert.deepEqual(lines.filter(l => l.startsWith('line ')), Array.from({ length: 200 }, (_, i) => `line ${i + 1}`))
+  replay.dispose()
+  t.kill()
+})
+
+test('off stops what attach delivers', async () => {
+  const t = await open(`process.stdin.on('data', d => process.stdout.write('x' + d))`)
+  const got: string[] = []
+  const { off } = await t.attach(c => void got.push(c))
+  off()
+  const seen = waitFor(t, 'xa')
+  t.write('a\r')
+  await seen
+  assert.deepEqual(got, [])
   t.kill()
 })

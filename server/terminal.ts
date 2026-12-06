@@ -12,6 +12,8 @@ export type Term = {
   resize(cols: number, rows: number): void
   kill(): void
   snapshot(): Promise<string>
+  // The screen plus every later chunk sent to fn: nothing lost, nothing twice.
+  attach(fn: (chunk: string) => void): Promise<{ screen: string; off: () => void }>
   onData(fn: (chunk: string) => void): () => void
   onExit(fn: (code: number) => void): void
 }
@@ -44,6 +46,10 @@ export async function openTerminal(bin: string, args: string[], opts: { cwd: str
   const listeners = new Set<(chunk: string) => void>()
   // Each write resolves when the screen has parsed it, so snapshot can wait for the last one.
   let applied: Promise<void> = Promise.resolve()
+  // Chunks get a number as they arrive. pending counts writes xterm has not parsed yet, so attach can wait for a whole screen.
+  let seq = 0
+  let pending = 0
+  const idle: (() => void)[] = []
   // node-pty on Windows keeps the event loop alive until kill() releases its handles, even after exit.
   let exited = false
   let finalScreen = ''
@@ -58,13 +64,27 @@ export async function openTerminal(bin: string, args: string[], opts: { cwd: str
     })
   })
   pty.onData(chunk => {
-    applied = new Promise(resolve => screen.write(chunk, resolve))
+    seq++
+    pending++
+    applied = new Promise(resolve => screen.write(chunk, () => {
+      resolve()
+      if (--pending === 0) idle.splice(0).forEach(wake => wake())
+    }))
     for (const fn of listeners) {
       try {
         fn(chunk)
       } catch {} // one broken listener must not starve the rest
     }
   })
+
+  async function snapshot() {
+    await applied
+    if (exited) {
+      await exitDone
+      return finalScreen
+    }
+    return serializer.serialize()
+  }
 
   return {
     pid: pty.pid,
@@ -86,13 +106,25 @@ export async function openTerminal(bin: string, args: string[], opts: { cwd: str
           pty.kill()
         }
     },
-    async snapshot() {
-      await applied
+    snapshot,
+    async attach(fn) {
+      if (exited) return { screen: await snapshot(), off: () => {} }
+      const held: [number, string][] = []
+      let live = false
+      const listener = (chunk: string) => (live ? fn(chunk) : held.push([seq, chunk]))
+      listeners.add(listener)
+      const off = () => void listeners.delete(listener)
+      while (pending > 0) await new Promise<void>(wake => idle.push(wake))
       if (exited) {
-        await exitDone
-        return finalScreen
+        off()
+        return { screen: await snapshot(), off }
       }
-      return serializer.serialize()
+      // Nothing is half-parsed here, so the screen holds exactly the chunks up to seq.
+      const covered = seq
+      const screenNow = serializer.serialize()
+      live = true
+      for (const [n, chunk] of held) if (n > covered) fn(chunk)
+      return { screen: screenNow, off }
     },
     onData(fn) {
       listeners.add(fn)

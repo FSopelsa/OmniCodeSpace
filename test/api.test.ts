@@ -299,10 +299,13 @@ async function waitFor(done: () => boolean) {
 test('type and resize need the token, and only a run with a terminal takes them', async () => {
   for (const route of ['/runs/type', '/runs/resize']) assert.equal((await call(route, undefined, 'POST')).status, 403, route)
   const headless = await startRun(await liveRepo(), { tool: 'Claude Code', task: 'x' }, 'http://127.0.0.1:1/api', node(hang))
-  const reply = await send('/runs/type', { id: headless.id, data: 'x' })
-  assert.deepEqual([reply.status, reply.body.error], [404, 'That run has no terminal.'])
-  stopRun(headless.id)
-  await waitFor(() => getRun(headless.id).status !== 'running')
+  try {
+    const reply = await send('/runs/type', { id: headless.id, data: 'x' })
+    assert.deepEqual([reply.status, reply.body.error], [404, 'That run has no terminal.'])
+  } finally {
+    stopRun(headless.id)
+    await waitFor(() => getRun(headless.id).status !== 'running')
+  }
 })
 
 test('type checks its data and the run status, resize checks its size', async () => {
@@ -324,12 +327,20 @@ test('type checks its data and the run status, resize checks its size', async ()
 test('the terminal stream starts with the screen, then output', async () => {
   const run = await startRun(await liveRepo(), { tool: 'Claude Code', task: 'x', interactive: true }, 'http://127.0.0.1:1/api',
     node('console.log("ready");process.stdin.on("data",d=>process.stdout.write("got "+d))'))
-  // Wait until the pty has printed, so the first event has something to show.
-  for (let i = 0; i < 200 && !/ready/.test(await getTerm(run.id).snapshot()); i++) await new Promise((r) => setTimeout(r, 50))
   const server = createServer((req, res) => api(req, res))
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const abort = new AbortController()
+  // The route must call off when the viewer leaves, or a closed page keeps a listener on the pty.
+  const term = getTerm(run.id)
+  const attach = term.attach
+  let offCalled = false
+  term.attach = async (fn) => {
+    const attached = await attach(fn)
+    return { ...attached, off: () => { offCalled = true; attached.off() } }
+  }
   try {
+    // Wait until the pty has printed, so the first event has something to show.
+    for (let i = 0; i < 200 && !/ready/.test(await term.snapshot()); i++) await new Promise((r) => setTimeout(r, 50))
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const res = await realFetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/runs/terminal?id=${run.id}`, { signal: abort.signal })
     assert.equal(res.headers.get('content-type'), 'text/event-stream')
     const reader = res.body!.getReader()
@@ -353,8 +364,12 @@ test('the terminal stream starts with the screen, then output', async () => {
   } finally {
     abort.abort()
     server.close()
-    stopRun(run.id)
-    await waitFor(() => getRun(run.id).status !== 'running')
+    try {
+      await waitFor(() => offCalled)
+    } finally {
+      stopRun(run.id)
+      await waitFor(() => getRun(run.id).status !== 'running')
+    }
   }
 })
 

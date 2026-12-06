@@ -357,17 +357,15 @@ function stream(id: string | null, req: IncomingMessage, res: ServerResponse) {
 // Server-sent events: the screen as it is now, then each chunk of output.
 async function terminalStream(id: string | null, req: IncomingMessage, res: ServerResponse) {
   const term = getTerm(id)
-  const sse = (event: object) => res.write(`data: ${JSON.stringify(event)}\n\n`)
-  // Chunks that arrive while the screen is read wait behind it, so none is lost or shown twice.
-  const waiting: string[] = []
-  let ready = false
-  const stop = term.onData((out) => (ready ? sse({ out }) : waiting.push(out)))
-  req.on('close', stop)
-  const screen = await term.snapshot()
+  const sse = (event: object) => res.write(`data: ${JSON.stringify(event)}
+
+`)
+  const { screen, off } = await term.attach((out) => sse({ out }))
+  req.on('close', off)
+  // The viewer may have left while the screen was read.
+  if (req.destroyed) return off()
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
   sse({ screen })
-  ready = true
-  for (const out of waiting) sse({ out })
 }
 
 // Reads are open to this PC. Writes start agents, so they need the page's token.
