@@ -13,6 +13,7 @@ import { RunTerminal } from './Terminal.tsx'
 import { Lamp, ago, button, clock, modelName, post, primary, useJson } from './ui.tsx'
 
 type Repo = { name: string; path: string }
+export type StartRequest = { repo?: string; task?: string; agent?: Where }
 type Review = { commits: string[]; uncommitted: string[]; diff: string; merge: { into: string; conflicts: string[] } | null; findings: string }
 
 const STATUS: Record<Run['status'], string> = { running: 'Working', waiting: 'Waiting for you', finished: 'Finished', failed: 'Failed', stopped: 'Stopped' }
@@ -20,7 +21,7 @@ const lampOf = (run: Run) => (run.status === 'waiting' ? 'wait' : run.status ===
 const code = 'font-mono text-[13px]'
 
 // With an order, the project and the task come from the order. With after, the run carries on in that run's folder.
-export function StartDialog({ repos, current, order, after, agent, onClose, onStarted }: { repos: Repo[]; current?: string; order?: Order; after?: Run; agent?: Where; onClose: () => void; onStarted: (run: Run) => void }) {
+export function StartDialog({ repos, current, order, after, agent, initialTask = '', onClose, onStarted }: { repos: Repo[]; current?: string; order?: Order; after?: Run; agent?: Where; initialTask?: string; onClose: () => void; onStarted: (run: Run) => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const [repo, setRepo] = useState(order?.repo ?? after?.repo ?? current ?? repos[0]?.path ?? '')
   // A fix starts with Claude Code, not the reviewer's tool: the bug fixer commits, and Codex can't.
@@ -28,7 +29,7 @@ export function StartDialog({ repos, current, order, after, agent, onClose, onSt
   const [model, setModel] = useState(order?.model ?? '')
   // Deleting review.md once all is fixed keeps the report off the branch, and a later Review stops offering a fix.
   // The last paragraph is the report the server reads for the review card. Check asks for the same.
-  const [task, setTask] = useState(after ? `Fix the findings in review.md, most severe first. Don't commit review.md. Delete it once every finding is fixed.\n\n${OUTCOME_ASK}` : '')
+  const [task, setTask] = useState(after ? `Fix the findings in review.md, most severe first. Don't commit review.md. Delete it once every finding is fixed.\n\n${OUTCOME_ASK}` : initialTask)
   const [picked, setPicked] = useState(agent ? keyOf(agent) : after ? keyOf({ scope: 'built-in', name: 'bug-fixer' }) : '')
   const all = useJson<Agent[]>(order ? null : '/api/agents').data ?? []
   // Another project's agents can't run here.

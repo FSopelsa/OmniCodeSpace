@@ -15,7 +15,7 @@ import { DataView } from './Data.tsx'
 import { MapView } from './Map.tsx'
 import { useOrders } from './Orders.tsx'
 import { Roster } from './Roster.tsx'
-import { StartDialog } from './Runs.tsx'
+import { StartDialog, type StartRequest } from './Runs.tsx'
 import { TodoView } from './Todo.tsx'
 import { Tracks } from './Tracks.tsx'
 import { AgentInfo, Names, agentRows, usedHere } from './parts.tsx'
@@ -373,9 +373,7 @@ export function App() {
   const [view, setView] = useState<keyof typeof VIEWS>('tracks')
   const [mapWorktree, setMapWorktree] = useState<string>()
   const [run, setRun] = useState<string>()
-  const [starting, setStarting] = useState(false)
-  // The agent the Start dialog opens with, when it was started from the Agents page.
-  const [startWith, setStartWith] = useState<Where>()
+  const [starting, onStart] = useState<StartRequest>()
   const [theme, setTheme] = useState(savedTheme)
   // What this page just turned on, off or skipped, so the list needn't wait for its next read.
   // shortcut: the clicked state overrides the polled one until a reload, so a change made outside the page meanwhile isn't shown. Drop a repo's entry once a read returns its state if that matters.
@@ -421,7 +419,7 @@ export function App() {
         </nav>
         <PlanLeft />
         {waiting > 0 && <button onClick={() => setView('roster')} className={`${primary} ml-auto`}>Needs you Â· {waiting}</button>}
-        {!STATIC && <button onClick={() => (setStartWith(undefined), setStarting(true))} disabled={!repos.length} className={`${button} ${waiting > 0 ? '' : 'ml-auto'}`}>Start an agent</button>}
+        {!STATIC && <button onClick={() => onStart({})} disabled={!repos.length} className={`${button} ${waiting > 0 ? '' : 'ml-auto'}`}>Start an agent</button>}
 
         <NotifySwitch {...notify} />
         <label className="flex items-center gap-2 text-sm font-semibold">
@@ -442,11 +440,12 @@ export function App() {
       {starting && (
         <StartDialog
           repos={repos}
-          current={startWith?.repo ?? current}
-          agent={startWith}
-          onClose={() => setStarting(false)}
+          current={starting.repo ?? starting.agent?.repo ?? current}
+          agent={starting.agent}
+          initialTask={starting.task}
+          onClose={() => onStart(undefined)}
           onStarted={(started) => {
-            setStarting(false)
+            onStart(undefined)
             setRun(started.id)
             setView('roster')
           }}
@@ -456,7 +455,7 @@ export function App() {
         setPath(repo)
         setMapWorktree(worktree)
         setView('map')
-      }} orders={orders} /> : view === 'agents' ? <AgentsView repos={repos} waiting={reports} onStart={(agent) => (setStartWith(agent), setStarting(true))} /> : (
+      }} orders={orders} /> : view === 'agents' ? <AgentsView repos={repos} waiting={reports} onStart={(agent) => onStart({ agent })} /> : (
       <div className="grid min-h-0 min-w-0 grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)]">
         <nav aria-label="Projects" className="min-w-0 border-b border-rule bg-sheet p-4 lg:overflow-y-auto lg:border-r lg:border-b-0">
           <h2 className="hidden font-extrabold lg:block">This PC</h2>
