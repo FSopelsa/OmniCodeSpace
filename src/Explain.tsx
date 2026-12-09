@@ -60,7 +60,7 @@ function FlowView({ path, slug }: { path: string; slug: string }) {
         <ol className="mt-3">
           {shown.steps.map((s, i) => (
             <Step key={i} step={s} stale={STALE[flow.files[s.file]]} types={types} follows={flow.follows}
-              lanes={others.map((o) => ({ name: o.name, on: Boolean(o.path?.rows.includes(i)), leaves: o.path?.end === i && o.path.leaves }))} />
+              lanes={others.map((o) => ({ name: o.name, on: Boolean(o.path?.rows.includes(i)), leaves: Boolean(o.path?.splits.includes(i)) }))} />
           ))}
         </ol>
       </section>

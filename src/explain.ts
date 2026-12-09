@@ -11,16 +11,14 @@ export function keys(steps: Pick<FlowStep, 'file' | 'line'>[]) {
   })
 }
 
-// Where another example runs the same lines as the shown one: the shown rows it shares, up to its last shared point,
-// and whether it leaves there. Null when they share nothing.
+// Where another example runs the same lines as the shown one: the shown rows it shares, so its dashed lane ends at its
+// last shared point, and the shared rows it leaves from, where its next step isn't the shown one's. Null when they share nothing.
 export function sharedPath(shown: Pick<FlowStep, 'file' | 'line'>[], other: Pick<FlowStep, 'file' | 'line'>[]) {
   const mine = keys(shown)
   const theirs = keys(other)
-  const last = theirs.findLastIndex((k) => mine.includes(k))
-  if (last < 0) return null
-  const end = mine.indexOf(theirs[last])
-  const rows = mine.flatMap((k, i) => (i <= end && theirs.includes(k) ? [i] : []))
-  return { rows, end, leaves: last < other.length - 1 || end < shown.length - 1 }
+  const rows = mine.flatMap((k, i) => (theirs.includes(k) ? [i] : []))
+  if (!rows.length) return null
+  return { rows, splits: rows.filter((i) => theirs[theirs.indexOf(mine[i]) + 1] !== mine[i + 1]) }
 }
 
 export const typeOf = (s: Pick<FlowStep, 'type' | 'value'>) =>
