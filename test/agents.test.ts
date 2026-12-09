@@ -39,7 +39,7 @@ const fields = { description: 'Teaches', model: 'haiku', effort: 'low', tools: [
 test('lists every scope, and the same name twice stays two rows', async () => {
   const all = await listAgents([repo], home)
   const builtIns = all.filter((a) => a.scope === 'built-in')
-  assert.deepEqual(builtIns.map((a) => a.name).sort(), ['bug-fixer', 'docs-writer', 'implementer', 'reviewer', 'test-writer'])
+  assert.deepEqual(builtIns.map((a) => a.name).sort(), ['bug-fixer', 'docs-writer', 'explainer', 'implementer', 'reviewer', 'test-writer'])
   assert.ok(builtIns.every((a) => a.claude?.instructions && a.codex?.instructions))
   assert.equal(builtIns.find((a) => a.name === 'reviewer')?.tool, 'Codex')
   assert.equal(builtIns.find((a) => a.name === 'docs-writer')?.claude?.model, 'sonnet')

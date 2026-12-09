@@ -19,6 +19,7 @@ import { defaultWeights, rank, readWeights, saveWeights, type WeightsEntry } fro
 import { defaults, readJson, setup } from './setup.ts'
 import { remotes, stack } from './stack.ts'
 import { editTodo, shareTodo, todo } from './todo.ts'
+import { listFlows, readFlow } from './flows.ts'
 
 // Made fresh each time the server starts, and put into the page. Every write needs it.
 // Kept on globalThis because Vite reloads this module when a server file changes, and an open page would lose its token.
@@ -237,6 +238,10 @@ export async function route(url: URL) {
       return runPlanUsage(url.searchParams.get('id'))
     case '/runs/report':
       return runReport(url.searchParams.get('id'))
+    case '/flows':
+      return listFlows(await knownRepo(path))
+    case '/flow':
+      return readFlow(await knownRepo(path), url.searchParams.get('slug') ?? '')
     case '/catchup':
       return catchup(await knownRepo(path), url.searchParams.get('agent') ?? '')
     default:
