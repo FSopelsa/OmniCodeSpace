@@ -135,6 +135,44 @@ test('read-only commands can only read', () => {
   assert.ok(!codex.includes('workspace-write'))
 })
 
+test('a project task starts from the selected branch tip and keeps the selected effort', async () => {
+  await git(repo, 'branch', 'feature/project-task', base)
+  const { args, run } = await started({ tool: 'Codex', task: 'Branch task', baseRef: 'refs/heads/feature/project-task', effort: 'high' })
+  assert.equal(run.base, base)
+  assert.equal(run.effort, 'high')
+  assert.equal(await git(run.worktree, 'rev-parse', 'HEAD'), base)
+  assert.ok(args.includes('model_reasoning_effort=high'))
+  assert.notEqual(run.worktree, repo)
+  await git(repo, 'branch', 'feature/idéa+plan', base)
+  const international = await started({ tool: 'Codex', task: 'Named branch', baseRef: 'refs/heads/feature/idéa+plan' })
+  assert.equal(international.run.base, base)
+  await assert.rejects(startRun(repo, { tool: 'Codex', task: 'No', baseRef: 'refs/heads/missing' }, address(), fake('quick')), /not in this project/)
+  await assert.rejects(startRun(repo, { tool: 'Codex', task: 'No', baseRef: 'HEAD~1' }, address(), fake('quick')), /Pick a branch/)
+})
+
+test('researcher uses read-only command and refuses interactive mode', async () => {
+  const agent: Where = { scope: 'built-in', name: 'researcher' }
+  const { args, run } = await started({ tool: 'Claude Code', task: 'Inspect code', agent })
+  assert.ok(args.includes('--restricted'))
+  assert.match(said(run), /Read the relevant code/)
+  assert.equal(run.check, undefined)
+  const codex = await started({ tool: 'Codex', task: 'Inspect code', agent })
+  assert.ok(codex.args.includes('read-only'))
+  assert.match(said(codex.run), /Read the relevant code/)
+  assert.equal(codex.run.check, undefined)
+  const withEffort = await started({ tool: 'Codex', task: 'Inspect code', agent, effort: 'low' })
+  assert.ok(withEffort.args.includes('model_reasoning_effort=low'))
+  const claudeWithEffort = await started({ tool: 'Claude Code', task: 'Inspect code', agent, effort: 'high' })
+  assert.deepEqual(claudeWithEffort.args.slice(claudeWithEffort.args.indexOf('--effort'), claudeWithEffort.args.indexOf('--effort') + 2), ['--effort', 'high'])
+  await assert.rejects(startRun(repo, { tool: 'Claude Code', task: 'Inspect', agent, interactive: true }, address(), fake('quick')), /interactive run/)
+})
+
+test('explicit effort reaches a normal Claude run without an agent', async () => {
+  const { args, run } = await started({ tool: 'Claude Code', task: 'Explain', effort: 'high' })
+  assert.deepEqual(args.slice(args.indexOf('--effort'), args.indexOf('--effort') + 2), ['--effort', 'high'])
+  assert.equal(run.effort, 'high')
+})
+
 test('a run can use an existing branch, another folder, and a callback that ends it', async () => {
   await git(repo, 'branch', 'omni/orders/t1')
   let ended: Run | undefined
@@ -237,7 +275,7 @@ test('a run gets its own branch and worktree, waits for your click to push, and 
 const put = (file: string, text: string) => (mkdirSync(dirname(file), { recursive: true }), writeFileSync(file, text))
 const said = (run: Run) => run.lines.map((l) => l.text).join('\n')
 // Starts a run with the real command built, and hands back the args startRun chose, and the ended run.
-async function started(opts: { tool: string; task: string; model?: string; agent?: Where }, mode = 'echo') {
+async function started(opts: { tool: string; task: string; model?: string; effort?: string; baseRef?: string; agent?: Where }, mode = 'echo') {
   let real: [string, string[]] | undefined
   const run = await startRun(repo, { home, ...opts }, address(), (r) => ((real = r), fake(mode)))
   const done = await until(run.id, (r) => r.status === 'finished' || r.status === 'failed')
@@ -309,9 +347,10 @@ test('an uncommitted project agent still runs, because the file carries its defi
 })
 
 test('a plugin agent runs by its plugin name, without a file', async () => {
-  const { args, run } = await started({ tool: 'Claude Code', task: 'x', agent: { scope: 'plugin', plugin: 'p', name: 'helper' } })
+  const { args, run } = await started({ tool: 'Claude Code', task: 'x', effort: 'high', agent: { scope: 'plugin', plugin: 'p', name: 'helper' } })
   assert.equal(args[args.indexOf('--agent') + 1], 'p:helper')
   assert.ok(!args.includes('--agents'))
+  assert.deepEqual(args.slice(args.indexOf('--effort'), args.indexOf('--effort') + 2), ['--effort', 'high'])
   assert.equal(run.agent, 'plugin/p:helper')
 })
 

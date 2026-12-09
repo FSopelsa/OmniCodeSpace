@@ -74,6 +74,28 @@ test('writes need the page token, and other methods are refused', async () => {
 
 const send = (url: string, body: object) => call(url, { host: '127.0.0.1:5173', 'x-omni-token': token }, 'POST', JSON.stringify(body))
 
+test('Projects reads and edits the selected repo through the local write token', async (t) => {
+  const repo = join(root, 'project-api')
+  await git(root, 'init', '-q', '-b', 'main', repo)
+  t.after(() => rmSync(repo, { recursive: true, force: true }))
+  const path = `/project?${new URLSearchParams({ path: repo })}`
+  const initial = await call(path)
+  assert.equal(initial.status, 200)
+  assert.equal(initial.body.title, 'project-api')
+  const profile = { repo, revision: initial.body.revision, title: 'Shop', subtitle: '', status: 'Early', summary: 'A local shop.', usp: 'Open daily.' }
+  assert.equal((await call('/project', undefined, 'POST', JSON.stringify(profile))).status, 403)
+  assert.equal((await send('/project', { ...profile, repo: join(root, 'plain') })).status, 404)
+  assert.equal((await send('/project', profile)).status, 200)
+  assert.equal((await call(path)).body.title, 'Shop')
+  assert.equal((await send('/project', profile)).status, 409)
+
+  const { body: view } = await call(path)
+  const add = { repo, revision: view.lists[0].revision, section: -1, op: 'add', text: 'Open the shop' }
+  assert.equal((await send('/todo', { ...add, branch: 'refs/heads/elsewhere' })).status, 409)
+  assert.equal((await send('/todo', add)).status, 200)
+  assert.equal((await call('/todo?' + new URLSearchParams({ path: repo }))).body.items[0].text, add.text)
+})
+
 test('GET /benchmarks never includes the key or raw benchmark rows', async () => {
   const result = await call('/benchmarks')
   assert.equal(result.status, 200)

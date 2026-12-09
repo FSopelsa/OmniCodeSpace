@@ -5,7 +5,7 @@ import { button, post, primary, useJson } from './ui.tsx'
 type List = Awaited<ReturnType<typeof todo>>
 
 // The list lives in a file in git, so nobody else sees an edit until it's committed and pushed.
-function Reminder({ list, busy, onShare }: { list: List; busy: boolean; onShare: () => void }) {
+export function Reminder({ list, busy, onShare }: { list: Pick<List, 'file' | 'share'>; busy: boolean; onShare: () => void }) {
   const { changed, unpushed, upstream, ahead, remote, branch } = list.share
   if (!changed && !unpushed) return null
   const pushes = ahead + (changed ? 1 : 0)

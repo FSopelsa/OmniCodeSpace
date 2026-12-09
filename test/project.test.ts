@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { git } from '../server/git.ts'
+import { editProjectTodo, project, projectList, saveProject } from '../server/project.ts'
+
+Object.assign(process.env, { GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com' })
+const root = mkdtempSync(join(tmpdir(), 'omni-project-'))
+after(() => rmSync(root, { recursive: true, force: true }))
+
+test('profile, tree and committed snapshot stay consistent', async () => {
+  await git(root, 'init', '-q', '-b', 'main')
+  mkdirSync(join(root, 'src'))
+  writeFileSync(join(root, 'src/app.ts'), 'export const x = 1\n')
+  writeFileSync(join(root, 'TODO.md'), '## Now\n1. [ ] First\n2. [ ] Second\n')
+  await git(root, 'add', '.')
+  await git(root, 'commit', '-q', '-m', 'Initial')
+  let view = await project(root)
+  assert.equal(view.tree.find((entry) => entry.name === 'src')?.count, 1)
+  assert.equal(view.lists[0].items[0].ordered, true)
+  view = await saveProject(root, { title: 'Project', subtitle: 'Build', status: 'Early', summary: 'A plan', usp: 'Simple', revision: view.revision })
+  assert.equal(view.title, 'Project')
+  await assert.rejects(saveProject(root, { title: 'Other', subtitle: '', status: '', summary: '', usp: '', revision: '' }), (error: any) => error.status === 409)
+  assert.equal((await project(root, true)).exists, false)
+  await git(root, 'add', '.omni/project.md')
+  await git(root, 'commit', '-q', '-m', 'Profile')
+  assert.equal((await project(root, true)).title, 'Project')
+  writeFileSync(join(root, 'staged.txt'), 'staged\n')
+  await git(root, 'add', 'staged.txt')
+  assert.equal((await project(root, true)).tree.some((entry) => entry.name === 'staged.txt'), false)
+  writeFileSync(join(root, '.omni/project.md'), readFileSync(join(root, '.omni/project.md'), 'utf8').replace('Project', 'Changed'))
+  assert.equal((await project(root, true)).title, 'Project')
+  const withNotes = readFileSync(join(root, '.omni/project.md'), 'utf8') + '\n## Notes\nKeep this section.\n'
+  writeFileSync(join(root, '.omni/project.md'), withNotes)
+  const current = await project(root)
+  await saveProject(root, { title: 'Edited', subtitle: '', status: '', summary: 'Updated', usp: '', revision: current.revision })
+  assert.match(readFileSync(join(root, '.omni/project.md'), 'utf8'), /## Notes\nKeep this section\./)
+})
+
+test('project list edits reject stale revision and preserve section order', async () => {
+  const initial = projectList('## Now\n1. [ ] First\n2. [ ] Second\n', '', 'General', true)
+  assert.equal(initial.sections[0].title, 'Now')
+  const changed = await editProjectTodo(root, { op: 'move', line: 1, expect: 'First', to: 2, revision: initial.revision })
+  assert.deepEqual(changed.lists[0].items.map((item) => item.text), ['Second', 'First'])
+  await assert.rejects(editProjectTodo(root, { op: 'move', line: 1, expect: 'First', to: 2, revision: initial.revision }), (error: any) => error.status === 409)
+})
+
+test('branch lane shows changed occurrences from a linked worktree', async () => {
+  writeFileSync(join(root, 'TODO.md'), '## Now\n- [ ] Same\n- [ ] Same\n')
+  await git(root, 'add', 'TODO.md')
+  await git(root, 'commit', '-q', '-m', 'General duplicates')
+  const branch = join(root, 'branch')
+  await git(root, 'worktree', 'add', '-q', '-b', 'feature', branch)
+  writeFileSync(join(branch, 'TODO.md'), '## Now\n- [ ] Same\n- [ ] Same\n- [ ] Same\n- [ ] Extra\n')
+  const view = await project(root)
+  const lane = view.lists.find((list) => list.ref === 'refs/heads/feature')!
+  assert.equal(lane.writable, true)
+  assert.deepEqual(lane.items.map((item) => item.text), ['Same', 'Extra'])
+  await assert.rejects(editProjectTodo(root, { branch: 'refs/heads/missing', revision: lane.revision, op: 'add', text: 'Bad' }), /writable worktree/)
+  await editProjectTodo(root, { branch: lane.ref, revision: lane.revision, op: 'add', text: 'Later', section: 0 })
+  assert.match(readFileSync(join(branch, 'TODO.md'), 'utf8'), /Later/)
+  assert.doesNotMatch(readFileSync(join(root, 'TODO.md'), 'utf8'), /Later/)
+})

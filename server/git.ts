@@ -172,7 +172,7 @@ export async function catchup(folder: string, agent: string, from = seenRef(agen
     if (commits.length > MAX_COMMITS) lines.push(`- and ${commits.length - MAX_COMMITS} older commits`)
   }
   if (changedFiles.includes(TODO_FILE)) {
-    const items = (await git(repo, 'diff', '--no-ext-diff', '--no-color', '-U0', base, head, '--', TODO_FILE)).split('\n').filter((l) => /^[+-]\s*[-*] \[[ xX]\] /.test(l))
+    const items = (await git(repo, 'diff', '--no-ext-diff', '--no-color', '-U0', base, head, '--', TODO_FILE)).split('\n').filter((l) => /^[+-]\s*(?:[-*]|\d+\.) \[[ xX]\] /.test(l))
     if (items.length) lines.push('', `## To-do changes in ${TODO_FILE}`, 'Others wrote these too.', '```diff', ...items.slice(0, 30), '```')
   }
   if (stat) lines.push('', '## Files changed', '```', stat, '```')

@@ -12,6 +12,7 @@ import { NotifySwitch, useNotify, useNotifySetting } from './Notify.tsx'
 import { needsYou } from './Reports.tsx'
 import type { RosterSession } from './roster.ts'
 import { DataView } from './Data.tsx'
+import { ProjectsView } from './Projects.tsx'
 import { MapView } from './Map.tsx'
 import { useOrders } from './Orders.tsx'
 import { Roster } from './Roster.tsx'
@@ -363,7 +364,7 @@ function PlanLeft() {
   )
 }
 
-const VIEWS = { tracks: 'Tracks', roster: 'Roster', agents: 'Agents', map: 'Map', todo: 'To-do', data: 'Data' } as const
+const VIEWS = { tracks: 'Tracks', roster: 'Roster', agents: 'Agents', map: 'Map', todo: 'To-do', data: 'Data', projects: 'Projects' } as const
 // The Pages copy has no sessions, runs or agents to show, so those views stay out.
 const SHOWN = Object.entries(VIEWS).filter(([key]) => !STATIC || !['roster', 'agents'].includes(key))
 
@@ -443,6 +444,7 @@ export function App() {
           current={starting.repo ?? starting.agent?.repo ?? current}
           agent={starting.agent}
           initialTask={starting.task}
+          baseRef={starting.baseRef}
           onClose={() => onStart(undefined)}
           onStarted={(started) => {
             onStart(undefined)
@@ -486,7 +488,7 @@ export function App() {
             <Everywhere />
           </details>}
         </nav>
-        {!current ? <div /> : view === 'map' ? <MapView key={`${current}:${mapWorktree ?? ''}`} path={current} initialWorktree={mapWorktree} /> : view === 'todo' ? <TodoView key={current} path={current} /> : view === 'data' ? <DataView key={current} path={current} /> : <RepoView key={current} path={current} override={turned[current]} onState={(s) => setTurned((all) => ({ ...all, [current]: s }))} />}
+        {!current ? <div /> : view === 'projects' ? <ProjectsView key={current} path={current} onStart={onStart} /> : view === 'map' ? <MapView key={`${current}:${mapWorktree ?? ''}`} path={current} initialWorktree={mapWorktree} /> : view === 'todo' ? <TodoView key={current} path={current} /> : view === 'data' ? <DataView key={current} path={current} /> : <RepoView key={current} path={current} override={turned[current]} onState={(s) => setTurned((all) => ({ ...all, [current]: s }))} />}
       </div>
       )}
     </div>

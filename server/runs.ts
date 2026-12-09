@@ -112,8 +112,8 @@ type AgentArgs = { agentFile?: string; agentName?: string; effort?: string }
 export function command(tool: Tool, model: string, readOnly = false, extra: AgentArgs = {}): [string, string[]] {
   if (readOnly) {
     // --restricted skips your settings and hooks, and --tools leaves only the three reading tools.
-    if (tool === 'Codex') return [codexBin(), ['exec', '--json', '-s', 'read-only', ...(model ? ['-m', model] : []), '-']]
-    return [process.env.OMNI_CLAUDE ?? 'claude', ['-p', '--output-format', 'stream-json', '--verbose', '--restricted', '--tools', 'Read,Grep,Glob', '--strict-mcp-config', ...(model ? ['--model', model] : [])]]
+    if (tool === 'Codex') return [codexBin(), ['exec', '--json', '-s', 'read-only', ...(extra.effort ? ['-c', `model_reasoning_effort=${extra.effort}`] : []), ...(model ? ['-m', model] : []), '-']]
+    return [process.env.OMNI_CLAUDE ?? 'claude', ['-p', '--output-format', 'stream-json', '--verbose', '--restricted', '--tools', 'Read,Grep,Glob', '--strict-mcp-config', ...(extra.effort ? ['--effort', extra.effort] : []), ...(model ? ['--model', model] : [])]]
   }
   if (tool === 'Codex') {
     // Network off, so a Codex agent can't push. Its sandbox also keeps .git read-only, so its work stays uncommitted for review.
@@ -125,7 +125,7 @@ export function command(tool: Tool, model: string, readOnly = false, extra: Agen
 const GATE_SETTINGS = { hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell|mcp__.*', hooks: [{ type: 'command', command: `node "${GATE}"`, timeout: 600 }] }] } }
 // Committing only touches the run's own branch, and the review needs commits to show.
 const COMMITS = ['Bash(git add:*)', 'Bash(git commit:*)', 'PowerShell(git add:*)', 'PowerShell(git commit:*)']
-const claudeAgentArgs = (model: string, extra: AgentArgs) => [...(extra.agentFile ? ['--agents', extra.agentFile] : []), ...(extra.agentName ? ['--agent', extra.agentName] : []), ...(model ? ['--model', model] : [])]
+const claudeAgentArgs = (model: string, extra: AgentArgs) => [...(extra.agentFile ? ['--agents', extra.agentFile] : []), ...(extra.agentName ? ['--agent', extra.agentName] : []), ...(extra.effort ? ['--effort', extra.effort] : []), ...(model ? ['--model', model] : [])]
 
 // The command for a run in a terminal. The task goes after --, so one that starts with a dash isn't read as a flag.
 export function interactiveCommand(tool: Tool, model: string, task: string, extra: AgentArgs & { settingsFile?: string } = {}): [string, string[]] {
@@ -262,6 +262,8 @@ type StartOptions = {
   tool: string
   task: string
   model?: string
+  effort?: string
+  baseRef?: string
   // An existing branch to work on, and the commit to start it from when it doesn't exist here yet.
   branch?: string
   from?: string
@@ -296,27 +298,36 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
   // Codex has no --agent, so it gets the instructions ahead of the task, and the model and effort the agent names. Claude Code gets the agent as a file.
   const asCodex = tool === 'Codex' && version
   const model = opts.model || (asCodex ? version.model : '')
-  const effort = asCodex ? version.effort : ''
-  const input = asCodex && task ? withInstructions(version.instructions, task) : task
+  const effort = opts.effort || version?.effort || ''
+  const researcher = agent?.scope === 'built-in' && agent.name === 'researcher'
+  const input = (asCodex || researcher) && task ? withInstructions(version!.instructions, task) : task
   if (!task?.trim() || input.length > 20_000) throw new Error(`Describe the task, in under 20,000 characters${asCodex ? ' with the instructions of the agent' : ''}.`)
   // A model name goes on the command line, so it can't look like a flag.
   if (!/^[\w.:/-]*$/.test(model) || model.startsWith('-')) throw new Error('That model name has characters a model name never has.')
   if (effort && !EFFORTS.includes(effort)) throw new Error("That agent's effort isn't one Omni passes on.")
+  if (opts.baseRef && (opts.after || opts.branch || order)) throw new Error('Pick one starting branch for this run.')
+  let baseRefCommit = ''
+  if (opts.baseRef) {
+    if (!(opts.baseRef.startsWith('refs/heads/') || opts.baseRef.startsWith('refs/remotes/')) || opts.baseRef.endsWith('/HEAD')) throw new Error('Pick a branch in this project.')
+    baseRefCommit = await git(repo, 'show-ref', '--verify', '--hash', opts.baseRef).catch(() => '')
+    if (!baseRefCommit) throw new Error('That branch is not in this project.')
+  }
 
   if (opts.interactive) {
-    if (order || opts.readOnly) throw new Error("An interactive run can't carry an order or only read.")
+    if (order || opts.readOnly || researcher) throw new Error("An interactive run can't carry an order or only read.")
     // Before the worktree exists, so a pty that won't load leaves no folder and no record.
     await ptyReady()
   }
 
   const id = randomBytes(3).toString('hex')
   // A plugin agent is already known to Claude Code by its prefixed name. Any other is passed in a file, which covers one a fresh worktree doesn't have yet.
-  const extra: AgentArgs = { effort }
+  const extra: AgentArgs = { effort: tool === 'Codex' || opts.effort ? effort : '' }
   const notes: Line[] = []
-  if (agent && version && tool === 'Claude Code') {
+  if (agent && version && tool === 'Claude Code' && !researcher) {
     if (agent.scope === 'plugin') extra.agentName = `${agent.plugin}:${agent.name}`
     else {
       const { def, leftOut } = await claudeDefinition(version)
+      if (opts.effort) def.effort = effort
       extra.agentName = agent.name
       extra.agentFile = join(repo, '.git', 'omni', 'runs', `${id}-agent.json`)
       mkdirSync(dirname(extra.agentFile), { recursive: true })
@@ -351,8 +362,8 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
     // Fast-forward only: picks up what was pushed since, and fails rather than drop a local commit.
     await git(worktree, ...NO_HOOKS, 'merge', '--ff-only', '-q', base)
   } else {
-    base = await git(repo, 'rev-parse', '--verify', 'HEAD').catch(() => '')
-    if (!base) throw new Error('This repo has no commits yet, so there is nothing to branch from.')
+    base = opts.baseRef ? baseRefCommit : await git(repo, 'rev-parse', '--verify', 'HEAD').catch(() => '')
+    if (!base) throw new Error(opts.baseRef ? 'That branch is not in this project.' : 'This repo has no commits yet, so there is nothing to branch from.')
     const name = `${slug(task)}-${id}`
     branch = `omni/${name}`
     worktree = `${repo}.worktrees/${name}`
@@ -365,7 +376,7 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
   const claudeBefore = trackClaudePlan ? await claudeLimits(opts.home) : null
   const claudeReadings: Limits[] = []
   const bills: Line[] = tool === 'Claude Code' ? [{ kind: 'note', text: apiKey ? 'Bills your API key, because ANTHROPIC_API_KEY is set.' : 'Uses your Claude Code login.' }] : []
-  const run: Run = { id, tool, repo, project: basename(repo), branch, worktree, base, task, model, effort: version?.effort ?? '', status: 'running', started: new Date().toISOString(), ended: '', ask: '', lines: [...notes, ...bills, ...(opts.interactive ? INTERACTIVE_NOTES : [])], order, seen: '', ...(opts.after ? { after: String(opts.after) } : {}), ...(opts.readOnly ? { check: true } : {}), ...(opts.interactive ? { interactive: true as const } : {}), agent: agent && (agent.scope === 'plugin' ? `plugin/${agent.plugin}:${agent.name}` : `${agent.scope}/${agent.name}`) }
+  const run: Run = { id, tool, repo, project: basename(repo), branch, worktree, base, task, model, effort, status: 'running', started: new Date().toISOString(), ended: '', ask: '', lines: [...notes, ...bills, ...(opts.interactive ? INTERACTIVE_NOTES : [])], order, seen: '', ...(opts.after ? { after: String(opts.after) } : {}), ...(opts.readOnly ? { check: true } : {}), ...(opts.interactive ? { interactive: true as const } : {}), agent: agent && (agent.scope === 'plugin' ? `plugin/${agent.plugin}:${agent.name}` : `${agent.scope}/${agent.name}`) }
   const live: Live = { run, key: randomBytes(16).toString('hex'), file: join(repo, '.git', 'omni', 'runs', `${id}.json`), saved: 0, quietSince: Date.now(), warned: false, listeners: new Set() }
   runs.set(id, live)
   save(live)
@@ -421,7 +432,7 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
     return run
   }
 
-  const real = command(tool, model, Boolean(order?.ask || opts.readOnly), extra)
+  const real = command(tool, model, Boolean(order?.ask || opts.readOnly || researcher), extra)
   const [bin, args] = typeof cmd === 'function' ? cmd(real) : (cmd ?? real)
   const child = spawn(bin, args, { cwd: opts.cwd ?? worktree, env, windowsHide: true, detached: process.platform !== 'win32' })
   live.child = child

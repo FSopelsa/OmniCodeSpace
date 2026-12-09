@@ -17,6 +17,7 @@ import { createAgent, deleteAgent, findAgent, installAgent, listAgents, markDefa
 import { candidates, readBench, refresh, type Bench, type SourceData } from './benchmarks.ts'
 import { defaultWeights, rank, readWeights, saveWeights, type WeightsEntry } from './suggest.ts'
 import { defaults, readJson, setup } from './setup.ts'
+import { editProjectTodo, project, saveProject, shareProject } from './project.ts'
 import { remotes, stack } from './stack.ts'
 import { editTodo, shareTodo, todo } from './todo.ts'
 
@@ -208,6 +209,8 @@ export async function route(url: URL) {
     }
     case '/todo':
       return todo(await knownRepo(path))
+    case '/project':
+      return project(await knownRepo(path))
     case '/agents': {
       const repos = await findRepos(roots())
       return markDefaults(await listAgents(repos), repos)
@@ -254,7 +257,7 @@ async function write(path: string, body: any, req: IncomingMessage) {
       // Only these fields: the rest of startRun's options are for orders, set on the server.
       const repo = await knownRepo(body.repo)
       // The page names an agent by scope, repo or plugin, and name. Only a listed agent's file is read.
-      return startRun(repo, { tool: body.tool, task: body.task, model: body.model, agent: body.agent ? await where(body.agent) : undefined, after: body.after, interactive: body.interactive === true }, self)
+      return startRun(repo, { tool: body.tool, task: body.task, model: body.model, effort: body.effort, baseRef: body.baseRef, agent: body.agent ? await where(body.agent) : undefined, after: body.after, interactive: body.interactive === true }, self)
     }
     case '/agents/save':
       return saveAgent(await where(body), body.tool, body.fields ?? {}, { create: body.create === true, stamp: String(body.stamp ?? '') })
@@ -272,8 +275,14 @@ async function write(path: string, body: any, req: IncomingMessage) {
       return saveWeights(body.agent, { weights: body.weights, applied: body.applied })
     case '/benchmarks/refresh':
       return refreshBench()
-    case '/todo':
-      return editTodo(await knownRepo(body.repo), body)
+    case '/project':
+      return saveProject(await knownRepo(body.repo), body)
+    case '/project/share':
+      return shareProject(await knownRepo(body.repo))
+    case '/todo': {
+      const repo = await knownRepo(body.repo)
+      return body.branch !== undefined || body.revision !== undefined ? editProjectTodo(repo, body) : editTodo(repo, body)
+    }
     case '/todo/share':
       return shareTodo(await knownRepo(body.repo))
     case '/runs/stop':

@@ -13,7 +13,7 @@ import { RunTerminal } from './Terminal.tsx'
 import { Lamp, ago, button, clock, modelName, post, primary, useJson } from './ui.tsx'
 
 type Repo = { name: string; path: string }
-export type StartRequest = { repo?: string; task?: string; agent?: Where }
+export type StartRequest = { repo?: string; task?: string; agent?: Where; baseRef?: string }
 type Review = { commits: string[]; uncommitted: string[]; diff: string; merge: { into: string; conflicts: string[] } | null; findings: string }
 
 const STATUS: Record<Run['status'], string> = { running: 'Working', waiting: 'Waiting for you', finished: 'Finished', failed: 'Failed', stopped: 'Stopped' }
@@ -21,12 +21,13 @@ const lampOf = (run: Run) => (run.status === 'waiting' ? 'wait' : run.status ===
 const code = 'font-mono text-[13px]'
 
 // With an order, the project and the task come from the order. With after, the run carries on in that run's folder.
-export function StartDialog({ repos, current, order, after, agent, initialTask = '', onClose, onStarted }: { repos: Repo[]; current?: string; order?: Order; after?: Run; agent?: Where; initialTask?: string; onClose: () => void; onStarted: (run: Run) => void }) {
+export function StartDialog({ repos, current, order, after, agent, initialTask = '', baseRef, onClose, onStarted }: { repos: Repo[]; current?: string; order?: Order; after?: Run; agent?: Where; initialTask?: string; baseRef?: string; onClose: () => void; onStarted: (run: Run) => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const [repo, setRepo] = useState(order?.repo ?? after?.repo ?? current ?? repos[0]?.path ?? '')
   // A fix starts with Claude Code, not the reviewer's tool: the bug fixer commits, and Codex can't.
   const [tool, setTool] = useState<Tool>(order?.to ?? 'Claude Code')
   const [model, setModel] = useState(order?.model ?? '')
+  const [effort, setEffort] = useState('')
   // Deleting review.md once all is fixed keeps the report off the branch, and a later Review stops offering a fix.
   // The last paragraph is the report the server reads for the review card. Check asks for the same.
   const [task, setTask] = useState(after ? `Fix the findings in review.md, most severe first. Don't commit review.md. Delete it once every finding is fixed.\n\n${OUTCOME_ASK}` : initialTask)
@@ -40,6 +41,7 @@ export function StartDialog({ repos, current, order, after, agent, initialTask =
   const pick = (key: string) => {
     setPicked(key)
     const a = agents.find((x) => keyOf(x) === key)
+    if (a?.scope === 'built-in' && a.name === 'researcher') setInteractive(false)
     if (a) setTool(toolOf(a))
     setModel(a ? (versionOf(a, toolOf(a))?.model ?? '') : '')
   }
@@ -63,7 +65,7 @@ export function StartDialog({ repos, current, order, after, agent, initialTask =
     setBusy(true)
     setError('')
     try {
-      onStarted(await (order ? post<Run>('/api/orders/run', { repo, branch: order.branch, sha: order.sha, tool, model }) : post<Run>('/api/runs', { repo, tool, model, task, agent: chosen && whereOf(chosen), after: after?.id, interactive })))
+      onStarted(await (order ? post<Run>('/api/orders/run', { repo, branch: order.branch, sha: order.sha, tool, model }) : post<Run>('/api/runs', { repo, tool, model, effort, task, agent: chosen && whereOf(chosen), after: after?.id, interactive, baseRef })))
     } catch (err) {
       setError((err as Error).message)
       setBusy(false)
@@ -81,7 +83,7 @@ export function StartDialog({ repos, current, order, after, agent, initialTask =
         ) : (
           <label className="grid gap-1 font-semibold">
             Project
-            <select value={repo} onChange={(e) => (setRepo(e.target.value), setPicked(''))} className="rounded-sm border border-ink-2 bg-transparent px-2 py-1 font-normal">
+            <select value={repo} disabled={Boolean(baseRef)} onChange={(e) => (setRepo(e.target.value), setPicked(''))} className="rounded-sm border border-ink-2 bg-transparent px-2 py-1 font-normal">
               {repos.map((r) => <option key={r.path} value={r.path}>{r.name}</option>)}
             </select>
           </label>
@@ -108,6 +110,12 @@ export function StartDialog({ repos, current, order, after, agent, initialTask =
           Model <span className="text-sm font-normal text-ink-2">Leave empty for the tool's default, or write one such as sonnet, haiku or gpt-6.1-terra.</span>
           <input value={model} onChange={(e) => setModel(e.target.value)} className="rounded-sm border border-ink-2 bg-transparent px-2 py-1 font-normal" />
         </label>
+        {!order && <label className="grid gap-1 font-semibold">Effort
+          <select value={effort} onChange={(e) => setEffort(e.target.value)} className="rounded-sm border border-ink-2 bg-transparent px-2 py-1 font-normal">
+            <option value="">Agent or tool default</option>
+            {['low', 'medium', 'high', 'xhigh', 'max'].map((value) => <option key={value} value={value}>{value}</option>)}
+          </select>
+        </label>}
         {order ? (
           <div className="grid gap-1">
             <p className="font-semibold">The order, as its sender wrote it</p>
@@ -121,7 +129,7 @@ export function StartDialog({ repos, current, order, after, agent, initialTask =
         )}
         {!order && (
           <label className="flex items-center gap-1.5 font-semibold">
-            <input type="checkbox" checked={interactive} onChange={(e) => setInteractive(e.target.checked)} /> Interactive: you type to the agent in a terminal
+            <input type="checkbox" checked={interactive} disabled={chosen?.scope === 'built-in' && chosen.name === 'researcher'} onChange={(e) => setInteractive(e.target.checked)} /> Interactive: you type to the agent in a terminal
           </label>
         )}
         <div className="bg-panel p-3 text-sm">
@@ -145,7 +153,7 @@ export function StartDialog({ repos, current, order, after, agent, initialTask =
         {error && <p role="alert" className="font-semibold text-stop">{error}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={() => ref.current?.close()} className={button}>Cancel</button>
-          <button disabled={busy || !repo} className={primary}>{busy ? 'Starting' : 'Start'}</button>
+          <button disabled={busy || !repo || Boolean(agent && !loaded)} className={primary}>{busy ? 'Starting' : 'Start'}</button>
         </div>
       </form>
     </dialog>

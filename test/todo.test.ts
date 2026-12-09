@@ -6,6 +6,18 @@ import { after, test } from 'node:test'
 import { catchup, git, markSeen } from '../server/git.ts'
 import { applyChange, codeTodos, editTodo, shareTodo, todo } from '../server/todo.ts'
 
+test('ordered section stays numbered through add, move and remove', () => {
+  const first = '## Now\r\n- [ ] A\r\n- [ ] B\r\n## Later\r\n- [ ] C\r\n'
+  const ordered = applyChange(first, { op: 'add', section: 0, text: 'D', ordered: true })
+  assert.match(ordered, /1\. \[ \] A\r\n2\. \[ \] B\r\n3\. \[ \] D/)
+  const added = applyChange(ordered, { op: 'add', section: 0, text: 'E' })
+  assert.match(added, /4\. \[ \] E\r\n## Later\r\n- \[ \] C/)
+  const moved = applyChange(added, { op: 'move', line: 1, expect: 'A', to: 2 })
+  assert.match(moved, /1\. \[ \] B\r\n2\. \[ \] A/)
+  const removed = applyChange(moved, { op: 'remove', line: 1, expect: 'B' })
+  assert.match(removed, /1\. \[ \] A\r\n2\. \[ \] D\r\n3\. \[ \] E\r\n## Later\r\n- \[ \] C/)
+})
+
 Object.assign(process.env, { GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com' })
 const root = mkdtempSync(join(tmpdir(), 'omni-todo-'))
 after(() => rmSync(root, { recursive: true, force: true }))
