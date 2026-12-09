@@ -39,3 +39,11 @@
 - [x] Setup: a quoted TOML value with an unknown backslash escape in config.toml or a Codex agent file makes /api/setup fail for the whole repo view, since toml() throws; the Agents page already shows such a file read-only
 - [x] Setup: deduplicate Codex user skills found in both ~/.agents/skills and ~/.codex/skills so React keys stay unique
 - [ ] In Tracks, Map : -Hovering a branch/commit should show if it's behind/ahead of main
+
+## Suggested
+
+- [ ] README: add the Projects and Explain views (it still says 6 views), including their files under Layout
+- [ ] README: add explainer, planner and researcher to the list of built-in agents
+- [ ] CI: run npm test and npm run check on each push and pull request, since the only workflow publishes Pages
+- [ ] Add a LICENSE file, or say in the README that none is granted
+- [ ] Move or delete the two Skärmbild screenshots in the repo root
