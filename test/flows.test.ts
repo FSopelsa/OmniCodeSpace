@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -127,10 +127,29 @@ test('stale state follows committed, staged and unstaged edits, and saved values
 
 test('another example matches by ordered file:line, so loop passes stay apart', () => {
   const at = (...lines: number[]) => lines.map((line) => ({ file: 'a.js', line }))
-  // Shown: 1, loop 2-3 twice, 4. Other: 1, loop once, then leaves at 9.
+  // Shown: 1, loop 2-3 twice, 4. Other: 1, loop once, then leaves for 9.
   assert.deepEqual(keys(at(1, 2, 2)), ['a.js:1#0', 'a.js:2#0', 'a.js:2#1'])
-  assert.deepEqual(sharedPath(at(1, 2, 3, 2, 3, 4), at(1, 2, 3, 9)), { rows: [0, 1, 2], end: 2, leaves: true })
-  assert.deepEqual(sharedPath(at(1, 2), at(1, 2)), { rows: [0, 1], end: 1, leaves: false })
+  assert.deepEqual(sharedPath(at(1, 2, 3, 2, 3, 4), at(1, 2, 3, 9)), { rows: [0, 1, 2], splits: [2] })
+  assert.deepEqual(sharedPath(at(1, 2), at(1, 2)), { rows: [0, 1], splits: [] })
+  // Two branches that meet again at the end: the split is where they part, not where they end.
+  assert.deepEqual(sharedPath(at(1, 2, 3, 9), at(1, 2, 5, 9)), { rows: [0, 1, 3], splits: [1] })
+  // A detour between shared lines is a split too.
+  assert.deepEqual(sharedPath(at(1, 2), at(1, 7, 2)), { rows: [0, 1], splits: [0] })
   assert.equal(sharedPath(at(1), at(5)), null)
   assert.deepEqual([typeOf({ value: [1, 2] }), typeOf({ value: null }), typeOf({ value: 'x', type: 'date' })], ['array of 2', 'null', 'date'])
+})
+
+test('a live excerpt is not read through a junction the index does not know about', async () => {
+  writeFileSync(join(outside, 'add.js'), SRC)
+  renameSync(join(repo, 'src'), join(repo, 'src-real'))
+  symlinkSync(outside, join(repo, 'src'), 'junction')
+  try {
+    save('junction', flow([step('src/add.js', 1, 1)]))
+    const shown = await readFlow(repo, 'junction')
+    assert.equal(shown.files['src/add.js'], 'gone')
+    assert.equal(shown.examples[0].steps[0].code, undefined)
+  } finally {
+    rmSync(join(repo, 'src'))
+    renameSync(join(repo, 'src-real'), join(repo, 'src'))
+  }
 })
