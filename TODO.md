@@ -39,3 +39,13 @@
 - [x] Setup: a quoted TOML value with an unknown backslash escape in config.toml or a Codex agent file makes /api/setup fail for the whole repo view, since toml() throws; the Agents page already shows such a file read-only
 - [x] Setup: deduplicate Codex user skills found in both ~/.agents/skills and ~/.codex/skills so React keys stay unique
 - [ ] In Tracks, Map : -Hovering a branch/commit should show if it's behind/ahead of main
+
+## Suggested
+
+- [ ] README: document the Projects and Explain views, and update the "6 views" line, the built-in agents list and the Layout section
+- [ ] CI: run npm test and npm run check on pushes and pull requests (the only workflow publishes Pages)
+- [ ] Repo: untrack .superpowers/brainstorm, including its .last-token file, and add it to .gitignore
+- [ ] Repo: remove or move the two Skärmbild screenshots at the root
+- [ ] Remotes: strip the whole login from a URL whose password contains an unencoded @ (server/stack.ts, audit 2026-11-06)
+- [ ] Runs: pressing Stop a second time on macOS or Linux should not return an error (audit 2026-11-06)
+- [ ] Choose a license and add a LICENSE file
