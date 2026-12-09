@@ -39,7 +39,7 @@ const fields = { description: 'Teaches', model: 'haiku', effort: 'low', tools: [
 test('lists every scope, and the same name twice stays two rows', async () => {
   const all = await listAgents([repo], home)
   const builtIns = all.filter((a) => a.scope === 'built-in')
-  for (const name of ['bug-fixer', 'docs-writer', 'implementer', 'planner', 'researcher', 'reviewer', 'test-writer']) {
+  for (const name of ['bug-fixer', 'docs-writer', 'explainer', 'implementer', 'planner', 'researcher', 'reviewer', 'test-writer']) {
     assert.ok(builtIns.some((agent) => agent.name === name), `Expected built-in agent ${name}`)
   }
   assert.ok(builtIns.every((a) => a.claude?.instructions && a.codex?.instructions))
