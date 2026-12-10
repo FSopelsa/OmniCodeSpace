@@ -19,6 +19,8 @@ export type Fields = { description: string; model: string; effort: string; tools
 // One name goes into both tools and into file names. Claude Code forbids : and a leading -.
 export const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+// Codex also takes minimal, which Claude Code doesn't.
+export const effortsFor = (tool: Tool) => (tool === 'Codex' ? ['minimal', ...EFFORTS] : EFFORTS)
 // Omni's own agents. No tool reads this folder, so a built-in reaches your chats only once you install it.
 const BUILT_IN = join(import.meta.dirname, '..', 'agents')
 const TOOLS: Tool[] = ['Claude Code', 'Codex']
@@ -141,7 +143,7 @@ function clean(tool: Tool, f: Fields) {
   const model = String(f.model ?? '').trim()
   if (!/^[\w.:/-]*$/.test(model) || model.startsWith('-')) throw fail('That model name has characters a model name never has.')
   const effort = String(f.effort ?? '').trim()
-  if (effort && !EFFORTS.includes(effort)) throw fail("Effort is low, medium, high, xhigh or max, or empty for the tool's default.")
+  if (effort && !effortsFor(tool).includes(effort)) throw fail(`Effort is ${tool === 'Codex' ? 'minimal, ' : ''}low, medium, high, xhigh or max, or empty for the tool's default.`)
   // One line, since each tool reads the description to decide when to hand work to the agent.
   const description = String(f.description ?? '').replace(/\s+/g, ' ').trim()
   if (!description) throw fail('Add a description. Claude Code and Codex read it to decide when to hand work to this agent.')

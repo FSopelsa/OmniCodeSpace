@@ -383,6 +383,14 @@ test('a Codex run gets the instructions ahead of the task, with model and effort
   await assert.rejects(startRun(repo, { tool: 'Claude Code', task: 'x', agent: { scope: 'user', name: 'coder' }, home }, address(), fake('quick')), /no Claude Code version/)
 })
 
+test('a Codex agent with minimal effort starts, and Claude Code is still refused minimal', async () => {
+  put(join(home, '.codex', 'agents', 'quick.toml'), 'name = "quick"\ndescription = "Quick"\nmodel_reasoning_effort = "minimal"\ndeveloper_instructions = "Be quick."\n')
+  const { args, run } = await started({ tool: 'Codex', task: 'Do it', agent: { scope: 'user', name: 'quick' } })
+  assert.equal(run.status, 'finished')
+  assert.equal(args[args.indexOf('model_reasoning_effort=minimal') - 1], '-c')
+  await assert.rejects(startRun(repo, { tool: 'Claude Code', task: 'x', effort: 'minimal', home }, address(), fake('quick')), /isn't one Omni passes to Claude Code/)
+})
+
 test('a model picked in the dialog wins over the agent model', async () => {
   const codex = await started({ tool: 'Codex', task: 'x', model: 'gpt-y', agent: { scope: 'user', name: 'coder' } })
   assert.deepEqual([codex.args[codex.args.indexOf('-m') + 1], codex.args.includes('gpt-x')], ['gpt-y', false])

@@ -74,7 +74,7 @@ function Editor({ tool, draft, set, models, readOnly }: { tool: Tool; draft: Dra
           Effort <span className={hint}>{yours(fallback?.effort)}</span>
           <select value={draft.effort} onChange={on('effort')} disabled={readOnly} className={input}>
             <option value="">{fallback?.effort ? `Your default (${fallback.effort})` : "Tool's default"}</option>
-            {EFFORTS.map((e) => <option key={e}>{e}</option>)}
+            {(tool === 'Codex' ? ['minimal', ...EFFORTS] : EFFORTS).map((e) => <option key={e}>{e}</option>)}
           </select>
         </label>
       </div>

@@ -8,7 +8,7 @@ import { openTerminal, ptyReady, type Term } from './terminal.ts'
 import { findings, parseOutcome, type Outcome } from './cards.ts'
 import { OUTCOME_ASK } from './outcome.ts'
 import { NO_HOOKS, REJECTED, failure, git, rev } from './git.ts'
-import { EFFORTS, NAME, claudeDefinition, findAgent, withInstructions, type Where } from './agents.ts'
+import { NAME, claudeDefinition, effortsFor, findAgent, withInstructions, type Where } from './agents.ts'
 import { allSessions, claudeLimits, claudeStreamLimits, type Limits } from './sessions.ts'
 import { claudePlanUsage, codexPlanUsage, findUsed, type PlanUsage, type Used } from './used.ts'
 
@@ -320,7 +320,7 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
   if (!task?.trim() || input.length > 20_000) throw new Error(`Describe the task, in under 20,000 characters${asCodex ? ' with the instructions of the agent' : ''}.`)
   // A model name goes on the command line, so it can't look like a flag.
   if (!/^[\w.:/-]*$/.test(model) || model.startsWith('-')) throw new Error('That model name has characters a model name never has.')
-  if (effort && !EFFORTS.includes(effort)) throw new Error("That agent's effort isn't one Omni passes on.")
+  if (effort && !effortsFor(tool).includes(effort)) throw new Error(`That effort isn't one Omni passes to ${tool}.`)
   if (opts.baseRef && (opts.after || opts.branch || order)) throw new Error('Pick one starting branch for this run.')
   let baseRefCommit = ''
   if (opts.baseRef) {

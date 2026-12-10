@@ -33,7 +33,7 @@
 30. [ ] On everywhere: Turn off deletes and commits a CLAUDE.md that holds only @AGENTS.md even when you wrote it; remember in git config that enable created it
 31. [ ] Agents: click through Install on a built-in in the browser (the route is checked, the form is not)
 32. [x] Reports: /api/runs/cards runs several git commands per card on every poll, so many old run records slow it down
-33. [ ] Agents: a Codex agent whose effort is outside low..max (such as minimal) can't be started from the app
+33. [x] Agents: a Codex agent whose effort is outside low..max (such as minimal) can't be started from the app
 34. [x] Agents and On everywhere: use CLAUDE_CONFIG_DIR for user settings.json in agents.ts and everywhere.ts
 35. [x] Reports: the fix report paragraph is written twice, in server/cards.ts (OUTCOME_ASK) and in the Fix task in src/Runs.tsx
 36. [x] Setup: a quoted TOML value with an unknown backslash escape in config.toml or a Codex agent file makes /api/setup fail for the whole repo view, since toml() throws; the Agents page already shows such a file read-only
