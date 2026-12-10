@@ -108,3 +108,14 @@ test('repos are found two folders deep, but not inside run folders', async () =>
   writeFileSync(join(root, 'top.worktrees', 'run-1', '.git'), 'gitdir: elsewhere\n')
   assert.deepEqual((await findRepos([root])).map((p) => relative(root, p)).sort(), [join('school', 'lesson1'), 'top'])
 })
+
+test('file names with non-ASCII letters come back as written, not escaped', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'omni-'))
+  try {
+    await git(dir, 'init', '-b', 'main')
+    writeFileSync(join(dir, 'café.txt'), 'x\n')
+    assert.equal(await git(dir, 'status', '--porcelain'), '?? café.txt')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
