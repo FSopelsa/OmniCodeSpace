@@ -71,7 +71,7 @@ export function TodoView({ path }: { path: string }) {
         className="mt-4 flex max-w-2xl gap-2"
       >
         <label htmlFor="new-todo" className="sr-only">New to-do</label>
-        <input id="new-todo" value={text} maxLength={300} placeholder="What needs doing?" onChange={(e) => setText(e.target.value)} className="min-w-0 flex-1 rounded-sm border border-ink-2 bg-transparent px-2 py-1" />
+        <input id="new-todo" value={text} maxLength={300} placeholder="What needs doing?" onChange={(e) => setText(e.target.value)} className="workspace-input min-w-0 flex-1" />
         <button disabled={busy || !text.trim()} className={primary}>Add</button>
       </form>
 
@@ -91,7 +91,7 @@ export function TodoView({ path }: { path: string }) {
       <ul className="mt-2 max-w-3xl">
         {list.code.map((c) => (
           <li key={`${c.file}:${c.line}`} className="border-t border-rule py-1.5">
-            <span className="block font-mono text-[13px] break-all text-ink-2">{c.file}:{c.line} {c.tag}</span>
+            <span className="block font-mono text-code break-all text-ink-2">{c.file}:{c.line} {c.tag}</span>
             <span className="break-words">{c.text}</span>
           </li>
         ))}

@@ -19,7 +19,7 @@ const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 // shortcut: the session-only tools (cron, plan mode, worktrees, feedback) are left out, and MCP tools go in the More field. List them here if agents need them.
 const CLAUDE_TOOLS = ['Agent', 'AskUserQuestion', 'Bash', 'Edit', 'Glob', 'Grep', 'LSP', 'Monitor', 'NotebookEdit', 'PowerShell', 'Read', 'Skill', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate', 'TodoWrite', 'ToolSearch', 'WebFetch', 'WebSearch', 'Write']
 const split = (tools: string) => tools.split(',').map((t) => t.trim()).filter(Boolean)
-const input = 'rounded-sm border border-ink-2 bg-transparent px-2 py-1 font-normal'
+const input = 'workspace-input font-normal'
 const hint = 'text-sm font-normal text-ink-2'
 const COPY = {
   clone: "These instructions point at files inside the plugin, which a clone can't reach.",
@@ -100,7 +100,7 @@ function Editor({ tool, draft, set, models, readOnly }: { tool: Tool; draft: Dra
       )}
       <label className="grid gap-1 font-semibold">
         Instructions
-        <textarea value={draft.instructions} onChange={on('instructions')} readOnly={readOnly} rows={12} className={`${input} font-mono text-[13px]`} />
+        <textarea value={draft.instructions} onChange={on('instructions')} readOnly={readOnly} rows={12} className={`${input} font-mono text-code`} />
       </label>
     </div>
   )
@@ -414,7 +414,7 @@ export function AgentsView({ repos, onStart, waiting }: { repos: Repo[]; onStart
           <h1 className="text-xl font-extrabold">Agents</h1>
           <button onClick={() => go('new')} className={`${primary} ml-auto`}>New agent</button>
         </div>
-        <button onClick={() => go('reports')} aria-current={selected === 'reports'} className={`mt-3 flex w-full items-baseline gap-2 rounded-sm px-2 py-1 text-left font-extrabold ${selected === 'reports' ? 'bg-panel' : ''}`}>
+        <button onClick={() => go('reports')} aria-current={selected === 'reports'} className={`mt-3 flex w-full items-baseline gap-2 rounded-md px-2 py-1 text-left font-extrabold ${selected === 'reports' ? 'bg-panel' : ''}`}>
           Reports {waiting > 0 && <span className="font-normal text-ink-2">{waiting} need you</span>}
         </button>
         <label className="mt-3 flex items-center gap-2 font-semibold">

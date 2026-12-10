@@ -5,9 +5,11 @@ export const PANEL_DEFAULT = 440
 const KEY = 'omni.runPanelWidth'
 
 // The list keeps at least 320px beside the panel.
+export const panelMax = (viewport: number) => Math.max(viewport - 320, PANEL_MIN)
+
 export function clampPanel(width: number, viewport: number): number {
   if (!Number.isFinite(width)) return PANEL_MIN
-  return Math.min(Math.max(Math.round(width), PANEL_MIN), Math.max(viewport - 320, PANEL_MIN))
+  return Math.min(Math.max(Math.round(width), PANEL_MIN), panelMax(viewport))
 }
 
 export function usePanelWidth(): [number, (w: number) => void] {

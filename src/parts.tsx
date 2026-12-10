@@ -45,7 +45,7 @@ export function AgentInfo({ def, runs }: { def?: AgentDef; runs: Session[] }) {
       {def?.instructions && (
         <details className="mt-1">
           <summary className="cursor-pointer font-semibold">Instructions</summary>
-          <pre className="mt-1 max-h-60 overflow-auto border border-rule p-2 font-mono text-[12px] whitespace-pre-wrap">{def.instructions}</pre>
+          <pre className="mt-1 max-h-60 overflow-auto border border-rule p-2 font-mono text-xs whitespace-pre-wrap">{def.instructions}</pre>
         </details>
       )}
       <h3 className="mt-2 font-semibold">Runs here</h3>
@@ -59,7 +59,7 @@ export function Names({ items, label }: { items: Named[]; label: string }) {
   return (
     <details>
       <summary className="cursor-pointer">{items.length} {label}</summary>
-      <ul className="text-ink-2">{items.map((i) => <li key={`${i.from}:${i.name}`} className="break-all">{i.name} <span className="text-[12px]">({i.from})</span></li>)}</ul>
+      <ul className="text-ink-2">{items.map((i) => <li key={`${i.from}:${i.name}`} className="break-all">{i.name} <span className="text-xs">({i.from})</span></li>)}</ul>
     </details>
   )
 }

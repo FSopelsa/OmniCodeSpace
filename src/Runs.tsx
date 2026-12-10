@@ -7,7 +7,7 @@ import type { PlanUsage } from '../server/used.ts'
 import { OUTCOME_ASK } from '../server/outcome.ts'
 import { SCOPE, TOOLS, fullName, keyOf, standaloneTools, toolOf, versionOf, whereOf } from './agents.ts'
 import { RunReportReader } from './ReportReader.tsx'
-import { PANEL_DEFAULT, PANEL_MIN } from './panel-width.ts'
+import { PANEL_DEFAULT, PANEL_MIN, panelMax } from './panel-width.ts'
 import { confirmRunRemoval } from './run-actions.ts'
 import { RunTerminal } from './Terminal.tsx'
 import { Lamp, ago, button, clock, modelName, post, primary, useJson } from './ui.tsx'
@@ -18,7 +18,7 @@ type Review = { commits: string[]; uncommitted: string[]; diff: string; merge: {
 
 const STATUS: Record<Run['status'], string> = { running: 'Working', waiting: 'Waiting for you', finished: 'Finished', failed: 'Failed', stopped: 'Stopped' }
 const lampOf = (run: Run) => (run.status === 'waiting' ? 'wait' : run.status === 'running' ? 'run' : 'off')
-const code = 'font-mono text-[13px]'
+const code = 'font-mono text-code'
 
 // With an order, the project and the task come from the order. With after, the run carries on in that run's folder.
 export function StartDialog({ repos, current, order, after, agent, initialTask = '', baseRef, draftProfile, onClose, onStarted }: { repos: Repo[]; current?: string; order?: Order; after?: Run; agent?: Where; initialTask?: string; baseRef?: string; draftProfile?: true; onClose: () => void; onStarted: (run: Run) => void }) {
@@ -130,7 +130,7 @@ export function StartDialog({ repos, current, order, after, agent, initialTask =
           {order ? (
             <div className="grid gap-1">
               <p className="font-semibold">The order, as its sender wrote it</p>
-              <pre className="max-h-72 overflow-auto border border-rule p-2 font-mono text-[13px] whitespace-pre-wrap">{order.text}</pre>
+              <pre className="max-h-72 overflow-auto border border-rule p-2 font-mono text-code whitespace-pre-wrap">{order.text}</pre>
             </div>
           ) : (
             <label className="grid gap-1 font-semibold">
@@ -261,7 +261,7 @@ function PanelHandle({ width, onWidth, panel, at }: { width: number; onWidth: (w
   }
   return (
     <div
-      role="separator" aria-orientation="vertical" aria-label="Resize the run panel" aria-valuenow={width} aria-valuemin={PANEL_MIN} tabIndex={0}
+      role="separator" aria-orientation="vertical" aria-label="Resize the run panel" aria-valuenow={width} aria-valuemin={PANEL_MIN} aria-valuemax={panelMax(window.innerWidth)} tabIndex={0}
       onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={drag} onKeyDown={key} onDoubleClick={() => onWidth(PANEL_DEFAULT)}
       className={`absolute inset-y-0 left-0 z-10 hidden w-2 cursor-col-resize touch-none hover:bg-rule focus-visible:bg-rule ${at === 'lg' ? 'lg:block' : 'xl:block'}`}
     />
@@ -393,7 +393,7 @@ export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg
               <summary className="cursor-pointer rounded-sm font-semibold">Commits and changes</summary>
               <ul className={`${code} mt-1 break-words`}>{review.commits.map((c) => <li key={c}>{c}</li>)}</ul>
               {review.uncommitted.length > 0 && <ul className={`${code} mt-1 break-words text-ink-2`}>{review.uncommitted.map((c) => <li key={c}>{c}</li>)}</ul>}
-              {review.diff && <pre className={`${code} mt-2 max-h-96 overflow-auto border border-rule p-2 text-[12px] whitespace-pre`}>{review.diff}</pre>}
+              {review.diff && <pre className={`${code} mt-2 max-h-96 overflow-auto border border-rule p-2 text-xs whitespace-pre`}>{review.diff}</pre>}
             </details>
           )}
         </>

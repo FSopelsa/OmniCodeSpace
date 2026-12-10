@@ -141,7 +141,7 @@ function Panel({ id, repo, setup, map, onSelect }: { id: string; repo: Repo; set
         <p className="break-all text-ink-2">{remote.url}</p>
         <p className="mt-2 text-ink-2">Cloud agents and other machines reach this project through here. Their logs stay where they ran, so what shows here is what they pushed.</p>
         <h3 className="mt-3 font-extrabold">Branches only on {remote.name}</h3>
-        {remote.only.length === 0 ? <p className="text-ink-2">None, as of the last fetch.</p> : <ul className="font-mono text-[13px]">{remote.only.map((b) => <li key={b}>{b}</li>)}</ul>}
+        {remote.only.length === 0 ? <p className="text-ink-2">None, as of the last fetch.</p> : <ul className="font-mono text-code">{remote.only.map((b) => <li key={b}>{b}</li>)}</ul>}
       </>
     )
   }
@@ -163,7 +163,7 @@ function Panel({ id, repo, setup, map, onSelect }: { id: string; repo: Repo; set
       {map && <p className="text-ink-2">{map.stack.languages.map((l) => `${l.name} (${l.files})`).join(', ')}</p>}
       {map?.stack.manifests.map((m) => (
         <details key={m.file} className="mt-1 text-sm">
-          <summary className="cursor-pointer"><span className="font-mono text-[13px]">{m.file}</span>{m.dependencies.length > 0 && `, ${m.dependencies.length} dependencies`}</summary>
+          <summary className="cursor-pointer"><span className="font-mono text-code">{m.file}</span>{m.dependencies.length > 0 && `, ${m.dependencies.length} dependencies`}</summary>
           <p className="break-words text-ink-2">{m.dependencies.join(', ') || 'Dependencies in this file are not read yet.'}</p>
         </details>
       ))}
@@ -200,6 +200,7 @@ export function MapView({ path, initialWorktree }: { path: string; initialWorktr
 
   return (
     <div className="grid min-h-0 min-w-0 content-start grid-cols-[minmax(0,1fr)] gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_minmax(250px,320px)] lg:content-stretch lg:gap-4 lg:p-4">
+      <h1 className="sr-only">Map of {repo.name}</h1>
       <aside ref={details} tabIndex={-1} aria-label="Map details" className="overview-surface min-w-0 break-words p-4 lg:col-start-2 lg:row-start-1 lg:overflow-y-auto lg:p-5" aria-live="polite">
         <Panel id={selected} repo={repo} setup={setup} map={map} onSelect={setSelected} />
       </aside>

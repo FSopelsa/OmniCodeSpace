@@ -21,6 +21,7 @@
   --color-since: rgb(224 161 0 / 0.2);
   --font-sans: "Overpass Variable", system-ui, sans-serif;
   --font-mono: "Overpass Mono", monospace;
+  --text-code: 0.8125rem;
 }
 
 /* Chart colours, checked with the dataviz palette validator against each theme's sheet colour.
@@ -28,7 +29,8 @@
 :root {
   --workspace-rail: color-mix(in srgb, var(--color-sheet) 52%, var(--color-panel));
   --workspace-canvas: color-mix(in srgb, var(--color-sheet) 28%, var(--color-panel));
-  --control-rule: color-mix(in srgb, var(--color-rule) 67%, var(--color-ink-2));
+  /* 30% keeps field borders at 3:1 or more against the sheet, rail and panel in every theme (WCAG 1.4.11). */
+  --control-rule: color-mix(in srgb, var(--color-rule) 30%, var(--color-ink-2));
   --chart-1: #2346c4;
   --chart-2: #c25a1c;
   --chart-3: #00897b;
@@ -360,7 +362,7 @@ body {
 
 .overview-surface {
   border: 1px solid var(--color-rule);
-  border-radius: 14px;
+  border-radius: 0.75rem;
   background: color-mix(in srgb, var(--color-sheet) 88%, var(--color-panel));
 }
 
@@ -370,7 +372,7 @@ body {
   margin: auto;
   padding: 0;
   overflow: hidden;
-  border-radius: 1rem;
+  border-radius: 0.75rem;
   background: var(--color-sheet);
   color: var(--color-ink);
   box-shadow: 0 16px 48px rgb(0 0 0 / 0.26);
@@ -436,7 +438,7 @@ body {
   border-radius: 0.5rem;
   background: var(--color-panel);
   font-family: var(--font-mono);
-  font-size: 0.8125rem;
+  font-size: var(--text-code);
 }
 
 .report-reader pre code { font-size: inherit; }

@@ -60,7 +60,7 @@ function CatchUp({ repo, agent, typed, onType, data, error }: { repo: Detail; ag
         </label>
         <datalist id="known-agents">{repo.seen.map((s) => <option key={s.agent} value={s.agent} />)}</datalist>
         {error && <span className="text-ink-2">{error}</span>}
-        {data && !data.seen && <span className="text-ink-2">No visit on record yet. Run <code className="font-mono text-[13px]">omni seen --agent {agent}</code> to start tracking.</span>}
+        {data && !data.seen && <span className="text-ink-2">No visit on record yet. Run <code className="font-mono text-code">omni seen --agent {agent}</code> to start tracking.</span>}
         {data?.seen && (
           <span className="text-ink-2">
             {data.commits === 0 ? 'Up to date' : `${data.commits === 1 ? '1 commit' : `${count(data.commits)} commits`} and ${data.files === 1 ? '1 file' : `${count(data.files)} files`} since ${data.seen.slice(0, 7)}`}. About {count(data.briefTokens)} tokens, against {count(data.projectTokens)} to read every tracked text file.
@@ -71,7 +71,7 @@ function CatchUp({ repo, agent, typed, onType, data, error }: { repo: Detail; ag
           <button onClick={copy} disabled={!data} className={button}>{copied ? 'Copied' : 'Copy brief'}</button>
         </span>
       </div>
-      {open && data && <pre className="mt-3 max-h-72 overflow-auto border border-rule p-3 font-mono text-[13px] whitespace-pre-wrap">{data.text}</pre>}
+      {open && data && <pre className="mt-3 max-h-72 overflow-auto border border-rule p-3 font-mono text-code whitespace-pre-wrap">{data.text}</pre>}
     </section>
   )
 }
@@ -149,7 +149,7 @@ function Scope({ setup }: { setup: Setup }) {
         <Names items={codex.skills} label="skills" />
         <Names items={codex.plugins.map((name) => ({ name, from: 'enabled' }))} label="plugins" />
       </div>
-      <p className="mt-2 text-[12px] text-ink-2">Read from each tool's settings files, including managed settings. Connectors added in claude.ai, the managed-settings.d folder and registry policies aren't included.</p>
+      <p className="mt-2 text-xs text-ink-2">Read from each tool's settings files, including managed settings. Connectors added in claude.ai, the managed-settings.d folder and registry policies aren't included.</p>
     </>
   )
 }
@@ -234,7 +234,7 @@ function Everywhere() {
           <p className="text-ink-2">New repos don't turn on by themselves on this PC yet.</p>
           <label className="mt-2 flex flex-col gap-1">
             Your GitHub login
-            <input value={login} onChange={(e) => setTyped(e.target.value)} className="rounded-sm border border-ink-2 bg-transparent px-2 py-0.5" />
+            <input value={login} onChange={(e) => setTyped(e.target.value)} className="workspace-input" />
           </label>
           <button onClick={setUp} className={`${button} mt-2`}>Set up on this PC</button>
           {error && <p className="mt-2" role="alert">{error}</p>}

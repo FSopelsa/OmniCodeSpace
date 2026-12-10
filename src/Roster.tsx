@@ -160,7 +160,7 @@ export function Roster({ selected, onSelect, onWorktree, orders }: { selected?: 
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-[12px] text-ink-2">Read from Codex automations. Claude's scheduled tasks and Windows Task Scheduler aren't read yet.</p>
+          <p className="mt-2 text-xs text-ink-2">Read from Codex automations. Claude's scheduled tasks and Windows Task Scheduler aren't read yet.</p>
         </section>
         <section aria-label="Elsewhere">
           <h2 className="font-extrabold">Cloud and other machines</h2>

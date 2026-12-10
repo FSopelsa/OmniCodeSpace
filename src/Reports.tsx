@@ -8,7 +8,7 @@ import { button, post, primary, useJson } from './ui.tsx'
 
 const KIND = { review: 'Review', fix: 'Fix', check: 'Check', run: 'Run' }
 const GROUPS: [Card['state'], string][] = [['needs you', 'Needs you'], ['working', 'Working'], ['done', 'Done']]
-const code = 'font-mono text-[13px]'
+const code = 'font-mono text-code'
 
 // What the Agents tab label counts: cards you haven't opened, and cards that need you.
 export const needsYou = (cards: Card[]) => cards.filter((c) => c.isNew || c.state === 'needs you').length
@@ -38,7 +38,7 @@ function ReportCard({ card, runs, open, onOpen, onRead, onChanged }: { card: Car
   return (
     <li className="min-w-0 border-t border-rule py-4">
       <p className="flex items-baseline gap-2">
-        {card.isNew && <span className="rounded-sm bg-ink px-1.5 text-xs font-bold text-sheet">New</span>}
+        {card.isNew && <span className="rounded-md bg-ink px-1.5 text-xs font-bold text-sheet">New</span>}
         <b className={`line-clamp-2 ${card.isNew ? 'font-extrabold' : 'font-semibold'}`}>{card.title}</b>
       </p>
       <p className="text-sm break-words text-ink-2">{card.project} · <code className={code}>{card.branch}</code>{isReview && ` · ${score}`}</p>

@@ -125,7 +125,7 @@ export function DataView({ path }: { path: string }) {
         <h1 className="text-xl font-extrabold">{path.split(/[\\/]/).pop()}</h1>
         <label className="flex items-center gap-2 text-sm font-semibold">
           Range
-          <select value={days} onChange={(e) => setDays(Number(e.target.value))} className="rounded-sm border border-ink-2 bg-sheet px-2 py-1 font-normal">
+          <select value={days} onChange={(e) => setDays(Number(e.target.value))} className="workspace-input font-normal">
             {RANGES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>

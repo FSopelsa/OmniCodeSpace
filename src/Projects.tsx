@@ -94,13 +94,14 @@ export function ProjectsView({ path, onStart }: { path: string; onStart: (reques
   }
   const taskButton = (list: List, task: Item) => <button
     key={task.line}
+    aria-current={picked?.ref === list.ref && picked.line === task.line}
     className={`flex w-full gap-2 border-b border-rule px-2 py-2 text-left text-sm ${picked?.ref === list.ref && picked.line === task.line ? 'bg-panel shadow-[inset_3px_0_0_var(--color-ink)]' : ''}`}
     onClick={() => selectTask(list, task)}
   >
     {/* 5px centres the 10px box on the first 20px line. */}
     <span aria-hidden="true" className={`mt-[5px] size-2.5 flex-none rounded-[2px] border-[1.5px] border-ink-2 ${task.done ? 'bg-ink-2' : ''}`} />
     {task.position && <span className="font-mono text-ink-2 tabular-nums">{task.position}.</span>}
-    <span className={`min-w-0 ${task.done ? 'text-ink-2 line-through' : ''}`}>{task.text}</span>
+    <span className={`min-w-0 ${task.done ? 'text-ink-2 line-through' : ''}`}>{task.done && <span className="sr-only">Done: </span>}{task.text}</span>
   </button>
 
   return <div className="min-w-0 p-4 sm:px-6 lg:overflow-y-auto lg:py-6">
@@ -124,7 +125,7 @@ export function ProjectsView({ path, onStart }: { path: string; onStart: (reques
           </div>
           {editing ? <form onSubmit={async (event) => { event.preventDefault(); if (await act('/api/project', { ...profile, revision: profileRevision })) setEditing(false) }} className="mt-3 grid gap-2">
           {profileFields.map((key) => <label key={key} className="grid gap-1 text-sm font-medium">
-          {LABEL[key] ?? key[0].toUpperCase() + key.slice(1)}{['summary', 'usp', 'more', 'files'].includes(key) ? <textarea value={profile[key]} onChange={(e) => setProfile({ ...profile, [key]: e.target.value })} rows={3} className="border border-ink-2 bg-sheet p-2 font-normal" /> : <input value={profile[key]} onChange={(e) => setProfile({ ...profile, [key]: e.target.value })} className="border border-ink-2 bg-sheet p-2 font-normal" />}
+          {LABEL[key] ?? key[0].toUpperCase() + key.slice(1)}{['summary', 'usp', 'more', 'files'].includes(key) ? <textarea value={profile[key]} onChange={(e) => setProfile({ ...profile, [key]: e.target.value })} rows={3} className="workspace-input font-normal" /> : <input value={profile[key]} onChange={(e) => setProfile({ ...profile, [key]: e.target.value })} className="workspace-input font-normal" />}
           </label>)}
           <div className="flex gap-2">
           <button disabled={busy} className={primary}>Save</button>
@@ -186,9 +187,9 @@ export function ProjectsView({ path, onStart }: { path: string; onStart: (reques
                 <h3 className="px-2 font-semibold [overflow-wrap:anywhere]">{label}</h3>
                 {sections.map((entry) => <div key={entry.line} className="mt-3">
                   <div className="flex flex-wrap items-center gap-2 border-b border-rule px-2 pb-1 text-xs font-medium text-ink-2">
-          <h4>
+          {entry.title && <h4>
           {entry.title}
-          </h4>
+          </h4>}
           {!STATIC && list.writable && <button className="underline" onClick={() => void changeTask(list, { section: entry.line, op: 'order', ordered: !entry.ordered })}>
           {entry.ordered ? 'Unorder' : 'Order'}
           </button>}
@@ -206,7 +207,7 @@ export function ProjectsView({ path, onStart }: { path: string; onStart: (reques
           {selection.label} · TODO.md line {item.line + 1}
           </p>
           <h3 className="mt-1 font-semibold">Task</h3>
-          <label className="mt-3 grid gap-1 text-sm font-medium">Task description<textarea value={taskText} onChange={(e) => setTaskText(e.target.value)} rows={5} readOnly={STATIC || !selection.writable} className="border border-ink-2 bg-sheet p-2 font-normal" />
+          <label className="mt-3 grid gap-1 text-sm font-medium">Task description<textarea value={taskText} onChange={(e) => setTaskText(e.target.value)} rows={5} readOnly={STATIC || !selection.writable} className="workspace-input font-normal" />
           </label>
           {!STATIC && selection.writable && <div className="mt-2 flex flex-wrap gap-2">
           <button disabled={busy || !taskText.trim()} className={button} onClick={async () => { await changeTask(selection, { op: 'edit', line: item.line, expect: picked!.text, text: taskText }) }}>Save task</button>
