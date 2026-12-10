@@ -117,7 +117,7 @@ export function ProjectsView({ path, onStart }: { path: string; onStart: (reques
       <div className="min-w-0 space-y-4">
         <section className="overview-surface p-4 sm:p-5 [overflow-wrap:anywhere]">
           <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-bold">Project profile</h2>
+          <h2 className="text-lg font-semibold">Project profile</h2>
           {!STATIC && <div className="flex flex-wrap gap-2">
           <button className={button} onClick={() => { setProfile(Object.fromEntries(profileFields.map((key) => [key, data[key]])) as typeof profile); setProfileRevision(data.revision); setEditing(true) }}>Edit</button>
           <button className={primary} onClick={() => onStart({ repo: path, draftProfile: true, task: DRAFT_TASK })}>Draft with an agent</button>

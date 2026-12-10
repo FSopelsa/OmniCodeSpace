@@ -82,7 +82,7 @@ export function StartDialog({ repos, current, order, after, agent, initialTask =
   return (
     <dialog ref={ref} onClose={onClose} aria-labelledby="start-title" className="m-auto max-h-none w-[min(40rem,calc(100%-1.5rem))] max-w-none overflow-hidden rounded-xl border border-rule bg-sheet text-ink backdrop:bg-black/55">
       <form onSubmit={submit} className="grid max-h-[calc(100dvh-1.5rem)] grid-rows-[auto_minmax(0,1fr)_auto]">
-        <h2 id="start-title" className="border-b border-rule px-4 py-3 text-xl font-bold sm:px-6 sm:py-4">{order ? 'Run this order' : after ? 'Fix these findings' : 'Start an agent'}</h2>
+        <h2 id="start-title" className="border-b border-rule px-4 py-3 text-xl font-semibold sm:px-6 sm:py-4">{order ? 'Run this order' : after ? 'Fix these findings' : 'Start an agent'}</h2>
         <div className="grid min-w-0 gap-3 overflow-y-auto p-4 sm:px-6">
           {order ? (
             <p><span className="font-semibold">Project</span> {order.project}, from {order.author}</p>
@@ -187,7 +187,7 @@ export function RunList({ selected, onSelect }: { selected?: string; onSelect: (
             <button onClick={() => onSelect(r.id)} aria-current={r.id === selected} className={`flex w-full items-baseline gap-2 py-3 text-left ${r.id === selected ? 'bg-panel' : ''}`}>
               <Lamp state={lampOf(r)} />
               <span className="min-w-0">
-                <b className="block truncate font-extrabold">{r.task}</b>
+                <b className="block truncate font-semibold">{r.task}</b>
                 <span className="block break-words text-ink-2">{r.tool} in {r.project}, on <span className={code}>{r.branch}</span></span>
                 <span className="block text-ink-2">{STATUS[r.status]}, started {ago(r.started)}</span>
               </span>
@@ -198,7 +198,7 @@ export function RunList({ selected, onSelect }: { selected?: string; onSelect: (
   )
   return (
     <section className="px-5 pb-4 sm:px-7" aria-label="Started from here">
-      <h2 className="text-lg font-extrabold">Started from here</h2>
+      <h2 className="text-lg font-semibold">Started from here</h2>
       {list(active)}
       {history.length > 0 && (
         <details className="overview-surface mt-2 px-3" open={history.some((r) => r.id === selected)}>
@@ -234,7 +234,7 @@ function RunRating({ run }: { run: Run }) {
 
   return (
     <fieldset className="mt-3 border border-rule px-2 pb-2">
-      <legend className="px-1 font-extrabold">How good was the result?</legend>
+      <legend className="px-1 font-semibold">How good was the result?</legend>
       <div className="flex">
         {[1, 2, 3, 4, 5].map((n) => (
           <label key={n} className="cursor-pointer">
@@ -312,7 +312,7 @@ export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg
     {width && onWidth && <PanelHandle width={width} onWidth={onWidth} panel={panel} at={at} />}
     <aside ref={panel} className="h-full min-h-0 min-w-0 border-t border-rule bg-sheet p-5 lg:overflow-y-auto lg:border-t-0 lg:border-l" aria-label="Run">
       <div className="flex items-start gap-2">
-        <h2 className="line-clamp-3 text-xl leading-tight font-extrabold">{run.task}</h2>
+        <h2 className="line-clamp-3 text-xl leading-tight font-semibold">{run.task}</h2>
         <button onClick={onClose} className={`${button} ml-auto`} aria-label="Close the run">Close</button>
       </div>
       <p className="mt-2 flex items-center gap-2 font-semibold"><Lamp state={lampOf(run)} /> {STATUS[run.status]}</p>
@@ -325,12 +325,12 @@ export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg
       {over && (
         <>
           <section aria-label="Observed plan usage" className="overview-surface mt-3 p-3">
-            <h3 className="font-extrabold">Observed plan usage</h3>
+            <h3 className="font-semibold">Observed plan usage</h3>
             <dl className="mt-1 grid grid-cols-2 gap-3 text-sm">
               {([['5-hour window', usage?.fiveHour], ['Weekly window', usage?.week]] as const).map(([label, percent]) => (
                 <div key={label}>
                   <dt className="text-ink-2">{label}</dt>
-                  <dd className={percent === undefined ? 'font-semibold' : 'text-xl leading-tight font-extrabold tabular-nums'}>{percent === undefined ? (usage === undefined && !usageError ? 'Loading…' : 'Unavailable') : `${percent}%`}</dd>
+                  <dd className={percent === undefined ? 'font-semibold' : 'text-xl leading-tight font-semibold tabular-nums'}>{percent === undefined ? (usage === undefined && !usageError ? 'Loading…' : 'Unavailable') : `${percent}%`}</dd>
                 </div>
               ))}
             </dl>
@@ -361,7 +361,7 @@ export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg
 
       {run.interactive && <RunTerminal run={run} />}
       <details className="mt-4" open={!over}>
-        <summary className="cursor-pointer rounded-sm font-extrabold">Run log <span className="font-normal text-ink-2">{lines.length || ''}</span></summary>
+        <summary className="cursor-pointer rounded-sm font-semibold">Run log <span className="font-normal text-ink-2">{lines.length || ''}</span></summary>
         <ol className="mt-1 space-y-1 text-sm" aria-live={over ? 'off' : 'polite'}>
           {lines.map((l, i) => <li key={i} className={LINE_STYLE[l.kind]}>{l.text}</li>)}
           <li ref={end} />
@@ -370,7 +370,7 @@ export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg
 
       {review && (
         <>
-          <h3 className="mt-4 font-extrabold">Review</h3>
+          <h3 className="mt-4 font-semibold">Review</h3>
           <p className="text-sm text-ink-2">{review.commits.length === 1 ? '1 commit on the branch' : `${review.commits.length || 'No'} commits on the branch`}{review.uncommitted.length > 0 && `, ${review.uncommitted.length} files not committed`}. {run.order ? 'Send back pushes this branch to origin.' : "Merge or push it yourself once you're happy."}</p>
           {review.merge && (
             <p className={`mt-1 text-sm ${review.merge.conflicts.length ? 'font-semibold' : ''}`}>

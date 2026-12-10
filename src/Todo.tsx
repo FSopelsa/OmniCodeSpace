@@ -56,7 +56,7 @@ export function TodoView({ path }: { path: string }) {
 
   return (
     <section className="min-w-0 p-5 lg:overflow-y-auto">
-      <h1 className="text-xl font-extrabold">To-do</h1>
+      <h1 className="text-xl font-semibold">To-do</h1>
       <p className="text-ink-2">
         {list.exists ? `${open} open and ${list.items.length - open} done, in ${list.file}. Agents read and update the same file.` : `Nothing yet. The first to-do creates ${list.file} in this project.`}
       </p>
@@ -85,7 +85,7 @@ export function TodoView({ path }: { path: string }) {
         ))}
       </ul>
 
-      <h2 className="mt-8 font-extrabold">From comments in the code</h2>
+      <h2 className="mt-8 font-semibold">From comments in the code</h2>
       <p className="max-w-2xl text-sm text-ink-2">TODO and FIXME comments in tracked files, read live from git. To change one, edit its comment.</p>
       {list.code.length === 0 && <p className="mt-2 text-ink-2">None found.</p>}
       <ul className="mt-2 max-w-3xl">

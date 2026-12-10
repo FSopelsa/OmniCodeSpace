@@ -48,14 +48,14 @@ export function NeedsYou({ orders, onSelect }: { orders: ReturnType<typeof useOr
 
   return (
     <section className="px-5 pb-4" aria-label="Needs you">
-      <h2 className="text-lg font-extrabold">Needs you</h2>
+      <h2 className="text-lg font-semibold">Needs you</h2>
       <ul className="grid gap-x-8 sm:grid-cols-2 xl:grid-cols-3">
         {data?.orders.map((o) => (
           <li key={`${o.repo}|${o.branch}`} className="border-t border-rule py-3">
             <div className="flex items-baseline gap-2">
               <Lamp state={LAMP[o.state]} label={STATE[o.state]} />
               <span className="min-w-0">
-                <b className="block truncate font-extrabold">{o.title}</b>
+                <b className="block truncate font-semibold">{o.title}</b>
                 <span className="block text-ink-2">{o.project} · from {o.author} · {ago(o.date)}{o.ask && ` · question about ${o.ask}`}</span>
                 <span className="block text-sm text-ink-2">{o.signed}{o.model && `. Asks for ${o.model}`}</span>
                 {o.note && <span className="block text-sm break-words text-ink-2">{o.note}</span>}

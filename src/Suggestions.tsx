@@ -143,7 +143,7 @@ export function Suggestions({ agent, tool, version, revision, onUpdated, onAppli
   return (
     <section aria-label={`Suggestions for ${tool}`} className="grid min-w-0 gap-3 border-t border-rule pt-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-lg font-extrabold">Suggestions for {tool}</h3>
+        <h3 className="text-lg font-semibold">Suggestions for {tool}</h3>
         <button type="button" className={button} disabled={busy} onClick={refresh}>Refresh</button>
       </div>
       {loadError && <p role="alert" className="text-stop">{loadError}</p>}

@@ -61,7 +61,7 @@ export function Chart<T extends object>({ title, note, spec, rows, columns }: { 
   return (
     <figure className="mt-8">
       <figcaption>
-        <h2 className="font-extrabold">{title}</h2>
+        <h2 className="font-semibold">{title}</h2>
         <p className="text-sm text-ink-2">{note}</p>
       </figcaption>
       {!rows.length ? <p className="mt-2 text-ink-2">Nothing recorded in this range.</p> : error ? <p className="mt-2">The chart couldn't be drawn: {error}</p> : <div ref={box} className="mt-2 w-full" />}

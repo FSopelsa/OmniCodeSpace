@@ -83,7 +83,7 @@ function Agents({ defs, runs }: { defs: AgentDef[]; runs: Session[] }) {
 
   return (
     <>
-      <h2 className="mt-6 font-extrabold">Agents</h2>
+      <h2 className="mt-6 font-semibold">Agents</h2>
       {rows.length === 0 && <p className="mt-1 text-ink-2">No agent definitions for this project, and no agent has run here.</p>}
       <ul className="mt-1">
         {rows.map(({ name, key, def, runs: mine }) => (
@@ -116,7 +116,7 @@ function Scope({ setup }: { setup: Setup }) {
   const rule = (label: string, items: string[]) => items.length > 0 && <dd className="break-all">{label}: {items.join(', ')}</dd>
   return (
     <>
-      <h2 className="mt-6 font-extrabold">What agents can touch here</h2>
+      <h2 className="mt-6 font-semibold">What agents can touch here</h2>
       <h3 className="mt-2 font-semibold">Claude Code</h3>
       <div className="space-y-1 text-sm">
         {claude.rules.length === 0 && <p className="text-ink-2">No permission rules, so Claude Code asks before each edit or command.</p>}
@@ -157,7 +157,7 @@ function Scope({ setup }: { setup: Setup }) {
 function CommitDetails({ commit }: { commit: Commit }) {
   return (
     <section aria-label="Selected commit" aria-live="polite" className="mb-5 rounded-xl border border-rule bg-sheet p-4 [overflow-wrap:anywhere]">
-      <h2 className="text-lg leading-tight font-bold">{commit.subject}</h2>
+      <h2 className="text-lg leading-tight font-semibold">{commit.subject}</h2>
       <div className="mt-2 space-y-0.5 text-sm text-ink-2">
         <code className="font-mono text-xs">{commit.sha.slice(0, 12)}</code>
         <p>{commit.author}, {ago(commit.date)}</p>
@@ -176,7 +176,7 @@ function Inspector({ repo, commit }: { repo: Detail; commit?: Commit }) {
     <aside aria-label="Project activity" className="workspace-rail min-w-0 border-t border-rule p-4 [overflow-wrap:anywhere] sm:p-5 lg:overflow-y-auto lg:border-t-0 lg:border-l">
       {commit && <div className="hidden lg:block"><CommitDetails commit={commit} /></div>}
 
-      <h2 className="mb-3 text-lg leading-tight font-bold">Sessions here</h2>
+      <h2 className="mb-3 text-lg leading-tight font-semibold">Sessions here</h2>
       {sessions.length === 0 && <p className="mt-1 text-ink-2">No Claude Code or Codex session has run in this project on this PC yet.</p>}
       <ul className="mt-1">
         {sessions.slice(0, 12).map((s) => (
@@ -204,11 +204,11 @@ function Inspector({ repo, commit }: { repo: Detail; commit?: Commit }) {
       {setup && <Agents defs={setup.agents} runs={repo.sessions} />}
       {setup && <Scope setup={setup} />}
 
-      <h2 className="mt-6 font-extrabold">What agents read here</h2>
+      <h2 className="mt-6 font-semibold">What agents read here</h2>
       {repo.instructions.length === 0 && <p className="mt-1 text-ink-2">No instruction files in this project.</p>}
       <ul className="mt-1 text-ink-2">{repo.instructions.map((f) => <li key={f} className="break-all">{f}</li>)}</ul>
 
-      <h2 className="mt-6 font-extrabold">Worktrees</h2>
+      <h2 className="mt-6 font-semibold">Worktrees</h2>
       <ul className="mt-1 text-ink-2">{repo.worktrees.map((w) => <li key={w.path} className="break-all">{w.branch || 'detached'}: {w.path}</li>)}</ul>
     </aside>
   )
@@ -319,7 +319,7 @@ function RepoView({ path, override, onState }: { path: string; override?: State;
         </div>
         <section className="overflow-hidden rounded-xl border border-rule" aria-labelledby="commit-tracks">
           <div className="workspace-rail flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-rule px-4 py-2.5">
-            <h2 id="commit-tracks" className="font-bold">Commit tracks</h2>
+            <h2 id="commit-tracks" className="font-semibold">Commit tracks</h2>
             {brief?.shas.length ? <span className="flex items-center gap-2 text-xs text-ink-2"><i className="size-3 rounded-sm border border-wait bg-since" aria-hidden="true" /> Since last visit</span> : null}
           </div>
           {repo.commits.length === 0 ? (
@@ -331,7 +331,7 @@ function RepoView({ path, override, onState }: { path: string; override?: State;
         {commit && selection?.from === 'tracks' && <div className="mt-4 lg:hidden"><CommitDetails commit={commit} /></div>}
         {!STATIC && <CatchUp repo={repo} agent={agent} typed={typed} onType={setTyped} data={brief} error={briefError} />}
         {repo.commits.length > 0 && <section className="mt-5" aria-labelledby="commit-history">
-          <h2 id="commit-history" className="mb-2 text-lg font-bold">Commit history</h2>
+          <h2 id="commit-history" className="mb-2 text-lg font-semibold">Commit history</h2>
           <ul>
             {repo.commits.map((c) => (
               <li key={c.sha} className="border-t border-rule">
@@ -489,7 +489,7 @@ export function App() {
       }} orders={orders} /> : view === 'agents' ? <AgentsView repos={repos} waiting={reports} onStart={(agent) => onStart({ agent })} /> : (
       <div className="grid min-h-0 min-w-0 grid-cols-1 content-start lg:grid-cols-[12.5rem_minmax(0,1fr)] lg:content-stretch xl:grid-cols-[13.5rem_minmax(0,1fr)]">
         <nav aria-label="Projects" className="workspace-rail min-w-0 border-b border-rule px-4 py-3 lg:overflow-y-auto lg:border-r lg:border-b-0 lg:py-5">
-          <h2 className="mb-3 hidden text-sm font-bold lg:block">Projects on this PC</h2>
+          <h2 className="mb-3 hidden text-sm font-semibold lg:block">Projects on this PC</h2>
           {error && <p role="status" className="text-sm [overflow-wrap:anywhere]">{error}</p>}
           {!data && !error && <p role="status" className="text-sm text-ink-2">Reading projects…</p>}
           {data && repos.length === 0 && <p className="text-sm text-ink-2 [overflow-wrap:anywhere]">No git repos in {data.roots.join(', ')}. Set OMNI_ROOTS to the folders that hold your projects.</p>}

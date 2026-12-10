@@ -136,7 +136,7 @@ function VersionForm({ agent, tool, version, seed, models, mark, onChange }: { a
 
   return (
     <section className="grid gap-3 border-t border-rule pt-3" aria-label={`${tool} version`}>
-      <h3 className="text-lg font-extrabold">{tool}</h3>
+      <h3 className="text-lg font-semibold">{tool}</h3>
       {version && <p className="text-sm break-all text-ink-2">{version.file}</p>}
       {version && !version.readable ? (
         <p>Omni couldn't read this file, so it leaves it alone. Fix it by hand: {version.file}</p>
@@ -165,7 +165,7 @@ function Install({ agent, repos, onDone }: { agent: Agent; repos: Repo[]; onDone
   const go = () => post<Agent>('/api/agents/install', { name: agent.name, scope: to === 'user' ? 'user' : 'project', repo: to === 'user' ? undefined : to, tools }).then(onDone, (e) => setError(e.message))
   return (
     <section className="grid gap-3 border-t border-rule pt-3" aria-label="Install">
-      <h3 className="text-lg font-extrabold">Install</h3>
+      <h3 className="text-lg font-semibold">Install</h3>
       <p className={hint}>A built-in isn't in your chats until you install it. Install a copy, then edit the copy.</p>
       <label className="grid gap-1 font-semibold">
         Where
@@ -225,7 +225,7 @@ function Detail({ agent, repos, models, mark, hasEdits, notice, onChange, onStar
   return (
     <div className="grid gap-4">
       <div>
-        <h2 className="text-xl leading-tight font-extrabold">{fullName(agent)}</h2>
+        <h2 className="text-xl leading-tight font-semibold">{fullName(agent)}</h2>
         <p className="text-ink-2">{SCOPE[agent.scope]}{agent.repo && `, ${repos.find((r) => r.path === agent.repo)?.name ?? agent.repo}`}</p>
       </div>
       {agent.scope === 'plugin' && <p role="status" className="border-2 border-wait p-3 font-semibold">{pluginWarning(agent.plugin)}</p>}
@@ -260,7 +260,7 @@ function Detail({ agent, repos, models, mark, hasEdits, notice, onChange, onStar
           <div key={t} className="grid min-w-0 gap-4">
             {builtIn ? (
               <section className="grid gap-3 border-t border-rule pt-3" aria-label={`${t} version`}>
-                <h3 className="text-lg font-extrabold">{t}</h3>
+                <h3 className="text-lg font-semibold">{t}</h3>
                 <Editor tool={t} draft={draftOf(version)} models={[]} readOnly />
               </section>
             ) : (
@@ -330,7 +330,7 @@ function NewAgent({ repos, agents, models, from, mark, onCreated }: { repos: Rep
 
   return (
     <div className="grid gap-4">
-      <h2 className="text-xl font-extrabold">New agent</h2>
+      <h2 className="text-xl font-semibold">New agent</h2>
       <label className="grid gap-1 font-semibold">
         Start from
         <select value={source} onChange={(e) => pick(e.target.value)} className={input}>
@@ -361,7 +361,7 @@ function NewAgent({ repos, agents, models, from, mark, onCreated }: { repos: Rep
       </fieldset>
       {tools.map((t) => (
         <section key={t} className="grid gap-3 border-t border-rule pt-3" aria-label={`${t} version`}>
-          <h3 className="text-lg font-extrabold">{t}</h3>
+          <h3 className="text-lg font-semibold">{t}</h3>
           <Editor tool={t} draft={drafts[t]} set={(d) => (setTouched(true), setDrafts({ ...drafts, [t]: d }))} models={models[t] ?? []} />
         </section>
       ))}
@@ -411,10 +411,10 @@ export function AgentsView({ repos, onStart, waiting }: { repos: Repo[]; onStart
     <div className="grid min-h-0 grid-cols-1 lg:grid-cols-[380px_1fr]">
       <nav aria-label="Agents" className="border-b border-rule p-4 lg:overflow-y-auto lg:border-r lg:border-b-0">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-xl font-extrabold">Agents</h1>
+          <h1 className="text-xl font-semibold">Agents</h1>
           <button onClick={() => go('new')} className={`${primary} ml-auto`}>New agent</button>
         </div>
-        <button onClick={() => go('reports')} aria-current={selected === 'reports'} className={`mt-3 flex w-full items-baseline gap-2 rounded-md px-2 py-1 text-left font-extrabold ${selected === 'reports' ? 'bg-panel' : ''}`}>
+        <button onClick={() => go('reports')} aria-current={selected === 'reports'} className={`mt-3 flex w-full items-baseline gap-2 rounded-md px-2 py-1 text-left font-semibold ${selected === 'reports' ? 'bg-panel' : ''}`}>
           Reports {waiting > 0 && <span className="font-normal text-ink-2">{waiting} need you</span>}
         </button>
         <label className="mt-3 flex items-center gap-2 font-semibold">
@@ -427,7 +427,7 @@ export function AgentsView({ repos, onStart, waiting }: { repos: Repo[]; onStart
         {error && <p role="alert" className="mt-2 text-stop">{error}</p>}
         {groups.map(([title, list]) => list.length > 0 && (
           <details key={title} open className="mt-3">
-            <summary className="cursor-pointer font-extrabold">{title} <span className="font-normal text-ink-2">{list.length}</span></summary>
+            <summary className="cursor-pointer font-semibold">{title} <span className="font-normal text-ink-2">{list.length}</span></summary>
             <ul>
               {list.map((a) => (
                 <li key={keyOf(a)} className="border-t border-rule">

@@ -39,7 +39,7 @@ function ReportCard({ card, runs, open, onOpen, onRead, onChanged }: { card: Car
     <li className="min-w-0 border-t border-rule py-4">
       <p className="flex items-baseline gap-2">
         {card.isNew && <span className="rounded-md bg-ink px-1.5 text-xs font-bold text-sheet">New</span>}
-        <b className={`line-clamp-2 ${card.isNew ? 'font-extrabold' : 'font-semibold'}`}>{card.title}</b>
+        <b className={`line-clamp-2 ${card.isNew ? 'font-bold' : 'font-semibold'}`}>{card.title}</b>
       </p>
       <p className="text-sm break-words text-ink-2">{card.project} · <code className={code}>{card.branch}</code>{isReview && ` · ${score}`}</p>
       {card.reason && <p className="text-sm font-semibold">{card.reason[0].toUpperCase() + card.reason.slice(1)}.</p>}
@@ -90,7 +90,7 @@ export function Reports() {
   return (
     <div style={{ '--run-w': `${panelWidth}px` } as CSSProperties} className={`grid min-h-0 grid-cols-[minmax(0,1fr)] ${open ? 'xl:grid-cols-[minmax(0,1fr)_var(--run-w)]' : ''}`}>
       <div className="min-w-0">
-        <h2 className="text-xl font-extrabold">Reports</h2>
+        <h2 className="text-xl font-semibold">Reports</h2>
         {error && <p role="alert" className="mt-2 text-stop">{error}</p>}
         {!cards && !error && <p role="status" className="mt-2 text-ink-2">Loading reports…</p>}
         {cards?.length === 0 && <p className="mt-2 text-ink-2">No runs started from here yet.</p>}
@@ -99,7 +99,7 @@ export function Reports() {
           if (!list.length) return null
           return (
             <details key={state} open={state !== 'done'} className="mt-4">
-              <summary className="cursor-pointer text-lg font-extrabold">{title} <span className="font-normal text-ink-2">{list.length}</span></summary>
+              <summary className="cursor-pointer text-lg font-semibold">{title} <span className="font-normal text-ink-2">{list.length}</span></summary>
               <ul>{list.map((c) => <ReportCard key={c.key} card={c} runs={runs ?? []} open={open} onOpen={setOpen} onRead={(id, title) => setReading({ id, title })} onChanged={changed} />)}</ul>
             </details>
           )

@@ -20,7 +20,7 @@ export function ReportReader({ title, project, branch, status, report, error, on
       <div className="flex h-full min-h-0 flex-col">
         <header className="border-b border-rule bg-panel/25 px-5 py-4 sm:px-7">
           <div className="flex items-start gap-4">
-            <h2 id={heading} className="line-clamp-2 min-w-0 flex-1 text-xl leading-tight font-extrabold break-words sm:text-2xl">{title}</h2>
+            <h2 id={heading} className="line-clamp-2 min-w-0 flex-1 text-xl leading-tight font-semibold break-words sm:text-2xl">{title}</h2>
             <button autoFocus className={button} onClick={() => ref.current?.close()}>Close</button>
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">

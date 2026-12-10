@@ -123,7 +123,7 @@ export function DataView({ path }: { path: string }) {
   return (
     <section className="min-w-0 p-5 lg:overflow-y-auto" aria-label="Charts for this project">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h1 className="text-xl font-extrabold">{path.split(/[\\/]/).pop()}</h1>
+        <h1 className="text-xl font-semibold">{path.split(/[\\/]/).pop()}</h1>
         <label className="flex items-center gap-2 text-sm font-semibold">
           Range
           <select value={days} onChange={(e) => setDays(Number(e.target.value))} className="workspace-input font-normal">

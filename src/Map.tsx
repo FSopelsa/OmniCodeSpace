@@ -68,16 +68,16 @@ function Panel({ id, repo, setup, map, onSelect }: { id: string; repo: Repo; set
     const scope = tool === 'Codex' ? setup?.codex : setup?.claude
     return (
       <>
-        <h2 className="text-xl font-extrabold">{tool}</h2>
+        <h2 className="text-xl font-semibold">{tool}</h2>
         <p className="text-ink-2">{mine.length === 1 ? '1 chat' : `${mine.length} chats`} in this project on this PC{mine[0] && `, last ${ago(mine[0].last)}`}.</p>
-        <h3 className="mt-3 font-extrabold">Models used here</h3>
+        <h3 className="mt-3 font-semibold">Models used here</h3>
         {counted(mine).length === 0 && <p className="text-ink-2">None recorded yet.</p>}
         <ul className="text-ink-2">{counted(mine).map(([m, n]) => <li key={m}>{m}, {n === 1 ? '1 chat' : `${n} chats`}</li>)}</ul>
-        <h3 className="mt-3 font-extrabold">Agents</h3>
+        <h3 className="mt-3 font-semibold">Agents</h3>
         <ul>{rows.filter((r) => r.tool === tool).map((r) => <li key={r.key}><button onClick={() => onSelect(`agent:${r.key}`)} className="underline">{r.name}</button> <span className="text-ink-2">{r.runs.length} runs</span></li>)}</ul>
         {setup && scope && (
           <>
-            <h3 className="mt-3 font-extrabold">What it can touch</h3>
+            <h3 className="mt-3 font-semibold">What it can touch</h3>
             <div className="space-y-1 text-sm">
               {tool === 'Codex' ? (
                 <dl className="text-ink-2">
@@ -93,7 +93,7 @@ function Panel({ id, repo, setup, map, onSelect }: { id: string; repo: Repo; set
             </div>
           </>
         )}
-        <h3 className="mt-3 font-extrabold">Recent chats</h3>
+        <h3 className="mt-3 font-semibold">Recent chats</h3>
         <SessionList runs={mine} />
       </>
     )
@@ -103,7 +103,7 @@ function Panel({ id, repo, setup, map, onSelect }: { id: string; repo: Repo; set
     if (!row) return <p className="text-ink-2">That agent isn't here any more.</p>
     return (
       <>
-        <h2 className="text-xl font-extrabold">{row.name}</h2>
+        <h2 className="text-xl font-semibold">{row.name}</h2>
         <p className="text-ink-2">{row.def ? `${row.def.tool} agent, from ${row.def.from}` : `Built into ${row.tool}, no definition file`}</p>
         <div className="mt-2 text-sm"><AgentInfo def={row.def} runs={row.runs} /></div>
       </>
@@ -112,7 +112,7 @@ function Panel({ id, repo, setup, map, onSelect }: { id: string; repo: Repo; set
   if (id === 'local') {
     return (
       <>
-        <h2 className="text-xl font-extrabold">Local models</h2>
+        <h2 className="text-xl font-semibold">Local models</h2>
         <p className="mt-1 text-ink-2">Not connected yet. Step 10 adds a local model through OpenCode and Ollama as a third tool, for coding first. Asset generation can follow the same way.</p>
       </>
     )
@@ -121,7 +121,7 @@ function Panel({ id, repo, setup, map, onSelect }: { id: string; repo: Repo; set
     const selected = repo.worktrees.find((w) => `wt:${w.path}` === id)
     return (
       <>
-        <h2 className="break-words text-xl font-extrabold">{selected ? selected.branch || 'Detached worktree' : 'Worktrees'}</h2>
+        <h2 className="break-words text-xl font-semibold">{selected ? selected.branch || 'Detached worktree' : 'Worktrees'}</h2>
         {selected ? <p className="mt-1 text-sm text-ink-2 [overflow-wrap:anywhere]">{selected.path}</p> : id.startsWith('wt:') && <p className="text-sm text-ink-2">This worktree is no longer listed.</p>}
         <ul className="mt-3 max-h-36 overflow-y-auto text-sm lg:max-h-none">{repo.worktrees.map((w) => (
           <li key={w.path} className="border-t border-rule py-2 [overflow-wrap:anywhere]">
@@ -137,10 +137,10 @@ function Panel({ id, repo, setup, map, onSelect }: { id: string; repo: Repo; set
     if (!remote) return null
     return (
       <>
-        <h2 className="text-xl font-extrabold">{remote.name}</h2>
+        <h2 className="text-xl font-semibold">{remote.name}</h2>
         <p className="break-all text-ink-2">{remote.url}</p>
         <p className="mt-2 text-ink-2">Cloud agents and other machines reach this project through here. Their logs stay where they ran, so what shows here is what they pushed.</p>
-        <h3 className="mt-3 font-extrabold">Branches only on {remote.name}</h3>
+        <h3 className="mt-3 font-semibold">Branches only on {remote.name}</h3>
         {remote.only.length === 0 ? <p className="text-ink-2">None, as of the last fetch.</p> : <ul className="font-mono text-code">{remote.only.map((b) => <li key={b}>{b}</li>)}</ul>}
       </>
     )
@@ -148,16 +148,16 @@ function Panel({ id, repo, setup, map, onSelect }: { id: string; repo: Repo; set
   if (id === 'other') {
     return (
       <>
-        <h2 className="text-xl font-extrabold">Other machines</h2>
+        <h2 className="text-xl font-semibold">Other machines</h2>
         <p className="mt-1 text-ink-2">Not visible yet. At step 14 each machine pushes a small status ref, and it appears here with its agents, with no server in between.</p>
       </>
     )
   }
   return (
     <>
-      <h2 className="text-xl font-extrabold">{repo.name}</h2>
+      <h2 className="text-xl font-semibold">{repo.name}</h2>
       <p className="text-ink-2">{repo.branch || 'detached'}{repo.changed > 0 && `, ${repo.changed} uncommitted ${repo.changed === 1 ? 'file' : 'files'}`}</p>
-      <h3 className="mt-3 font-extrabold">Built with</h3>
+      <h3 className="mt-3 font-semibold">Built with</h3>
       {!map && <p className="text-ink-2">Reading the project</p>}
       {map && map.stack.languages.length === 0 && <p className="text-ink-2">No source files recognised.</p>}
       {map && <p className="text-ink-2">{map.stack.languages.map((l) => `${l.name} (${l.files})`).join(', ')}</p>}
@@ -167,7 +167,7 @@ function Panel({ id, repo, setup, map, onSelect }: { id: string; repo: Repo; set
           <p className="break-words text-ink-2">{m.dependencies.join(', ') || 'Dependencies in this file are not read yet.'}</p>
         </details>
       ))}
-      <h3 className="mt-3 font-extrabold">What agents read here</h3>
+      <h3 className="mt-3 font-semibold">What agents read here</h3>
       {repo.instructions.length === 0 ? <p className="text-ink-2">No instruction files.</p> : <ul className="text-ink-2">{repo.instructions.map((f) => <li key={f} className="break-all">{f}</li>)}</ul>}
     </>
   )
