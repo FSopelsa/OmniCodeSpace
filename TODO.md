@@ -44,3 +44,4 @@
 41. [x] Add a favicon link to index.html, since every page load logs a 404 for /favicon.ico
 42. [x] Data: Vega logs 'Dropping "fit-y" because spec has discrete height.' for one of the charts
 43. [x] Ignore .playwright-mcp/ in .gitignore and untrack its 35 committed screenshots and logs
+44. [ ] Terminal: node-pty's console-list agent prints 'Error: AttachConsole failed' to the server's stderr each time an interactive run ends on Windows, since the post-exit kill() now runs. Harmless, but noisy

@@ -213,11 +213,11 @@ export function MapView({ path, initialWorktree }: { path: string; initialWorktr
           <defs><pattern id="map-grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="var(--color-rule)" opacity="0.68" /></pattern></defs>
           <rect width="1000" height="660" fill="url(#map-grid)" />
           <rect x="16" y="16" width="450" height="628" rx="18" className="map-zone" />
-          <text x="36" y="48" fontSize="20" fontWeight="800" fill="var(--color-ink)">This PC</text>
+          <text x="36" y="48" fontSize="20" fontWeight="600" fill="var(--color-ink)">This PC</text>
           <rect x="566" y="16" width="418" height="300" rx="18" className="map-zone" />
-          <text x="586" y="48" fontSize="20" fontWeight="800" fill="var(--color-ink)">Cloud and remotes</text>
+          <text x="586" y="48" fontSize="20" fontWeight="600" fill="var(--color-ink)">Cloud and remotes</text>
           <rect x="566" y="344" width="418" height="300" rx="18" className="map-zone" strokeDasharray="5 6" />
-          <text x="586" y="376" fontSize="20" fontWeight="800" fill="var(--color-ink)">Other machines</text>
+          <text x="586" y="376" fontSize="20" fontWeight="600" fill="var(--color-ink)">Other machines</text>
 
           <Branch id="worktrees" y={123} color="var(--color-a1)" label="Worktrees" sub={others.length === 1 ? '1 beside main' : `${others.length} beside main`} leaves={others.map((w) => ({ id: `wt:${w.path}`, label: w.branch || 'detached', sub: w.path.split(/[\\/]/).pop() ?? '', live: false, note: standing(repo.compared, w.branch) }))} selected={`wt:${repo.worktrees[0]?.path}` === selected ? 'worktrees' : selected} onSelect={setSelected} />
           <Branch id="tool:Claude Code" y={270} color="var(--color-claude)" label="Claude Code" sub={toolSub('Claude Code')} leaves={leavesOf('Claude Code')} live={top.some((s) => s.tool === 'Claude Code' && isLive(s))} selected={selected} onSelect={setSelected} />
