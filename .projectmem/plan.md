@@ -17,7 +17,7 @@ To-do sweep, agreed 2026-12-10, in this order (numbers are `TODO.md` items):
 - [x] 1. #40: `npm test` exits on Windows
 - [x] 2. Small fixes: #41 favicon, #43 untrack `.playwright-mcp/`, #42 Vega "fit-y" warning, #39 heading weights
 - [x] 3. Smaller open items: #14 and #15 order signatures, #17 to #19 run records, #20, #22, #32, #33
-- [ ] 4. Features: #38 ahead/behind main on hover (done), Agents page part 3, Data step 2 "make your own chart". The last two wait on a design with the owner: part 3's spec says each part gets its own design, and saved chart specs need a choice between this-PC-only and committed specs behind a URL-refusing loader
+- [ ] 4. Features: #38 ahead/behind main on hover (done), Data step 2 "make your own chart" (done, saved charts on this PC only, as the owner chose), Agents page part 3 (the owner picked stats and history, live status, and try it and checks to design first; the design goes to the owner before any build)
 
 ## Next
 _Queued, but not started._

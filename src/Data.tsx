@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import type { BandTask } from '../server/band.ts'
 import type { Commit } from '../server/git.ts'
 import type { Session } from '../server/sessions.ts'
-import { Chart } from './Chart.tsx'
+import { DATASETS, MARKS, savedCharts, specOf, suggest, titleOf, type Pick, type Saved } from './builder.ts'
+import { Chart, type Column } from './Chart.tsx'
 import { DAY, DAYS, activityByHour, commitsByWeek, midnight, taskRows, tokensByDay } from './datasets.ts'
-import { count, useJson } from './ui.tsx'
+import { button, count, primary, useJson } from './ui.tsx'
 
 const RANGES = [[7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days'], [0, 'All time']] as const
 const WEEK = 7 * DAY
@@ -95,6 +96,77 @@ function taskSpec(from: number, to: number) {
   }
 }
 
+type Row = Record<string, unknown>
+// shortcut: saved charts live in this browser's storage for this address, so another browser or port doesn't see them. Move them to .git/omni if that matters.
+const chartsKey = (path: string) => `omni-charts:${path}`
+const loadCharts = (path: string) => { try { return savedCharts(localStorage.getItem(chartsKey(path))) } catch { return [] } }
+const columnsOf = (p: Pick): Column<Row>[] => [...new Set([p.x, p.y, p.color].filter(Boolean))].map((key) => {
+  const f = DATASETS[p.dataset].fields[key]
+  return { key, label: f.label, show: f.type === 'temporal' ? date : f.type === 'quantitative' ? (v: number | null) => (v === null ? 'unknown' : count(v)) : undefined }
+})
+
+// Charts you make from the same rows as the charts above. A saved chart is its pick, and its spec is rebuilt each time.
+function MakeChart({ path, rows }: { path: string; rows: Record<string, Row[]> }) {
+  const [pick, setPick] = useState(() => suggest('tokens'))
+  const [title, setTitle] = useState('')
+  const [saved, setSaved] = useState(() => loadCharts(path))
+  const [notice, setNotice] = useState('')
+  const spec = useMemo(() => specOf(pick), [pick])
+  const specs = useMemo(() => saved.map(specOf), [saved])
+  const { fields } = DATASETS[pick.dataset]
+  const store = (next: Saved[], said: string) => {
+    setSaved(next)
+    setNotice(said)
+    try { localStorage.setItem(chartsKey(path), JSON.stringify(next)) } catch { setNotice("This browser didn't keep it: its storage is full or turned off.") }
+  }
+  const save = (e: FormEvent) => {
+    e.preventDefault()
+    const name = title.trim() || titleOf(pick)
+    store([...saved, { ...pick, title: name }], `Saved ${name}.`)
+    setTitle('')
+  }
+  const choice = (key: keyof Pick, label: string, options: [string, string][]) => (
+    <label className="grid gap-1 text-sm font-semibold">
+      {label}
+      <select value={pick[key]} onChange={(e) => setPick(key === 'dataset' ? suggest(e.target.value) : { ...pick, [key]: e.target.value })} className="workspace-input min-w-0 font-normal">
+        {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+      </select>
+    </label>
+  )
+  const fieldOptions = Object.entries(fields).map(([key, f]): [string, string] => [key, f.label])
+
+  return (
+    <>
+      {saved.map((c, i) => (
+        <div key={`${i}-${c.title}`}>
+          <Chart title={c.title} note={`Your chart: ${titleOf(c).toLowerCase()}, from ${DATASETS[c.dataset].label.toLowerCase()}. Saved in this browser.`} spec={specs[i]} rows={rows[c.dataset]} columns={columnsOf(c)} />
+          <button onClick={() => store(saved.filter((_, j) => j !== i), `Removed ${c.title}.`)} aria-label={`Remove ${c.title}`} className={`${button} mt-2`}>Remove</button>
+        </div>
+      ))}
+      <section className="mt-10 border-t border-rule pt-6" aria-labelledby="make-chart">
+        <h2 id="make-chart" className="text-lg font-semibold">Make your own chart</h2>
+        <p className="text-sm text-ink-2">Pick the rows and what goes where. A chart you save stays in this browser and follows the range above.</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {choice('dataset', 'Rows', Object.entries(DATASETS).map(([key, d]) => [key, d.label]))}
+          {choice('mark', 'Mark', MARKS.map((m) => [m, m]))}
+          {choice('x', 'Across', fieldOptions)}
+          {choice('y', 'Up', fieldOptions)}
+          {choice('color', 'Colour', [['', 'None'], ...fieldOptions])}
+        </div>
+        <Chart title={titleOf(pick)} note="Preview." spec={spec} rows={rows[pick.dataset]} columns={columnsOf(pick)} />
+        <form onSubmit={save} className="mt-3 flex flex-wrap items-end gap-2">
+          <label className="grid gap-1 text-sm font-semibold">
+            Name
+            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={titleOf(pick)} maxLength={120} className="workspace-input min-w-64 font-normal" />
+          </label>
+          <button className={primary}>Save chart</button>
+        </form>
+        {notice && <p role="status" className="mt-2 text-sm">{notice}</p>}
+      </section>
+    </>
+  )
+}
+
 export function DataView({ path }: { path: string }) {
   const { data, error } = useJson<{ commits: Commit[]; sessions: Session[]; tasks: BandTask[] }>(`/api/data?path=${encodeURIComponent(path)}`)
   const [days, setDays] = useState<number>(30)
@@ -117,6 +189,8 @@ export function DataView({ path }: { path: string }) {
       from, end,
     }
   }, [data, days])
+  // The builder draws from the same rows as the charts above.
+  const rows = useMemo(() => charts && { tokens: charts.tokens.rows, activity: charts.activity.rows, commits: charts.commits.rows, tasks: charts.tasks }, [charts])
 
   if (error) return <p className="p-5">{error}</p>
   if (!charts) return <p className="p-5 text-ink-2">Reading {path}</p>
@@ -187,6 +261,7 @@ export function DataView({ path }: { path: string }) {
         ) : (
           <p className="mt-8 text-sm text-ink-2">No ponytail tasks for this project in this range. They come from ponytail's band file in ~/.config/ponytail/band.</p>
         )}
+        {rows && <MakeChart key={path} path={path} rows={rows} />}
       </div>
     </section>
   )

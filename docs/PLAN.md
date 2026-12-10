@@ -492,7 +492,7 @@ Asked for on 2026-11-05: one to-do list per project, shared by people and agents
 6. **Newer list on the remote.** The orders fetch already runs every 5 minutes. It could also say when `origin`'s `TODO.md` is newer than yours.
 7. **Later:** a board view, sync with GitHub Issues, priorities and due dates in todo.txt style. Skip an MCP server: agents already edit the file.
 
-### Data and charts *(step 1 built 2026-11-05)*
+### Data and charts *(step 1 built 2026-11-05, step 2 built 2026-12-11)*
 
 Asked for on 2026-11-05: visualization tools inside the app, flexible enough for many kinds of data, without a database and without pushing heaps of data to GitHub.
 
@@ -516,11 +516,18 @@ Asked for on 2026-11-05: visualization tools inside the app, flexible enough for
 - **Checked:** tests for the three row builders. In the browser, Day and Night themes, a 3-day-old project and a 40-commit one. The commit counts matched `git log` (6 by Claude Code and 2 unsigned here, and 14, 12, 3 and 11 a week in the JPA workshop).
 - **Limits:** a session's tokens all count on the day it was last active. Chart specs written by agents aren't accepted yet: before they are, Vega needs a loader that refuses URLs and its CSP-safe expression interpreter.
 
+**Step 2, built 2026-12-11: make your own chart.** Under the charts, pick the rows (tokens per day, agent-minutes per hour, commits per week or ponytail tasks), the mark, and the fields across, up and in colour. Each set of rows starts on a chart chosen from its field types: time across with a number up, or a heatmap for two orderings and a number. Bars, lines and areas sum the rows that share an x.
+
+- **Saved on this PC only, decided with the owner.** A saved chart is its pick (rows, fields, mark and name) in the browser's `localStorage`, one list per project. The spec is rebuilt from the pick each time, so every spec Vega draws is still Omni's own, and a pick naming a field or mark Omni doesn't know is dropped on load. Committed specs in `.omni/charts/` wait for the URL-refusing loader and the expression interpreter, as agent specs do.
+- **How:** `src/builder.ts` holds each dataset's fields, the first-chart rule, the spec and the load check. `MakeChart` in `src/Data.tsx` draws the preview and the saved charts with the same `Chart`.
+- **Checked:** tests for the first chart of each dataset, the sums and the load check. In the browser, every dataset and each mark drew with no console warnings, and a saved chart came back after a reload and went away on Remove.
+- **Limit:** saved charts stay with this browser and the app's address.
+
 **Plan left, built 2026-11-05.** A header strip with the share of each subscription window that's left, taken from TokenUsageTracker's sources without its code. Codex: the newest `rate_limits` in any `token_count` line of the logs. Claude Code: the widget's `usage-widget/usage.json`. `GET /api/plan` returns both, and the page polls it every minute. The widget's live Codex query (`codex app-server`, `account/rateLimits/read`), its per-task history and auto-resume stay in the widget. Auto-resume starts work in your chats, so it belongs in a process that stays running. *Checked:* a test for both readers, and in the browser, where both readings matched the files they came from. *Limit:* the Codex reading is only as fresh as the last Codex reply on this PC.
 
 **Next, in order.** Each ends in something you can check.
 
-2. **Make your own chart:** pick any dataset, get a chart chosen from its field types, change x, y, colour and mark, and save the spec.
+2. ~~**Make your own chart**~~, built 2026-12-11. See above.
 3. **File datasets:** CSV, JSON or JSONL dropped into `~/.omni/data/`, with size limits.
 4. **Hook events:** Claude Code's `Notification`, `Stop` and `PostToolUse` hooks append to `<git-common-dir>/omni/events.jsonl`. That gives real "waiting for you" lamps for chats you started yourself, and a collision matrix of worktrees and the files they change. **Built for the lamps, Claude Code only.** A per-PC switch in the app adds `UserPromptSubmit`, `PermissionRequest`, `Notification` and `Stop` hooks to `~/.claude/settings.json`. Chats outside a repo log to `~/.omni/events.jsonl`. `PostToolUse` waits for the collision view, and Codex for its `notify` setting; both are in `TODO.md`. Design: `docs/superpowers/specs/2026-11-30-event-log-design.md`.
 5. **Charts from agents:** an MCP tool or a spec in an order's report, drawn by the app, with the safeguards above.
