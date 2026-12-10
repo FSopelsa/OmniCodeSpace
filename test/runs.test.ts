@@ -459,6 +459,31 @@ test('run records survive a restart, and a damaged one is skipped', async () => 
   assert.ok(!listRuns().some((r) => r.id === 'bbbbbb'))
 })
 
+test('a linked worktree keeps its run records in the git folder its .git file names', async () => {
+  const linked = join(root, 'linked')
+  await git(repo, 'worktree', 'add', '-q', '-b', 'linked', linked)
+  const run = await startRun(linked, { tool: 'Claude Code', task: 'save me here' }, address(), fake('quick'))
+  await until(run.id, (r) => r.status === 'finished')
+  const store = join(repo, '.git', 'worktrees', 'linked', 'omni', 'runs')
+  const record = JSON.parse(readFileSync(join(store, `${run.id}.json`), 'utf8'))
+  assert.equal(record.status, 'finished')
+  writeFileSync(join(store, 'ffffff.json'), JSON.stringify({ ...record, id: 'ffffff' }))
+  await loadRuns([linked])
+  assert.ok(listRuns().some((r) => r.id === 'ffffff'))
+})
+
+test('lines held back by the 2-second save limit still reach the record', async () => {
+  const say = (text: string) => `console.log(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: '${text}' }] } }))`
+  const quiet: [string, string[]] = [process.execPath, ['-e', `${say('first')};setTimeout(() => ${say('second')}, 300);setInterval(() => {}, 1000)`]]
+  const run = await startRun(repo, { tool: 'Claude Code', task: 'x' }, address(), quiet)
+  await new Promise((r) => setTimeout(r, 2600))
+  const record = JSON.parse(readFileSync(join(repo, '.git', 'omni', 'runs', `${run.id}.json`), 'utf8'))
+  assert.equal(record.status, 'running')
+  assert.ok(record.lines.some((l: { text: string }) => l.text === 'second'))
+  stopRun(run.id)
+  await until(run.id, (r) => r.status !== 'running')
+})
+
 test('a loaded run that ended without usage gets it from the logs', async () => {
   const store = join(repo, '.git', 'omni', 'runs')
   const done = listRuns().find((r) => r.status === 'finished')!

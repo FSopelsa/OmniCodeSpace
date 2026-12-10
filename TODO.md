@@ -17,9 +17,9 @@
 14. [x] Orders: show SSH-signed commits as signed but unchecked, since git reports them as N without an allowed-signers file
 15. [x] Orders: cache each order's signature check by commit, so a check doesn't run gpg for every order every time
 16. [x] Runs: ask before Remove folder, since it also deletes ignored files such as .env
-17. [ ] Runs: save records for repos whose .git is a file (linked worktrees, submodules)
-18. [ ] Runs: check new run ids against saved ones, now that records are kept
-19. [ ] Runs: save the last lines before a hard restart (saves are throttled to every 2 seconds)
+17. [x] Runs: save records for repos whose .git is a file (linked worktrees, submodules)
+18. [x] Runs: check new run ids against saved ones, now that records are kept
+19. [x] Runs: save the last lines before a hard restart (saves are throttled to every 2 seconds)
 20. [ ] Review: show non-ASCII conflict file names unescaped (core.quotePath=false)
 21. [ ] Tests: cover removing an order run's folder, and the merge check in an empty checkout
 22. [ ] Lamps: a Claude chat that ends in a local slash command shows Working until it goes quiet

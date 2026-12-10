@@ -1,8 +1,8 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { openTerminal, ptyReady, type Term } from './terminal.ts'
 import { findings, parseOutcome, type Outcome } from './cards.ts'
@@ -69,6 +69,8 @@ type Live = {
   // The run's record in the repo's .git/omni/runs, and when it was last written.
   file: string
   saved: number
+  // A save held back by the 2-second limit, so the last lines still reach the record.
+  pending?: NodeJS.Timeout
   // When the agent last printed something, and whether it has been warned about going quiet since.
   quietSince: number
   warned: boolean
@@ -178,7 +180,19 @@ function linesOf(tool: Tool, e: any): Line[] {
   return []
 }
 
+// <repo>/.git/omni/runs. A linked worktree's or submodule's .git is a file naming its real git folder.
+function runsDir(repo: string) {
+  const dotGit = join(repo, '.git')
+  let dir = dotGit
+  try {
+    if (!statSync(dotGit).isDirectory()) dir = resolve(repo, /^gitdir: (.+)$/m.exec(readFileSync(dotGit, 'utf8'))?.[1].trim() ?? '.git')
+  } catch {}
+  return join(dir, 'omni', 'runs')
+}
+
 function save(live: Live) {
+  clearTimeout(live.pending)
+  live.pending = undefined
   live.saved = Date.now()
   try {
     mkdirSync(dirname(live.file), { recursive: true })
@@ -194,6 +208,7 @@ function update(live: Live, change: Partial<Run> = {}, ...lines: Line[]) {
   Object.assign(live.run, change)
   live.run.lines.push(...lines)
   if (change.status || change.used || Date.now() - live.saved > 2000) save(live)
+  else live.pending ??= setTimeout(() => save(live), 2000 - (Date.now() - live.saved)).unref()
   for (const listener of live.listeners) listener()
 }
 
@@ -213,7 +228,7 @@ function alive(pid: number) {
 export async function loadRuns(repos: string[]) {
   const unknownModel: Live[] = []
   for (const repo of repos) {
-    const dir = join(repo, '.git', 'omni', 'runs')
+    const dir = runsDir(repo)
     const found: Live[] = []
     for (const name of await readdir(dir).catch(() => [] as string[])) {
       const id = name.slice(0, -'.json'.length)
@@ -320,7 +335,10 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
     await ptyReady()
   }
 
-  const id = randomBytes(3).toString('hex')
+  // Saved records outlive the server, so a new id is checked against them too.
+  let id: string
+  do id = randomBytes(3).toString('hex')
+  while (runs.has(id) || existsSync(join(runsDir(repo), `${id}.json`)))
   // A plugin agent is already known to Claude Code by its prefixed name. Any other is passed in a file, which covers one a fresh worktree doesn't have yet.
   const extra: AgentArgs = { effort: tool === 'Codex' || opts.effort ? effort : '' }
   const notes: Line[] = []
@@ -330,7 +348,7 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
       const { def, leftOut } = await claudeDefinition(version)
       if (opts.effort) def.effort = effort
       extra.agentName = agent.name
-      extra.agentFile = join(repo, '.git', 'omni', 'runs', `${id}-agent.json`)
+      extra.agentFile = join(runsDir(repo), `${id}-agent.json`)
       mkdirSync(dirname(extra.agentFile), { recursive: true })
       writeFileSync(extra.agentFile, JSON.stringify({ [agent.name]: def }))
       if (leftOut.length) notes.push({ kind: 'note', text: `Left out of this run, so it can differ from a chat: ${leftOut.join(', ')}. The run keeps its own permission mode and push gate.` })
@@ -378,7 +396,7 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
   const claudeReadings: Limits[] = []
   const bills: Line[] = tool === 'Claude Code' ? [{ kind: 'note', text: apiKey ? 'Bills your API key, because ANTHROPIC_API_KEY is set.' : 'Uses your Claude Code login.' }] : []
   const run: Run = { id, tool, repo, project: basename(repo), branch, worktree, base, task, model, effort, status: 'running', started: new Date().toISOString(), ended: '', ask: '', lines: [...notes, ...bills, ...(opts.interactive ? INTERACTIVE_NOTES : [])], order, seen: '', ...(opts.after ? { after: String(opts.after) } : {}), ...(opts.readOnly ? { check: true } : {}), ...(opts.interactive ? { interactive: true as const } : {}), agent: agent && (agent.scope === 'plugin' ? `plugin/${agent.plugin}:${agent.name}` : `${agent.scope}/${agent.name}`) }
-  const live: Live = { run, key: randomBytes(16).toString('hex'), file: join(repo, '.git', 'omni', 'runs', `${id}.json`), saved: 0, quietSince: Date.now(), warned: false, listeners: new Set() }
+  const live: Live = { run, key: randomBytes(16).toString('hex'), file: join(runsDir(repo), `${id}.json`), saved: 0, quietSince: Date.now(), warned: false, listeners: new Set() }
   runs.set(id, live)
   save(live)
 
@@ -410,7 +428,7 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
   }
 
   if (opts.interactive) {
-    const settingsFile = tool === 'Claude Code' ? join(repo, '.git', 'omni', 'runs', `${id}-settings.json`) : undefined
+    const settingsFile = tool === 'Claude Code' ? join(runsDir(repo), `${id}-settings.json`) : undefined
     // Codex's agent instructions already go ahead of the task in input.
     const real = interactiveCommand(tool, model, input, { ...extra, settingsFile })
     const [bin, args] = typeof cmd === 'function' ? cmd(real) : (cmd ?? real)
@@ -462,7 +480,7 @@ const active = (r: { status?: unknown }) => r.status === 'running' || r.status =
 async function working(repo: string, worktree: string) {
   if ([...runs.values()].some(({ run: r }) => r.worktree === worktree && active(r))) return true
   // loadRuns leaves out runs another live copy of the app is working on, so their records are checked here.
-  const dir = join(repo, '.git', 'omni', 'runs')
+  const dir = runsDir(repo)
   for (const name of await readdir(dir).catch(() => [] as string[])) {
     const r = await readFile(join(dir, name), 'utf8').then(JSON.parse).catch(() => null)
     if (r?.worktree === worktree && active(r) && typeof r.server === 'number' && r.server !== process.pid && alive(r.server)) return true
