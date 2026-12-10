@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { lstat, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -69,6 +70,15 @@ function pathsIn(text: string) {
   return [...found]
 }
 
+// Answers that depend only on commit ids, so each poll doesn't run git for every old card again.
+// shortcut: emptied all at once past 2,000 entries, use an LRU if polls start missing it.
+const memo = new Map<string, Promise<string>>()
+function cached(key: string, read: () => Promise<string>) {
+  if (memo.size > 2000) memo.clear()
+  if (!memo.has(key)) memo.set(key, read().catch(() => ''))
+  return memo.get(key)!
+}
+
 // The review.md this run's branch wrote or changed. Read from the folder, since a project may git-ignore it and then it isn't in the diff.
 // One the project already had at the run's base is an old report, not this run's findings.
 export async function findings(run: Pick<Run, 'worktree' | 'base'>, max = Infinity) {
@@ -76,19 +86,37 @@ export async function findings(run: Pick<Run, 'worktree' | 'base'>, max = Infini
   if (!(await lstat(file).catch(() => null))?.isFile()) return ''
   const text = await readFile(file, 'utf8').catch(() => '')
   if (!text) return ''
-  const before = await git(run.worktree, 'show', `${run.base}:review.md`).catch(() => null)
+  // \0 marks a base without review.md, which differs from an empty one.
+  const before = await cached(`show|${run.worktree}|${run.base}`, () => git(run.worktree, 'show', `${run.base}:review.md`).catch(() => '\0'))
   const same = (a: string, b: string) => a.replaceAll('\r\n', '\n').trimEnd() === b.replaceAll('\r\n', '\n').trimEnd()
-  return before !== null && same(before, text) ? '' : text.slice(0, max)
+  return before !== '\0' && same(before, text) ? '' : text.slice(0, max)
 }
 
 const ended = (r: Run) => r.status !== 'running' && r.status !== 'waiting'
 const day = (iso: string) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'now')
 const STATUS_WORD: Record<Run['status'], string> = { running: 'working', waiting: 'waiting for you', finished: 'finished', failed: 'failed', stopped: 'stopped' }
 
-async function card(group: Run[]): Promise<Card> {
+type Refs = { into: string; tips: Map<string, string>; remotes: string; hasRemote: boolean }
+
+// Read once per repo and poll: the checkout's branch, every branch and remote tip, and whether there is a remote.
+async function refsOf(repo: string): Promise<Refs> {
+  const [into, refs, remote] = await Promise.all([
+    git(repo, 'branch', '--show-current').catch(() => ''),
+    git(repo, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/remotes').catch(() => ''),
+    git(repo, 'remote').catch(() => ''),
+  ])
+  const tips = new Map(refs.split('\n').filter(Boolean).map((l) => l.split(' ') as [string, string]))
+  const remotes = createHash('sha1').update([...tips].filter(([r]) => r.startsWith('refs/remotes/')).join('\n')).digest('hex')
+  return { into, tips, remotes, hasRemote: Boolean(remote) }
+}
+
+async function card(group: Run[], refs: Promise<Refs>): Promise<Card> {
   const [head] = group
   const last = group.at(-1)!
   const { repo, branch, base, worktree } = head
+  const { into, tips, remotes, hasRemote } = await refs
+  const intoTip = tips.get(`refs/heads/${into}`)
+  const branchTip = tips.get(`refs/heads/${branch}`)
   const review = await findings(head)
   const reported = new Map<number, Outcome>()
   for (const r of group) for (const o of r.outcome ?? []) reported.set(o.n, o)
@@ -98,15 +126,14 @@ async function card(group: Run[]): Promise<Card> {
   const fixedNs = [...reported.values()].filter((o) => o.state === 'fixed').map((o) => o.n)
   const open = total ? Array.from({ length: total }, (_, i) => i + 1).filter((n) => !fixedNs.includes(n)) : [...reported.values()].filter((o) => o.state === 'not fixed').map((o) => o.n)
 
-  const into = await git(repo, 'branch', '--show-current').catch(() => '')
   // git cherry also sees cherry-picked copies on the checkout's branch, which have other ids. + marks a commit that isn't there.
-  const unmerged = into && into !== branch ? (await git(repo, 'cherry', into, branch, base).catch(() => '')).split('\n').filter((l) => l.startsWith('+')).length : 0
+  const unmerged = into && into !== branch ? (await cached(`cherry|${repo}|${intoTip}|${branchTip}|${base}`, () => git(repo, 'cherry', into, branch, base))).split('\n').filter((l) => l.startsWith('+')).length : 0
   const maybe: Card['maybe'] = []
   if (isReview && into) {
     for (const [n, text] of sections(review)) {
       const paths = pathsIn(text)
       if (fixedNs.includes(n) || !paths.length) continue
-      const sha = await git(repo, 'log', '-1', '--format=%h', `${base}..${into}`, '--', ...paths).catch(() => '')
+      const sha = await cached(`log|${repo}|${base}|${intoTip}|${paths.join('\0')}`, () => git(repo, 'log', '-1', '--format=%h', `${base}..${into}`, '--', ...paths))
       if (sha) maybe.push({ n, sha })
     }
   }
@@ -115,8 +142,7 @@ async function card(group: Run[]): Promise<Card> {
   const status = hasFolder ? await git(worktree, 'status', '--porcelain').catch(() => '') : ''
   // review.md is the report, which the fix task says not to commit.
   const dirty = status.split('\n').some((l) => l && l.slice(3) !== 'review.md')
-  const remote = await git(repo, 'remote').catch(() => '')
-  const unpushed = remote ? Number(await git(repo, 'rev-list', '--count', `${base}..${branch}`, '--not', '--remotes').catch(() => '0')) : 0
+  const unpushed = hasRemote ? Number((await cached(`ahead|${repo}|${base}|${branchTip}|${remotes}`, () => git(repo, 'rev-list', '--count', `${base}..${branch}`, '--not', '--remotes'))) || 0) : 0
 
   const reasons: string[] = []
   if (group.some((r) => r.status === 'waiting')) reasons.push('a push waits for your approval')
@@ -169,7 +195,9 @@ export async function cards(runs: Run[]) {
     const key = `${r.repo}|${r.branch}`
     groups.set(key, [...(groups.get(key) ?? []), r])
   }
-  const all = await Promise.all([...groups.values()].map(card))
+  const repos = new Map<string, Promise<Refs>>()
+  const refs = (repo: string) => repos.get(repo) ?? repos.set(repo, refsOf(repo)).get(repo)!
+  const all = await Promise.all([...groups.values()].map((group) => card(group, refs(group[0].repo))))
   const latest = (c: Card) => c.runs.at(-1)!.ended || '~'
   return all.sort((a, b) => ORDER[a.state] - ORDER[b.state] || Number(b.isNew) - Number(a.isNew) || latest(b).localeCompare(latest(a)))
 }
