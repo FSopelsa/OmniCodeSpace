@@ -42,8 +42,8 @@
 
 ## Suggested
 
-- [ ] README: add the Projects and Explain views (it still says 6 views), including their files under Layout
-- [ ] README: add explainer, planner and researcher to the list of built-in agents
-- [ ] CI: run npm test and npm run check on each push and pull request, since the only workflow publishes Pages
-- [ ] Add a LICENSE file, or say in the README that none is granted
-- [ ] Move or delete the two Skärmbild screenshots in the repo root
+1. [ ] README: add the Projects and Explain views (it still says 6 views), including their files under Layout
+2. [ ] README: add explainer, planner and researcher to the list of built-in agents
+3. [ ] CI: run npm test and npm run check on each push and pull request, since the only workflow publishes Pages
+4. [ ] Add a LICENSE file, or say in the README that none is granted
+5. [ ] Move or delete the two Skärmbild screenshots in the repo root
