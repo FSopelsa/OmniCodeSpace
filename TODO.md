@@ -45,3 +45,4 @@
 42. [x] Data: Vega logs 'Dropping "fit-y" because spec has discrete height.' for one of the charts
 43. [x] Ignore .playwright-mcp/ in .gitignore and untrack its 35 committed screenshots and logs
 44. [ ] Terminal: node-pty's console-list agent prints 'Error: AttachConsole failed' to the server's stderr each time an interactive run ends on Windows, since the post-exit kill() now runs. Harmless, but noisy
+45. [ ] Tests: with this PC busy (many MCP servers, Codex and other sessions), npm test at node's default concurrency (11 files at once here) fails 4 to 6 tests, different ones each run: git exits 1 with no stderr, and terminal.test.ts and todo.test.ts fail as whole files. With --test-concurrency=3 it passes 327/327 in 109 s. Find the limit being hit, or cap the concurrency in package.json
