@@ -37,7 +37,7 @@ Part 1 also left one promise open: "The same name in two scopes gives two rows. 
 - A trial changing a file, a branch or a commit.
 - A trial, or a run of another agent with the same name, counting towards this agent's stats or lamp.
 - A check that changes an agent file by itself. A check only says what is wrong, and you fix it in the form.
-- Slower polls. The Agents tab already polls `/api/roster` every 10 seconds, and this design adds no poll **(call)**.
+- Faster or heavier polls than the app has today. The Agents tab adds one `/api/runs` poll every 15 seconds, as the Reports view does, next to its `/api/roster` poll every 10 seconds **(call)**.
 
 ## What already exists
 
@@ -46,7 +46,8 @@ Part 1 also left one promise open: "The same name in two scopes gives two rows. 
 | App runs per agent | Each run record has `agent` (`<scope>/<name>` or `plugin/<plugin>:<name>`), `status`, `started`, `ended`, `model`, `effort` and `used` tokens | `<git-common-dir>/omni/runs/*.json`, `GET /api/runs` |
 | Stars | One rating per run, keyed by run id, with `agentKey(run)` | `~/.omni/ratings.json`, `GET /api/ratings` |
 | Chats per agent | Each session has `agent`: Claude's `--agent` setting or a subagent's `agentType`, or Codex's `agent_role` | `allSessions()`, `GET /api/roster` (the last 2 days) |
-| A lamp per agent | `busiest()` over roster sessions whose `agent` equals `fullName(a)` | `src/Agents.tsx` |
+| A lamp per agent | `busiest()` over roster sessions whose `agent` equals `fullName(a)`. A Claude Code app run already shows there, as a headless session with `--agent` set | `src/Agents.tsx` |
+| Live runs | The Runs panel polls `/api/runs` every 3 seconds, and the Reports view every 15 | `src/Runs.tsx`, `src/Reports.tsx` |
 | Read-only runs | `startRun({ readOnly: true })`, used by Check runs: Claude Code in plan mode, Codex with `-s read-only` | `server/runs.ts` |
 | Which agent wins | A project agent wins over a user agent of the same name in its own project | `server/agents.ts`, the default-agent code |
 | Model seen here | Suggestions mark a model "not used here yet" | `server/suggest.ts` |
@@ -79,7 +80,8 @@ A **How it went** section comes under the buttons:
 
 ### Live status
 
-- **Lamps:** the list's lamp takes `busiest()` over two things: the agent's chats in the roster, matched as above, and its app runs whose status is `running` or `waiting`. A waiting run shows the waiting lamp, as it does in the Runs panel.
+- **Lamps:** the list's lamp takes `busiest()` over two things: the agent's chats in the roster, matched as above, and its app runs whose status is `running` or `waiting`. A Claude Code app run already reaches the roster. The run records add Codex app runs, which name no agent in their logs, and the waiting state, which a log can't show. A waiting run shows the waiting lamp, as it does in the Runs panel.
+- **How fresh:** run states come from the tab's `/api/runs` poll every 15 seconds, and chats from the roster's every 10, so a lamp can lag a run by up to 15 seconds **(call)**.
 - **In the detail panel:** while the agent works, a line says where, such as: "Working now: a run in OmniCodeSpace (waiting for you), and a chat in Kundmaskinen." Each part opens that run or chat.
 
 ### Try it
@@ -106,6 +108,7 @@ Checks for Codex follow the same rules, except "No description", which Codex doe
 
 - `GET /api/runs` and `GET /api/ratings` are read as they are.
 - `POST /api/runs` accepts `trial: true` only together with `readOnly: true` and an agent. Anything else is refused.
+- A read-only Claude Code run must stay read-only even when the agent's own file sets `permissionMode`, such as `acceptEdits` or `bypassPermissions`. Before building, check which wins: the run's plan mode or the agent's setting. If the agent's setting wins, the run passes a copy of the agent without `permissionMode`. Check runs with an agent have the same question today.
 
 ## Tests
 
@@ -117,6 +120,7 @@ Checks for Codex follow the same rules, except "No description", which Codex doe
   - each check: firing when it should, and staying quiet otherwise.
 - `test/runs.test.ts`:
   - a trial runs read-only and records `trial`,
+  - a trial of a Claude Code agent whose file sets `permissionMode: bypassPermissions` still changes no file,
   - `trial` without `readOnly` or an agent is refused.
 - In the browser, on scratch repos:
   - an agent with runs, chats and a trial shows the right counts,
@@ -135,6 +139,7 @@ Checks for Codex follow the same rules, except "No description", which Codex doe
 ## Risks
 
 - `/api/runs` sends every run's lines, so a project with hundreds of old runs makes the tab slow. Approach 2 is the way out.
+- An agent's `permissionMode` might outrank the read-only mode of a trial. This is unchecked, and the API section says how to close it.
 - Matching chats by the winning scope assumes Claude Code's rule that a project agent beats a user agent, which `server/agents.ts` already relies on. Codex's rule is unchecked: Context7 was out of quota while this was written.
 - The roster holds only 2 days of chats, so chat counts older than that need `allSessions()`, which is slower. The stats could count only app runs beyond 2 days, and say so **(call, open)**.
 
