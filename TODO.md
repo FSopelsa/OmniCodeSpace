@@ -43,4 +43,4 @@
 40. [x] Tests: npm test never finishes on Windows. node-pty held each silent test program's worker and pipes open after exit (.projectmem issue 0018)
 41. [x] Add a favicon link to index.html, since every page load logs a 404 for /favicon.ico
 42. [ ] Data: Vega logs 'Dropping "fit-y" because spec has discrete height.' for one of the charts
-43. [ ] Ignore .playwright-mcp/ in .gitignore and untrack its 35 committed screenshots and logs
+43. [x] Ignore .playwright-mcp/ in .gitignore and untrack its 35 committed screenshots and logs

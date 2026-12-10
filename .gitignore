@@ -9,3 +9,4 @@ dist
 .projectmem/summary.md
 
 public/snapshot
+.playwright-mcp/
