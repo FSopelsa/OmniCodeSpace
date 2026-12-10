@@ -58,7 +58,12 @@ export async function openTerminal(bin: string, args: string[], opts: { cwd: str
   let exitDone: Promise<void> = Promise.resolve()
   pty.onExit(() => {
     exited = true
-    if (process.platform === 'win32') pty.kill()
+    if (process.platform === 'win32') {
+      // node-pty queues kill() until the program first prints, so one that never printed would keep its worker and pipes forever.
+      // shortcut: sets node-pty 1.1's private _isReady flag, recheck it when upgrading node-pty.
+      if ('_isReady' in pty) (pty as unknown as { _isReady: boolean })._isReady = true
+      pty.kill()
+    }
     // Keep the last screen so a late attach still redraws a finished run.
     exitDone = applied.then(() => {
       finalScreen = serializer.serialize()

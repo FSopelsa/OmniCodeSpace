@@ -654,10 +654,12 @@ test('commit and push after a Check takes its message from the run that did the 
 })
 
 test('an interactive run shows as running, takes typed text and ends finished', async () => {
-  const echo: [string, string[]] = [process.execPath, ['-e', 'process.stdin.on("data",d=>{process.stdout.write(d);process.exit(0)})']]
+  const echo: [string, string[]] = [process.execPath, ['-e', 'console.log("ready");process.stdin.on("data",d=>{process.stdout.write(d);process.exit(0)})']]
   const run = await startRun(repo, { tool: 'Claude Code', task: 'x', interactive: true }, address(), echo)
   assert.equal(run.interactive, true)
   assert.equal(run.status, 'running')
+  // node-pty on Windows holds typed text until the program first prints.
+  for (let i = 0; i < 200 && !/ready/.test(await getTerm(run.id).snapshot()); i++) await new Promise((r) => setTimeout(r, 50))
   getTerm(run.id).write('hi\r')
   const done = await until(run.id, (r) => r.status === 'finished')
   assert.ok(done.lines.some((l) => l.text.startsWith('Interactive run:')))

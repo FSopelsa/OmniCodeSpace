@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict'
 import headless from '@xterm/headless'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import { openTerminal, type Term } from '../server/terminal.ts'
 
-const open = (script: string) => openTerminal(process.execPath, ['-e', script], { cwd: process.cwd(), env: process.env })
+// Programs still running at the end are killed, so a failed test can't keep the file from exiting.
+const running = new Set<Term>()
+after(() => running.forEach(t => t.kill()))
+const open = async (script: string) => {
+  const t = await openTerminal(process.execPath, ['-e', script], { cwd: process.cwd(), env: process.env })
+  running.add(t)
+  t.onExit(() => running.delete(t))
+  return t
+}
 const waitFor = (t: Term, text: string) =>
   new Promise<string>((resolve, reject) => {
     let seen = ''
@@ -19,6 +27,12 @@ const waitFor = (t: Term, text: string) =>
   })
 const exited = (t: Term) => new Promise<number>(resolve => t.onExit(resolve))
 const WAIT = "process.stdin.resume()"
+// node-pty on Windows holds typed text until the program first prints, so an echo prints ready and the test waits for it.
+const echo = async (prefix: string) => {
+  const t = await open(`process.stdout.write('ready\\r\\n');process.stdin.on('data', d => process.stdout.write('${prefix}' + d))`)
+  await waitFor(t, 'ready')
+  return t
+}
 
 test('snapshot redraws what was printed', async () => {
   const t = await open(`process.stdout.write('hello\r\n');${WAIT}`)
@@ -28,7 +42,7 @@ test('snapshot redraws what was printed', async () => {
 })
 
 test('typed input reaches the program', async () => {
-  const t = await open(`process.stdin.on('data', d => process.stdout.write('got:' + d))`)
+  const t = await echo('got:')
   const seen = waitFor(t, 'got:abc')
   t.write('abc\r')
   assert.ok((await seen).includes('abc'))
@@ -73,7 +87,7 @@ test('kill after exit does nothing and onExit fires once', async () => {
 })
 
 test('a throwing listener does not starve others and unsubscribe stops data', async () => {
-  const t = await open(`process.stdin.on('data', d => process.stdout.write('x' + d))`)
+  const t = await echo('x')
   t.onData(() => {
     throw new Error('boom')
   })
@@ -114,7 +128,7 @@ test('attach gives a screen and later chunks that add up to the terminal, with n
 })
 
 test('off stops what attach delivers', async () => {
-  const t = await open(`process.stdin.on('data', d => process.stdout.write('x' + d))`)
+  const t = await echo('x')
   const got: string[] = []
   const { off } = await t.attach(c => void got.push(c))
   off()
