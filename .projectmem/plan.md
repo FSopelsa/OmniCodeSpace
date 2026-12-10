@@ -15,8 +15,8 @@ _What we're working toward now. Use `- [ ]` / `- [x]` checklists._
 
 To-do sweep, agreed 2026-12-10, in this order (numbers are `TODO.md` items):
 - [x] 1. #40: `npm test` exits on Windows
-- [ ] 2. Small fixes: #41 favicon, #43 untrack `.playwright-mcp/`, #42 Vega "fit-y" warning, #39 heading weights
-- [ ] 3. Smaller open items: #14 and #15 order signatures, #17 to #19 run records, #20, #22, #32, #33
+- [x] 2. Small fixes: #41 favicon, #43 untrack `.playwright-mcp/`, #42 Vega "fit-y" warning, #39 heading weights
+- [x] 3. Smaller open items: #14 and #15 order signatures, #17 to #19 run records, #20, #22, #32, #33
 - [ ] 4. Features: #38 ahead/behind main on hover, Agents page part 3, Data step 2 "make your own chart"
 
 ## Next
