@@ -22,7 +22,7 @@
 19. [x] Runs: save the last lines before a hard restart (saves are throttled to every 2 seconds)
 20. [x] Review: show non-ASCII conflict file names unescaped (core.quotePath=false)
 21. [ ] Tests: cover removing an order run's folder, and the merge check in an empty checkout
-22. [ ] Lamps: a Claude chat that ends in a local slash command shows Working until it goes quiet
+22. [x] Lamps: a Claude chat that ends in a local slash command shows Working until it goes quiet
 23. [ ] Event log: add a PostToolUse hook that logs the files each chat changes, once the view of worktrees touching the same files is built (PLAN.md data step 4)
 24. [ ] Event log: Codex events through the notify setting in ~/.codex/config.toml
 25. [ ] Notifications: select the Claude Code chat in Roster when its notification is clicked

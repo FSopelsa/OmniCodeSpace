@@ -168,7 +168,8 @@ test('a session knows whose turn it is', async () => {
   const ended = log('ended.jsonl', [user('Hi'), said('tool_use'), user([{ type: 'tool_result', content: 'ok' }]), said('end_turn'), { type: 'last-prompt', sessionId: 'c' }])
   const working = log('working.jsonl', [user('Hi'), said('tool_use'), user([{ type: 'tool_result', content: 'ok' }])])
   const interrupted = log('interrupted.jsonl', [user('Hi'), said('tool_use'), user([{ type: 'text', text: '[Request interrupted by user]' }])])
-  assert.deepEqual((await Promise.all([ended, working, interrupted].map(readClaude))).map((s) => s.turnOver), [true, false, true])
+  const local = log('local.jsonl', [user('Hi'), said('end_turn'), user('<command-name>/model</command-name>'), { type: 'system', subtype: 'local_command', sessionId: 'c', timestamp: '2026-11-05T10:00:02Z', content: '<local-command-stdout>Set model</local-command-stdout>' }])
+  assert.deepEqual((await Promise.all([ended, working, interrupted, local].map(readClaude))).map((s) => s.turnOver), [true, false, true, true])
 
   const event = (type: string) => ({ type: 'event_msg', timestamp: '2026-11-05T10:00:00Z', payload: { type } })
   const meta = { type: 'session_meta', timestamp: '2026-11-05T10:00:00Z', payload: { id: 'x', cwd: 'C:/Work' } }

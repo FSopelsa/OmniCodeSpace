@@ -78,7 +78,10 @@ export async function readClaude(file: string): Promise<Session> {
     // Written when a session starts with --agent.
     if (e.type === 'agent-setting' && e.agentSetting) s.agent = e.agentSetting
     if (e.timestamp) track(s, e.timestamp)
-    if ((e.type === 'user' || e.type === 'assistant') && e.timestamp > (s.said ?? '')) s.said = e.timestamp
+    // A local slash command such as /model logs its output as a system entry and hands the turn straight back.
+    const local = e.type === 'system' && e.subtype === 'local_command'
+    if ((e.type === 'user' || e.type === 'assistant' || local) && e.timestamp > (s.said ?? '')) s.said = e.timestamp
+    if (local) s.turnOver = true
     if (e.cwd) s.cwd = e.cwd
     if (e.entrypoint === 'sdk-cli') s.headless = true
     if (e.gitBranch) s.branch = e.gitBranch
