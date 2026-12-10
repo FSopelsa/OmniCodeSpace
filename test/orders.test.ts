@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -292,4 +293,17 @@ test('a question runs with the model its sender named, and unsigned orders say s
   const run = listRuns().find((r) => r.order?.branch === 'omni/orders/q-model')!
   assert.equal(run.model, 'haiku')
   await until(run.id, (r) => r.status === 'finished')
+})
+
+test('an SSH-signed order shows as signed but unchecked, though git reports N without allowed signers', async () => {
+  const key = join(root, 'ssh-key')
+  execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key])
+  await git(cloud, 'switch', '-q', '-c', 'omni/orders/ssh', 'main')
+  writeFileSync(join(cloud, 'order.md'), 'Signed with SSH')
+  await git(cloud, 'add', '-A')
+  await git(cloud, '-c', 'gpg.format=ssh', '-c', `user.signingkey=${key}`, 'commit', '-q', '-S', '-m', 'Order', '-m', 'Omni-To: Claude Code\nOmni-Status: open')
+  await git(cloud, 'push', '-q', 'origin', 'omni/orders/ssh')
+  await git(cloud, 'switch', '-q', 'main')
+  const order = (await checkOrders({ repos, api, now: true, cmd: fake })).orders.find((o) => o.branch === 'omni/orders/ssh')!
+  assert.equal(order.signed, "Signed, but this PC can't check the signature")
 })

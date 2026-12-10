@@ -56,13 +56,25 @@ async function fetchOrders(repo: string) {
 const trailer = (key: string, field = 'contents:trailers') => `%(${field}:key=${key},valueonly,separator=%x2C)`
 const FORMAT = ['%(refname:lstrip=3)', '%(objectname)', '%(authorname)', '%(authordate:iso-strict)', trailer('Omni-Status'), trailer('Omni-To'), trailer('Omni-Ask'), trailer('Omni-Model')].join('%1f')
 
+const UNCHECKED = "Signed, but this PC can't check the signature"
+
 // G is a good signature and N none. B means the commit doesn't match its signature. The rest need a key or trust this PC doesn't have.
-async function signature(repo: string, sha: string) {
+async function checkSignature(repo: string, sha: string) {
   const [code, signer] = (await git(repo, 'log', '-1', '--format=%G?%x1f%GS', sha).catch(() => '')).split('\x1f')
   if (code === 'G') return `Signed by ${signer}`
-  if (code === 'N') return 'Not signed'
+  // Without gpg.ssh.allowedSignersFile, git reports an SSH-signed commit as N, so the commit's own header decides.
+  if (code === 'N') return /^gpgsig(-sha256)? /m.test((await git(repo, 'cat-file', 'commit', sha).catch(() => '')).split('\n\n')[0]) ? UNCHECKED : 'Not signed'
   if (code === 'B') return "The signature doesn't match the commit"
-  return "Signed, but this PC can't check the signature"
+  return UNCHECKED
+}
+
+// A commit's signature doesn't change, so each order tip is checked once instead of on every poll.
+// shortcut: a key or allowed-signers file added later shows only after a restart, clear this on Check now if that matters.
+const signatures = new Map<string, Promise<string>>()
+function signature(repo: string, sha: string) {
+  const key = `${repo}|${sha}`
+  if (!signatures.has(key)) signatures.set(key, checkSignature(repo, sha))
+  return signatures.get(key)!
 }
 
 // Hidden until the sender pushes again, because the ref holds the tip you dismissed.
