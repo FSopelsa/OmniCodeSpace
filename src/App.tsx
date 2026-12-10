@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Done, State } from '../server/everywhere.ts'
 import type { Where } from '../server/agents.ts'
 import type { Card } from '../server/cards.ts'
-import type { Commit, Worktree } from '../server/git.ts'
+import type { Commit, Compared, Worktree } from '../server/git.ts'
 import type { Limits, Session } from '../server/sessions.ts'
 import type { AgentDef, Named, Setup } from '../server/setup.ts'
 import type { Run } from '../server/runs.ts'
@@ -27,6 +27,7 @@ type Summary = { name: string; path: string; branch: string; last: string; chang
 type Detail = Summary & {
   commits: Commit[]
   worktrees: Worktree[]
+  compared: Compared
   seen: { agent: string; sha: string }[]
   sessions: Session[]
   instructions: string[]
@@ -325,7 +326,7 @@ function RepoView({ path, override, onState }: { path: string; override?: State;
           {repo.commits.length === 0 ? (
             <p className="p-5 text-ink-2">This repo has no commits yet. Tracks appear after the first commit.</p>
           ) : (
-            <Tracks commits={repo.commits} sessions={repo.sessions.filter((s) => !s.parent)} seen={brief?.seen || undefined} fresh={brief?.shas ?? []} selected={selection?.sha} onSelect={(sha) => selectCommit({ sha, from: 'tracks' })} />
+            <Tracks commits={repo.commits} sessions={repo.sessions.filter((s) => !s.parent)} seen={brief?.seen || undefined} fresh={brief?.shas ?? []} selected={selection?.sha} onSelect={(sha) => selectCommit({ sha, from: 'tracks' })} compared={repo.compared} />
           )}
         </section>
         {commit && selection?.from === 'tracks' && <div className="mt-4 lg:hidden"><CommitDetails commit={commit} /></div>}

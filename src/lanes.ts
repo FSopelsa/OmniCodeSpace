@@ -1,3 +1,5 @@
+import type { Compared } from '../server/git.ts'
+
 export type LaneCommit = { sha: string; parents: string[] }
 export type Placed = { sha: string; x: number; lane: number }
 export type Edge = { from: string; to: string; merge: boolean }
@@ -32,4 +34,16 @@ export function layout(commits: LaneCommit[]) {
     })
   })
   return { placed, edges, lanes: Math.max(1, ...placed.map((p) => p.lane + 1)) }
+}
+
+const commits = (n: number) => `${n} commit${n === 1 ? '' : 's'}`
+// How a branch stands against main, such as "3 commits ahead of main, 2 behind". Empty for main itself and for branches git gave no counts for.
+export function standing(compared: Compared | undefined, branch: string) {
+  const c = compared?.branches[branch]
+  if (!c) return ''
+  const base = compared!.base
+  if (c.ahead && c.behind) return `${commits(c.ahead)} ahead of ${base}, ${c.behind} behind`
+  if (c.ahead) return `${commits(c.ahead)} ahead of ${base}`
+  if (c.behind) return `${commits(c.behind)} behind ${base}`
+  return `even with ${base}`
 }

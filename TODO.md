@@ -38,7 +38,7 @@
 35. [x] Reports: the fix report paragraph is written twice, in server/cards.ts (OUTCOME_ASK) and in the Fix task in src/Runs.tsx
 36. [x] Setup: a quoted TOML value with an unknown backslash escape in config.toml or a Codex agent file makes /api/setup fail for the whole repo view, since toml() throws; the Agents page already shows such a file read-only
 37. [x] Setup: deduplicate Codex user skills found in both ~/.agents/skills and ~/.codex/skills so React keys stay unique
-38. [ ] In Tracks, Map : -Hovering a branch/commit should show if it's behind/ahead of main
+38. [x] In Tracks, Map : -Hovering a branch/commit should show if it's behind/ahead of main
 39. [x] Type weights in Tracks, Roster, Agents, Map, To-do and Data: headings still use font-extrabold and font-bold. Match the 600 heading, 500 label scale now used in the header, Projects and Explain
 40. [x] Tests: npm test never finishes on Windows. node-pty held each silent test program's worker and pipes open after exit (.projectmem issue 0018)
 41. [x] Add a favicon link to index.html, since every page load logs a 404 for /favicon.ico

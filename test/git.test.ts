@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { after, before, test } from 'node:test'
-import { catchup, findRepos, git, markSeen, repoDetail } from '../server/git.ts'
+import { catchup, compareBranches, findRepos, git, markSeen, repoDetail } from '../server/git.ts'
 
 let repo: string
 
@@ -115,6 +115,25 @@ test('file names with non-ASCII letters come back as written, not escaped', asyn
     await git(dir, 'init', '-b', 'main')
     writeFileSync(join(dir, 'café.txt'), 'x\n')
     assert.equal(await git(dir, 'status', '--porcelain'), '?? café.txt')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('each branch is counted ahead of and behind main in one call', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'omni-'))
+  try {
+    const ident = ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false']
+    await git(dir, 'init', '-b', 'main')
+    await git(dir, ...ident, 'commit', '-q', '--allow-empty', '-m', 'First')
+    await git(dir, 'branch', 'feature')
+    await git(dir, 'branch', 'same')
+    await git(dir, ...ident, 'commit', '-q', '--allow-empty', '-m', 'On main')
+    await git(dir, 'switch', '-q', 'feature')
+    for (const m of ['A', 'B']) await git(dir, ...ident, 'commit', '-q', '--allow-empty', '-m', m)
+    assert.deepEqual(await compareBranches(dir), { base: 'main', branches: { feature: { ahead: 2, behind: 1 }, same: { ahead: 0, behind: 1 } } })
+    await git(dir, 'branch', '-m', 'main', 'trunk')
+    assert.deepEqual(await compareBranches(dir), { base: '', branches: {} })
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

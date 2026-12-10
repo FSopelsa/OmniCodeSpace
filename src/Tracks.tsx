@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
-import type { Commit } from '../server/git.ts'
+import type { Commit, Compared } from '../server/git.ts'
 import type { Session } from '../server/sessions.ts'
-import { layout } from './lanes.ts'
+import { layout, standing } from './lanes.ts'
 import { HALO, sessionLamp } from './ui.tsx'
 
 const STEP = 40
@@ -18,10 +18,12 @@ type Props = {
   fresh: string[]
   selected?: string
   onSelect: (sha: string) => void
+  // Ahead and behind main, shown when you hover a branch tip.
+  compared?: Compared
 }
 
 // shortcut: commits whose parent is older than the 60-commit window just end, draw a stub if that ever confuses.
-export function Tracks({ commits, sessions, seen, fresh, selected, onSelect }: Props) {
+export function Tracks({ commits, sessions, seen, fresh, selected, onSelect, compared }: Props) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     box.current?.scrollTo({ left: box.current.scrollWidth })
@@ -88,7 +90,7 @@ export function Tracks({ commits, sessions, seen, fresh, selected, onSelect }: P
           const on = c.sha === selected
           return (
             <g key={c.sha} onClick={() => onSelect(c.sha)} className="cursor-pointer">
-              <title>{`${c.sha.slice(0, 7)} ${c.subject}`}</title>
+              <title>{[`${c.sha.slice(0, 7)} ${c.subject}`, ...c.refs.flatMap((r) => (standing(compared, r) ? [`${r}: ${standing(compared, r)}`] : []))].join('\n')}</title>
               <circle cx={px(p.x)} cy={py(p.lane)} r="12" fill="transparent" />
               <circle cx={px(p.x)} cy={py(p.lane)} r={on ? 7 : 5} fill={on ? 'var(--color-accent)' : 'var(--workspace-canvas)'} stroke={on ? 'var(--color-accent)' : 'var(--color-ink)'} strokeWidth="2" />
             </g>
@@ -99,7 +101,7 @@ export function Tracks({ commits, sessions, seen, fresh, selected, onSelect }: P
           const lamp = session ? sessionLamp(session) : 'off'
           return (
             <g key={c.sha} fontSize="12">
-              <title>{[c.refs[0], name].filter(Boolean).join(' · ')}</title>
+              <title>{[c.refs[0], standing(compared, c.refs[0]), name].filter(Boolean).join(' · ')}</title>
               <text x={px(p.x)} y={py(p.lane) - 13} fill="var(--color-ink)" fontWeight="700" {...HALO}>{ref}</text>
               {session && (
                 <g>

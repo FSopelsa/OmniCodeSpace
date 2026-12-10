@@ -1,29 +1,32 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { Worktree } from '../server/git.ts'
+import type { Compared, Worktree } from '../server/git.ts'
 import type { Session } from '../server/sessions.ts'
 import type { Setup } from '../server/setup.ts'
+import { standing } from './lanes.ts'
 import { AgentInfo, Names, SessionList, agentRows, usedHere } from './parts.tsx'
 import { HALO, ago, isLive, modelName, useJson } from './ui.tsx'
 
-type Repo = { name: string; path: string; branch: string; changed: number; sessions: Session[]; worktrees: Worktree[]; instructions: string[] }
+type Repo = { name: string; path: string; branch: string; changed: number; sessions: Session[]; worktrees: Worktree[]; instructions: string[]; compared?: Compared }
 type MapData = {
   stack: { languages: { name: string; files: number }[]; manifests: { file: string; dependencies: string[] }[] }
   remotes: { name: string; url: string; only: string[] }[]
 }
-type Leaf = { id: string; label: string; sub: string; live: boolean }
+// note is shown on hover and read out with the name, such as how a worktree's branch stands against main.
+type Leaf = { id: string; label: string; sub: string; live: boolean; note?: string }
 
 const HUB = { x: 515, y: 330 }
 const TOOL_X = 330
 const LEAF_X = 104
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 
-function Node({ id, x, y, r, label, sub, live, dim, selected, onSelect, labelAt = 'below', accent = 'var(--color-ink)', name }: { id: string; x: number; y: number; r: number; label: string; sub?: string; live?: boolean; dim?: boolean; selected: string; onSelect: (id: string) => void; labelAt?: 'below' | 'right'; accent?: string; name?: string }) {
+function Node({ id, x, y, r, label, sub, live, dim, selected, onSelect, labelAt = 'below', accent = 'var(--color-ink)', name, title }: { id: string; x: number; y: number; r: number; label: string; sub?: string; live?: boolean; dim?: boolean; selected: string; onSelect: (id: string) => void; labelAt?: 'below' | 'right'; accent?: string; name?: string; title?: string }) {
   const key = (e: KeyboardEvent) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onSelect(id))
   const tx = labelAt === 'right' ? x + r + 8 : x
   const ty = labelAt === 'right' ? y + 4 : y + r + 18
   const active = selected === id
   return (
     <g role="button" tabIndex={0} aria-label={name ?? `${label}${sub ? `, ${sub}` : ''}`} aria-pressed={active} onClick={() => onSelect(id)} onKeyDown={key} className="map-node" opacity={dim ? 0.7 : 1}>
+      {title && <title>{title}</title>}
       <circle cx={x} cy={y} r={r + 6} fill="transparent" stroke={accent} className="map-node-ring" />
       <circle cx={x} cy={y} r={r} fill={active ? accent : 'var(--color-sheet)'} stroke={accent} strokeWidth="2" strokeDasharray={dim ? '4 3' : undefined} />
       {live && <circle cx={x} cy={y} r={r > 10 ? 5 : 3} fill="var(--color-run)" stroke="var(--color-sheet)" strokeWidth="1.5" />}
@@ -43,7 +46,7 @@ function Branch({ id, y, label, sub, color, leaves, live, dim, selected, onSelec
       {shown.map((leaf, i) => (
         <g key={leaf.id}>
           <path d={`M${TOOL_X} ${y}H264C229 ${y} 230 ${spread(i)} 196 ${spread(i)}H${LEAF_X}`} fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" opacity="0.62" />
-          <Node id={leaf.id} x={LEAF_X} y={spread(i)} r={8} label={cut(leaf.label, 16)} sub={cut(leaf.sub, 18)} name={`${leaf.label}, ${leaf.sub}`} accent={color} live={leaf.live} selected={selected} onSelect={onSelect} labelAt="right" />
+          <Node id={leaf.id} x={LEAF_X} y={spread(i)} r={8} label={cut(leaf.label, 16)} sub={cut(leaf.sub, 18)} name={[leaf.label, leaf.sub, leaf.note].filter(Boolean).join(', ')} title={leaf.note && `${leaf.label}: ${leaf.note}`} accent={color} live={leaf.live} selected={selected} onSelect={onSelect} labelAt="right" />
         </g>
       ))}
       {leaves.length > 4 && <text x={LEAF_X - 60} y={spread(3) + 34} fontSize="12" fill="var(--color-ink-2)">and {leaves.length - 4} more</text>}
@@ -122,6 +125,7 @@ function Panel({ id, repo, setup, map, onSelect }: { id: string; repo: Repo; set
     return (
       <>
         <h2 className="break-words text-xl font-semibold">{selected ? selected.branch || 'Detached worktree' : 'Worktrees'}</h2>
+        {selected && standing(repo.compared, selected.branch) && <p className="mt-1">{standing(repo.compared, selected.branch)}</p>}
         {selected ? <p className="mt-1 text-sm text-ink-2 [overflow-wrap:anywhere]">{selected.path}</p> : id.startsWith('wt:') && <p className="text-sm text-ink-2">This worktree is no longer listed.</p>}
         <ul className="mt-3 max-h-36 overflow-y-auto text-sm lg:max-h-none">{repo.worktrees.map((w) => (
           <li key={w.path} className="border-t border-rule py-2 [overflow-wrap:anywhere]">
@@ -215,7 +219,7 @@ export function MapView({ path, initialWorktree }: { path: string; initialWorktr
           <rect x="566" y="344" width="418" height="300" rx="18" className="map-zone" strokeDasharray="5 6" />
           <text x="586" y="376" fontSize="20" fontWeight="800" fill="var(--color-ink)">Other machines</text>
 
-          <Branch id="worktrees" y={123} color="var(--color-a1)" label="Worktrees" sub={others.length === 1 ? '1 beside main' : `${others.length} beside main`} leaves={others.map((w) => ({ id: `wt:${w.path}`, label: w.branch || 'detached', sub: w.path.split(/[\\/]/).pop() ?? '', live: false }))} selected={`wt:${repo.worktrees[0]?.path}` === selected ? 'worktrees' : selected} onSelect={setSelected} />
+          <Branch id="worktrees" y={123} color="var(--color-a1)" label="Worktrees" sub={others.length === 1 ? '1 beside main' : `${others.length} beside main`} leaves={others.map((w) => ({ id: `wt:${w.path}`, label: w.branch || 'detached', sub: w.path.split(/[\\/]/).pop() ?? '', live: false, note: standing(repo.compared, w.branch) }))} selected={`wt:${repo.worktrees[0]?.path}` === selected ? 'worktrees' : selected} onSelect={setSelected} />
           <Branch id="tool:Claude Code" y={270} color="var(--color-claude)" label="Claude Code" sub={toolSub('Claude Code')} leaves={leavesOf('Claude Code')} live={top.some((s) => s.tool === 'Claude Code' && isLive(s))} selected={selected} onSelect={setSelected} />
           <Branch id="tool:Codex" y={420} color="var(--color-a3)" label="Codex" sub={toolSub('Codex')} leaves={leavesOf('Codex')} live={top.some((s) => s.tool === 'Codex' && isLive(s))} selected={selected} onSelect={setSelected} />
           <Branch id="local" y={565} color="var(--color-a4)" label="Local models" sub="Not connected" leaves={[]} dim selected={selected} onSelect={setSelected} />

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { layout } from '../src/lanes.ts'
+import { layout, standing } from '../src/lanes.ts'
 
 const lanes = (commits: { sha: string; parents: string[] }[]) =>
   Object.fromEntries(layout(commits).placed.map((p) => [p.sha, p.lane]))
@@ -44,4 +44,10 @@ test('two open branches do not share a lane', () => {
     { sha: 'r', parents: [] },
   ])
   assert.notEqual(result.x, result.y)
+})
+
+test('a branch reads as ahead, behind or even with main', () => {
+  const compared = { base: 'main', branches: { a: { ahead: 3, behind: 2 }, b: { ahead: 1, behind: 0 }, c: { ahead: 0, behind: 4 }, d: { ahead: 0, behind: 0 } } }
+  assert.deepEqual(['a', 'b', 'c', 'd', 'main', 'origin/x'].map((b) => standing(compared, b)), ['3 commits ahead of main, 2 behind', '1 commit ahead of main', '4 commits behind main', 'even with main', '', ''])
+  assert.equal(standing(undefined, 'a'), '')
 })

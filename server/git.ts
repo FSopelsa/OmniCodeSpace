@@ -20,6 +20,9 @@ export type Commit = {
 
 export type Worktree = { path: string; branch: string }
 
+// Each local branch's commits ahead of and behind base, the repo's main or master branch.
+export type Compared = { base: string; branches: Record<string, { ahead: number; behind: number }> }
+
 export const TODO_FILE = 'TODO.md'
 
 // The sender of an order controls its branch, including any hooks folder it tracks, so the app's own git calls there run no hooks.
@@ -107,6 +110,21 @@ export async function history(path: string, count: number) {
   return (await rev(path, 'HEAD')) ? parseLog(await git(path, 'log', 'HEAD', '--branches', '--remotes', '--date-order', '-n', String(count), `--format=${LOG_FORMAT}`)) : []
 }
 
+// One for-each-ref for every branch. %(ahead-behind) needs git 2.41, so an older git gives no counts rather than an error.
+export async function compareBranches(path: string): Promise<Compared> {
+  const bases = (await git(path, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/main', 'refs/heads/master').catch(() => '')).split('\n')
+  const base = bases.includes('main') ? 'main' : bases.includes('master') ? 'master' : ''
+  const branches: Compared['branches'] = {}
+  if (!base) return { base, branches }
+  const out = await git(path, 'for-each-ref', `--format=%(refname:short)%09%(ahead-behind:refs/heads/${base})`, 'refs/heads').catch(() => '')
+  for (const line of out.split('\n')) {
+    const [name, counts = ''] = line.split('\t')
+    const [ahead, behind] = counts.split(' ').map(Number)
+    if (name && name !== base && Number.isInteger(ahead) && Number.isInteger(behind)) branches[name] = { ahead, behind }
+  }
+  return { base, branches }
+}
+
 export async function repoDetail(path: string) {
   const summary = await repoSummary(path)
   const seen = await git(path, 'for-each-ref', 'refs/omni/seen', '--format=%(refname:lstrip=3) %(objectname)')
@@ -114,6 +132,7 @@ export async function repoDetail(path: string) {
     ...summary,
     commits: await history(path, 60),
     worktrees: await worktrees(path),
+    compared: await compareBranches(path),
     seen: seen ? seen.split('\n').map((line) => { const [agent, sha] = line.split(' '); return { agent, sha } }) : [],
   }
 }
