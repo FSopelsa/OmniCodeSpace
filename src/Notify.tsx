@@ -53,7 +53,7 @@ export function NotifySwitch({ on, why, turn }: ReturnType<typeof useNotifySetti
   if (!canNotify) return null
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <label className="flex items-center gap-2 font-semibold">
+      <label className="flex items-center gap-2 font-medium">
         <input type="checkbox" role="switch" checked={on} onChange={(e) => turn(e.target.checked)} />
         Notify me
       </label>

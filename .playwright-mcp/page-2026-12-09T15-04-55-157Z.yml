@@ -1,0 +1,58 @@
+- generic [ref=e3]:
+  - banner [ref=e4]:
+    - generic [ref=e5]: OmniCodeSpace
+    - navigation "Views" [ref=e6]:
+      - button "Tracks" [ref=e7]
+      - button "Roster" [ref=e8]
+      - button "Agents" [ref=e9]
+      - button "Map" [ref=e10]
+      - button "To-do" [ref=e11]
+      - button "Data" [ref=e12]
+      - button "Explain" [active] [ref=e13]
+    - paragraph [ref=e26]:
+      - generic [ref=e27]: Plan left
+      - generic "5h resets Wed 9 Dec, 13:59. 7d resets Thu 10 Dec, 14:26" [ref=e28]:
+        - text: Codex 5h â€” Â· 7d 20%
+        - generic [ref=e29]: ", 3 hours ago"
+      - generic "5h resets Wed 9 Dec, 20:00. 7d resets Sun 13 Dec, 13:00" [ref=e30]: Claude 5h 95% Â· 7d 85%
+    - button "Start an agent" [ref=e14]
+    - generic [ref=e15]:
+      - generic [ref=e16]:
+        - switch "Notify me" [ref=e17]
+        - text: Notify me
+      - status
+    - generic [ref=e18]:
+      - text: Theme
+      - combobox "Theme" [ref=e19]:
+        - option "Day" [selected]
+        - option "Night"
+        - option "Blueprint"
+        - option "Graphite"
+        - option "AlienBlood"
+        - option "Acid Moss"
+        - option "Viridian"
+        - option "Deep Spore"
+  - generic [ref=e20]:
+    - navigation "Projects" [ref=e21]:
+      - heading "This PC" [level=2] [ref=e22]
+      - list [ref=e31]:
+        - listitem [ref=e32]:
+          - button "other-proj off" [ref=e33]:
+            - generic [ref=e34]: other-proj
+            - generic [ref=e35]: "off"
+        - listitem [ref=e36]:
+          - button "scratch-shop off" [ref=e37]:
+            - generic [ref=e38]: scratch-shop
+            - generic [ref=e39]: "off"
+      - group [ref=e23]:
+        - generic "This PC settings" [ref=e24] [cursor=pointer]
+    - navigation "Flows" [ref=e41]:
+      - heading "Flows" [level=2] [ref=e42]
+      - paragraph [ref=e43]: No flows in this project yet. A flow follows one value through the code with a few small examples.
+      - list
+      - generic [ref=e44]:
+        - generic [ref=e45]:
+          - text: What should a flow explain?
+          - textbox "What should a flow explain?" [ref=e46]:
+            - /placeholder: how ticking a to-do reaches TODO.md
+        - button "Write a flow" [disabled] [ref=e47]

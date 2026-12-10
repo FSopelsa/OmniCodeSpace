@@ -1,0 +1,20 @@
+- generic [ref=f4e3]:
+  - banner [ref=f4e4]:
+    - generic [ref=f4e5]: OmniCodeSpace
+    - navigation "Views" [ref=f4e6]:
+      - button "Tracks" [ref=f4e7]
+      - button "Roster" [ref=f4e8]
+      - button "Agents" [ref=f4e9]
+      - button "Map" [ref=f4e10]
+      - button "To-do" [ref=f4e11]
+      - button "Data" [ref=f4e12]
+      - button "Projects" [ref=f4e13]
+      - button "Explain" [ref=f4e14]
+    - generic [ref=f4e15]:
+      - button "Start an agent" [disabled] [ref=f4e16]
+      - button "Settings" [ref=f4e17]
+  - navigation "Projects" [ref=f4e19]:
+    - heading "This PC" [level=2] [ref=f4e20]
+    - list
+    - group [ref=f4e21]:
+      - generic "This PC settings" [ref=f4e22] [cursor=pointer]

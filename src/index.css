@@ -1,13 +1,15 @@
 @import "tailwindcss";
 
-/* Same enamel panel palette as docs/prototypes/shared.css. */
 @theme {
-  --color-panel: #d8dfd7;
-  --color-tile: #c5cfc6;
-  --color-sheet: #f3f5f0;
-  --color-ink: #16231d;
-  --color-ink-2: #4e5e56;
-  --color-rule: #bcc7bd;
+  --color-panel: #e9eeeb;
+  --color-tile: #dbe3de;
+  --color-sheet: #f7f9f7;
+  --color-ink: #1b2a25;
+  --color-ink-2: #4f625a;
+  --color-rule: #d3ddd7;
+  --color-accent: #1b6751;
+  --color-on-accent: #fff;
+  --color-selected: #e1eee7;
   --color-run: #1f8a55;
   --color-wait: #e0a100;
   --color-stop: #cc3322;
@@ -24,6 +26,9 @@
 /* Chart colours, checked with the dataviz palette validator against each theme's sheet colour.
    Series 1 to 3 tell things apart, "other" is the rest, and low to high is a one-hue scale for amounts. */
 :root {
+  --workspace-rail: color-mix(in srgb, var(--color-sheet) 52%, var(--color-panel));
+  --workspace-canvas: color-mix(in srgb, var(--color-sheet) 28%, var(--color-panel));
+  --control-rule: color-mix(in srgb, var(--color-rule) 67%, var(--color-ink-2));
   --chart-1: #2346c4;
   --chart-2: #c25a1c;
   --chart-3: #00897b;
@@ -32,15 +37,21 @@
   --chart-high: #104281;
 }
 
-/* Dark themes: the same tokens, redefined. Day is the @theme above. */
+/* Use each dark palette's existing signal green for interactive surfaces. */
+[data-theme]:not([data-theme="day"]) {
+  --color-accent: color-mix(in srgb, var(--color-run) 58%, var(--color-ink));
+  --color-on-accent: var(--color-sheet);
+  --color-selected: color-mix(in srgb, var(--color-accent) 15%, var(--color-sheet));
+}
+
 [data-theme="night"] {
   color-scheme: dark;
-  --color-panel: #1a241f;
-  --color-tile: #1f2b25;
-  --color-sheet: #111915;
-  --color-ink: #e3ebe2;
-  --color-ink-2: #9fb0a5;
-  --color-rule: #2f3d36;
+  --color-panel: #202a27;
+  --color-tile: #293630;
+  --color-sheet: #141d1b;
+  --color-ink: #e7efeb;
+  --color-ink-2: #a7bbb2;
+  --color-rule: #35433e;
   --color-run: #3ec27f;
   --color-wait: #f2b52e;
   --color-stop: #ff6b57;
@@ -204,10 +215,147 @@
 body {
   background: var(--color-sheet);
   color: var(--color-ink);
-  /* Faint graph-paper grid, in every theme's own ink colour. */
-  --grid: color-mix(in srgb, var(--color-ink) 5%, transparent);
-  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-  background-size: 48px 48px;
+  accent-color: var(--color-accent);
+  caret-color: var(--color-accent);
+  scrollbar-color: var(--control-rule) transparent;
+}
+
+::selection {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.workspace-button {
+  display: inline-flex;
+  min-height: 2.25rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--control-rule);
+  border-radius: 0.5rem;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.workspace-button:hover:not(:disabled) {
+  background: var(--color-panel);
+}
+
+.workspace-button:disabled {
+  opacity: 0.55;
+}
+
+.workspace-button-primary {
+  border-color: transparent;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.workspace-button-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-accent) 90%, var(--color-on-accent));
+}
+
+.workspace-mark {
+  position: relative;
+  width: 1.875rem;
+  aspect-ratio: 1;
+  flex: none;
+  border-radius: 0.5rem;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.workspace-mark::before,
+.workspace-mark::after {
+  position: absolute;
+  width: 0.75rem;
+  height: 0.5rem;
+  border-block-start: 2px solid;
+  border-radius: 2px;
+  content: "";
+}
+
+.workspace-mark::before {
+  top: 0.5625rem;
+  left: 0.5rem;
+  border-inline-end: 2px solid;
+}
+
+.workspace-mark::after {
+  right: 0.5rem;
+  bottom: 0.375rem;
+  border-inline-start: 2px solid;
+}
+
+.workspace-tab {
+  position: relative;
+  display: flex;
+  min-height: 2.625rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  border-radius: 0.375rem 0.375rem 0 0;
+  padding: 0.5rem 0.75rem;
+  color: var(--color-ink-2);
+  font-size: 0.875rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.workspace-tab:hover, .project-row:hover, .commit-row:hover {
+  background: var(--color-panel);
+  color: var(--color-ink);
+}
+
+.workspace-tab[aria-current="page"],
+.project-row[aria-current="true"],
+.commit-row[aria-pressed="true"] {
+  background: var(--color-selected);
+  color: var(--color-accent);
+}
+
+.workspace-tab[aria-current="page"]::after {
+  position: absolute;
+  inset: auto 0.625rem 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: currentColor;
+  content: "";
+}
+
+.workspace-input {
+  min-height: 2.25rem;
+  border: 1px solid var(--control-rule);
+  border-radius: 0.5rem;
+  background: var(--color-sheet);
+  padding: 0.375rem 0.625rem;
+}
+
+.workspace-input::placeholder {
+  color: var(--color-ink-2);
+}
+
+.workspace-rail {
+  background: var(--workspace-rail);
+}
+
+.tracks-canvas {
+  max-height: min(38vh, 18rem);
+  overflow: auto;
+  background: var(--workspace-canvas);
+}
+
+@media (max-width: 39.99rem) {
+  .workspace-tab {
+    min-height: 2.5rem;
+    padding-inline: 0.25rem;
+  }
+
+  .tracks-canvas {
+    max-height: 15rem;
+  }
 }
 
 .overview-surface {
@@ -336,12 +484,16 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
-.report-reader summary:focus-visible,
+summary:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid var(--color-ink);
+  outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
 
 .map-node:focus-visible {
   outline: none;
+}
+
+.tracks-canvas:focus-visible {
+  outline-offset: -2px;
 }

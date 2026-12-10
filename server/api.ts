@@ -17,7 +17,7 @@ import { createAgent, deleteAgent, findAgent, installAgent, listAgents, markDefa
 import { candidates, readBench, refresh, type Bench, type SourceData } from './benchmarks.ts'
 import { defaultWeights, rank, readWeights, saveWeights, type WeightsEntry } from './suggest.ts'
 import { defaults, readJson, setup } from './setup.ts'
-import { editProjectTodo, project, saveProject, shareProject } from './project.ts'
+import { draftProfile, editProjectTodo, project, saveProject, shareProject } from './project.ts'
 import { remotes, stack } from './stack.ts'
 import { editTodo, shareTodo, todo } from './todo.ts'
 import { listFlows, readFlow } from './flows.ts'
@@ -262,7 +262,7 @@ async function write(path: string, body: any, req: IncomingMessage) {
       // Only these fields: the rest of startRun's options are for orders, set on the server.
       const repo = await knownRepo(body.repo)
       // The page names an agent by scope, repo or plugin, and name. Only a listed agent's file is read.
-      return startRun(repo, { tool: body.tool, task: body.task, model: body.model, effort: body.effort, baseRef: body.baseRef, agent: body.agent ? await where(body.agent) : undefined, after: body.after, interactive: body.interactive === true }, self)
+      return startRun(repo, { tool: body.tool, task: body.task, model: body.model, effort: body.effort, baseRef: body.baseRef, agent: body.agent ? await where(body.agent) : undefined, after: body.after, interactive: body.interactive === true, ...(body.draftProfile === true && { onEnd: await draftProfile(repo) }) }, self)
     }
     case '/agents/save':
       return saveAgent(await where(body), body.tool, body.fields ?? {}, { create: body.create === true, stamp: String(body.stamp ?? '') })

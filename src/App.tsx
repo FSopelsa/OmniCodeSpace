@@ -46,16 +46,16 @@ function CatchUp({ repo, agent, typed, onType, data, error }: { repo: Detail; ag
   }
 
   return (
-    <section className="px-5 pt-4" aria-label="Catch up an agent">
+    <section className="border-b border-rule py-4" aria-label="Catch up an agent">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <label className="flex items-center gap-2 font-extrabold">
+        <label className="flex flex-wrap items-center gap-2 font-semibold">
           Catching up
           <input
             value={typed}
             placeholder={agent}
             list="known-agents"
             onChange={(e) => onType(e.target.value)}
-            className="w-40 rounded-sm border border-ink-2 bg-transparent px-2 py-0.5 font-normal"
+            className="workspace-input w-40 max-w-full text-sm font-normal"
           />
         </label>
         <datalist id="known-agents">{repo.seen.map((s) => <option key={s.agent} value={s.agent} />)}</datalist>
@@ -63,12 +63,12 @@ function CatchUp({ repo, agent, typed, onType, data, error }: { repo: Detail; ag
         {data && !data.seen && <span className="text-ink-2">No visit on record yet. Run <code className="font-mono text-[13px]">omni seen --agent {agent}</code> to start tracking.</span>}
         {data?.seen && (
           <span className="text-ink-2">
-            {data.commits === 0 ? 'Up to date' : `${count(data.commits)} commits and ${count(data.files)} files since ${data.seen.slice(0, 7)}`}. About {count(data.briefTokens)} tokens, against {count(data.projectTokens)} to read every tracked text file.
+            {data.commits === 0 ? 'Up to date' : `${data.commits === 1 ? '1 commit' : `${count(data.commits)} commits`} and ${data.files === 1 ? '1 file' : `${count(data.files)} files`} since ${data.seen.slice(0, 7)}`}. About {count(data.briefTokens)} tokens, against {count(data.projectTokens)} to read every tracked text file.
           </span>
         )}
         <span className="ml-auto flex gap-2">
-          <button onClick={() => setOpen(!open)} aria-expanded={open} className="rounded-sm border-[1.5px] border-ink px-3 py-1 text-sm font-semibold">{open ? 'Hide brief' : 'Show brief'}</button>
-          <button onClick={copy} disabled={!data} className="rounded-sm border-[1.5px] border-ink px-3 py-1 text-sm font-semibold">{copied ? 'Copied' : 'Copy brief'}</button>
+          <button onClick={() => setOpen(!open)} aria-expanded={open} className={button}>{open ? 'Hide brief' : 'Show brief'}</button>
+          <button onClick={copy} disabled={!data} className={button}>{copied ? 'Copied' : 'Copy brief'}</button>
         </span>
       </div>
       {open && data && <pre className="mt-3 max-h-72 overflow-auto border border-rule p-3 font-mono text-[13px] whitespace-pre-wrap">{data.text}</pre>}
@@ -154,30 +154,34 @@ function Scope({ setup }: { setup: Setup }) {
   )
 }
 
+function CommitDetails({ commit }: { commit: Commit }) {
+  return (
+    <section aria-label="Selected commit" aria-live="polite" className="mb-5 rounded-xl border border-rule bg-sheet p-4 [overflow-wrap:anywhere]">
+      <h2 className="text-lg leading-tight font-bold">{commit.subject}</h2>
+      <div className="mt-2 space-y-0.5 text-sm text-ink-2">
+        <code className="font-mono text-xs">{commit.sha.slice(0, 12)}</code>
+        <p>{commit.author}, {ago(commit.date)}</p>
+        {commit.agent && <p>Agent: {commit.agent}</p>}
+        {commit.why && <p>Why: {commit.why}</p>}
+      </div>
+    </section>
+  )
+}
+
 function Inspector({ repo, commit }: { repo: Detail; commit?: Commit }) {
   const [openId, setOpenId] = useState('')
   const { data: setup, error } = useJson<Setup>(`/api/setup?path=${encodeURIComponent(repo.path)}`)
   const sessions = repo.sessions.filter((s) => !s.parent)
   return (
-    <aside className="border-t border-rule p-5 lg:overflow-y-auto lg:border-t-0 lg:border-l">
-      {commit && (
-        <div className="mb-6">
-          <h2 className="text-xl leading-tight font-extrabold">{commit.subject}</h2>
-          <dl className="mt-2 text-ink-2">
-            <dd className="font-mono text-[13px]">{commit.sha.slice(0, 12)}</dd>
-            <dd>{commit.author}, {ago(commit.date)}</dd>
-            {commit.agent && <dd>Agent: {commit.agent}</dd>}
-            {commit.why && <dd>Why: {commit.why}</dd>}
-          </dl>
-        </div>
-      )}
+    <aside aria-label="Project activity" className="workspace-rail min-w-0 border-t border-rule p-4 [overflow-wrap:anywhere] sm:p-5 lg:overflow-y-auto lg:border-t-0 lg:border-l">
+      {commit && <div className="hidden lg:block"><CommitDetails commit={commit} /></div>}
 
-      <h2 className="font-extrabold">Sessions here</h2>
+      <h2 className="mb-3 text-lg leading-tight font-bold">Sessions here</h2>
       {sessions.length === 0 && <p className="mt-1 text-ink-2">No Claude Code or Codex session has run in this project on this PC yet.</p>}
       <ul className="mt-1">
         {sessions.slice(0, 12).map((s) => (
           <li key={s.log} className="border-t border-rule">
-            <button onClick={() => setOpenId(openId === s.log ? '' : s.log)} aria-expanded={openId === s.log} className="flex w-full items-baseline gap-2 py-2 text-left">
+            <button onClick={() => setOpenId(openId === s.log ? '' : s.log)} aria-expanded={openId === s.log} className="flex w-full items-baseline gap-2.5 py-2.5 text-left hover:text-accent">
               <Lamp state={sessionLamp(s)} label={LAMP_LABEL[sessionLamp(s)]} />
               <span className="min-w-0">
                 <span className="block truncate font-semibold">{sessionName(s)}</span>
@@ -293,48 +297,59 @@ function Placement({ path, state, onState }: { path: string; state: State; onSta
 // override is the state this page just set, shown at once instead of at the next read.
 function RepoView({ path, override, onState }: { path: string; override?: State; onState: (state: State) => void }) {
   const { data: repo, error } = useJson<Detail>(`/api/repo?path=${encodeURIComponent(path)}`, 5000)
-  const [sha, setSha] = useState<string>()
+  const [selection, selectCommit] = useState<{ sha: string; from: 'tracks' | 'history' }>()
   const [typed, setTyped] = useState('')
   const agent = typed || repo?.seen[0]?.agent || 'me'
   const { data: brief, error: briefError } = useJson<Brief>(repo ? `/api/catchup?path=${encodeURIComponent(repo.path)}&agent=${encodeURIComponent(agent)}` : null, 5000)
   if (error) return <p className="p-5">{error}</p>
   if (!repo) return <p className="p-5 text-ink-2">Reading {path}</p>
-  const commit = repo.commits.find((c) => c.sha === sha)
+  const commit = repo.commits.find((c) => c.sha === selection?.sha)
   return (
-    <div className="grid min-h-0 grid-cols-1 lg:grid-cols-[1fr_320px]">
-      <section className="min-w-0 lg:overflow-y-auto">
-        <div className="flex flex-wrap items-baseline gap-x-3 px-5 py-3">
-          <h1 className="text-xl font-extrabold">{repo.name}</h1>
-          <span className="text-ink-2">
-            {repo.branch || 'detached'}{repo.changed > 0 && `, ${repo.changed} uncommitted ${repo.changed === 1 ? 'file' : 'files'}`}
-          </span>
+    <div className="grid min-h-0 min-w-0 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_16rem] xl:grid-cols-[minmax(0,1fr)_18rem]">
+      <section className="min-w-0 px-4 pb-5 sm:px-6 lg:overflow-y-auto">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 py-5 sm:py-6">
+          <div className="min-w-0">
+            <h1 className="text-3xl leading-tight font-bold tracking-tight [overflow-wrap:anywhere]">{repo.name}</h1>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-ink-2">
+              <code className="rounded-md bg-panel px-2 py-0.5 font-mono text-xs text-ink [overflow-wrap:anywhere]">{repo.branch || 'detached'}</code>
+              {repo.changed > 0 && <span>{repo.changed} uncommitted {repo.changed === 1 ? 'file' : 'files'}</span>}
+            </div>
+          </div>
           {!STATIC && <Placement path={repo.path} state={override ?? repo.state} onState={onState} />}
         </div>
-        {repo.commits.length === 0 ? (
-          <p className="bg-panel p-5">This repo has no commits yet. Tracks appear after the first commit.</p>
-        ) : (
-          <Tracks commits={repo.commits} sessions={repo.sessions.filter((s) => !s.parent)} seen={brief?.seen || undefined} fresh={brief?.shas ?? []} selected={sha} onSelect={setSha} />
-        )}
+        <section className="overflow-hidden rounded-xl border border-rule" aria-labelledby="commit-tracks">
+          <div className="workspace-rail flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-rule px-4 py-2.5">
+            <h2 id="commit-tracks" className="font-bold">Commit tracks</h2>
+            {brief?.shas.length ? <span className="flex items-center gap-2 text-xs text-ink-2"><i className="size-3 rounded-sm border border-wait bg-since" aria-hidden="true" /> Since last visit</span> : null}
+          </div>
+          {repo.commits.length === 0 ? (
+            <p className="p-5 text-ink-2">This repo has no commits yet. Tracks appear after the first commit.</p>
+          ) : (
+            <Tracks commits={repo.commits} sessions={repo.sessions.filter((s) => !s.parent)} seen={brief?.seen || undefined} fresh={brief?.shas ?? []} selected={selection?.sha} onSelect={(sha) => selectCommit({ sha, from: 'tracks' })} />
+          )}
+        </section>
+        {commit && selection?.from === 'tracks' && <div className="mt-4 lg:hidden"><CommitDetails commit={commit} /></div>}
         {!STATIC && <CatchUp repo={repo} agent={agent} typed={typed} onType={setTyped} data={brief} error={briefError} />}
-        <table className="mx-5 my-3 w-[calc(100%-2.5rem)] border-collapse">
-          <tbody>
-            {repo.commits.slice(0, 40).map((c) => (
-              <tr key={c.sha} className={`border-t border-rule align-baseline ${c.sha === sha ? 'bg-panel' : ''}`}>
-                <td className="py-1.5 pr-3 font-mono text-[13px]">
-                  <button onClick={() => setSha(c.sha)} aria-label={`Inspect commit ${c.subject}`}>{c.sha.slice(0, 7)}</button>
-                </td>
-                <td className="py-1.5 pr-3">
-                  <span className="line-clamp-2">
-                    {c.subject}
-                    {c.refs.length > 0 && <span className="ml-2 text-sm text-ink-2">{c.refs.join(', ')}</span>}
+        {repo.commits.length > 0 && <section className="mt-5" aria-labelledby="commit-history">
+          <h2 id="commit-history" className="mb-2 text-lg font-bold">Commit history</h2>
+          <ul>
+            {repo.commits.map((c) => (
+              <li key={c.sha} className="border-t border-rule">
+                <button onClick={() => selectCommit({ sha: c.sha, from: 'history' })} aria-pressed={c.sha === selection?.sha} aria-label={`Inspect commit ${c.subject}`} className="commit-row grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 rounded-md px-2 py-2.5 text-left sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+                  <code className="font-mono text-xs">{c.sha.slice(0, 7)}</code>
+                  <span className="min-w-0">
+                    <span className="line-clamp-2 text-sm font-semibold [overflow-wrap:anywhere]">{c.subject}</span>
+                    <span className="block truncate text-xs text-ink-2" title={[c.agent || c.author, ...c.refs].join(' · ')}>
+                      {[c.agent || c.author, ...c.refs].join(' · ')}
+                    </span>
                   </span>
-                </td>
-                <td className="py-1.5 pr-3 text-ink-2">{c.agent || c.author}</td>
-                <td className="py-1.5 text-right whitespace-nowrap text-ink-2">{ago(c.date)}</td>
-              </tr>
+                  <time dateTime={c.date} className="col-start-2 text-xs whitespace-nowrap text-ink-2 sm:col-start-3">{ago(c.date)}</time>
+                </button>
+                {commit && c.sha === commit.sha && selection?.from === 'history' && <div className="pt-2 lg:hidden"><CommitDetails commit={commit} /></div>}
+              </li>
             ))}
-          </tbody>
-        </table>
+          </ul>
+        </section>}
       </section>
       <Inspector repo={repo} commit={commit} />
     </div>
@@ -351,13 +366,13 @@ function PlanLeft() {
   const now = Date.now() / 1000
   const tool = (name: string, l: Limits | null, missing: string) => (
     <span title={l ? l.windows.map((w) => `${span(w.minutes)} resets ${w.resets ? resetTime(w.resets) : 'at an unknown time'}`).join('. ') : missing}>
-      <b>{name}</b>{' '}
-      {l ? l.windows.map((w) => `${span(w.minutes)} ${w.resets && w.resets < now ? 'â€”' : `${Math.round(100 - w.used)}%`}`).join(' Â· ') : 'no reading'}
+      <span className="font-medium">{name}</span>{' '}
+      {l ? l.windows.map((w) => `${span(w.minutes)} ${w.resets && w.resets < now ? '—' : `${Math.round(100 - w.used)}%`}`).join(' · ') : 'no reading'}
       {l && now - Date.parse(l.at) / 1000 > 3600 && <span className="text-ink-2">, {ago(l.at)}</span>}
     </span>
   )
   return (
-    <p className="flex flex-wrap gap-x-3 text-sm">
+    <p className="order-last flex w-full flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums lg:order-0 lg:w-auto">
       <span className="text-ink-2">Plan left</span>
       {tool('Codex', data.codex, 'No Codex log on this PC has reported plan usage yet.')}
       {tool('Claude', data.claude, "Choose Set up Claude usage in TokenUsageTracker's options, then use Claude Code.")}
@@ -406,38 +421,49 @@ export function App() {
   }
 
   return (
-    <div className="grid min-h-screen grid-rows-[auto_1fr] lg:h-screen">
-      <header className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-rule bg-sheet px-4 py-2 sm:px-5">
-        <b className="text-lg font-extrabold tracking-tight">OmniCodeSpace</b>
-        <nav aria-label="Views" className="flex w-full flex-wrap gap-0.5 sm:w-auto sm:gap-1">
+    <div className="grid min-h-dvh grid-rows-[auto_minmax(0,1fr)] lg:h-dvh">
+      <header className="min-w-0 border-b border-rule bg-sheet">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-rule px-3 py-2 sm:gap-x-5 sm:px-5 sm:py-2.5">
+          <div className="flex shrink-0 items-center gap-2.5">
+            <span className="workspace-mark" aria-hidden="true" />
+            <b className="text-base leading-none font-extrabold tracking-tight sm:text-lg">OmniCodeSpace</b>
+          </div>
+          <PlanLeft />
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+            {waiting > 0 && <button onClick={() => setView('roster')} className={button}>Needs you · {waiting}</button>}
+            {!STATIC && <button onClick={() => onStart({})} disabled={!repos.length} className={primary}>Start an agent</button>}
+            <button popoverTarget="settings" onClick={(e) => { document.getElementById('settings')!.style.top = `${e.currentTarget.getBoundingClientRect().bottom + 6}px` }} className="min-h-9 rounded-lg px-1.5 text-sm font-semibold text-ink-2 hover:bg-panel hover:text-ink sm:px-2.5">Settings</button>
+          </div>
+        </div>
+        <nav aria-label="Views" className="grid grid-cols-4 gap-x-1 px-2 sm:flex sm:flex-wrap sm:gap-x-2 sm:px-5">
           {SHOWN.map(([key, label]) => (
             <button key={key} onClick={() => {
               if (key !== 'map') setMapWorktree(undefined)
               setView(key as keyof typeof VIEWS)
-            }} aria-current={view === key ? 'page' : undefined} className={`min-h-8 rounded-lg px-1.5 py-1 font-semibold sm:px-2.5 ${view === key ? 'bg-ink text-sheet' : 'hover:bg-panel'}`}>
-              {label}{key === 'agents' && reports > 0 && ` Â· ${reports}`}
+            }} aria-current={view === key ? 'page' : undefined} className="workspace-tab">
+              {label}
+              {key === 'agents' && reports > 0 && <span className="rounded-md bg-since px-1.5 text-xs leading-5 text-ink tabular-nums" aria-label={`${reports} reports to review`}>{reports}</span>}
             </button>
           ))}
         </nav>
-        <PlanLeft />
-        {waiting > 0 && <button onClick={() => setView('roster')} className={`${primary} ml-auto`}>Needs you Â· {waiting}</button>}
-        {!STATIC && <button onClick={() => onStart({})} disabled={!repos.length} className={`${button} ${waiting > 0 ? '' : 'ml-auto'}`}>Start an agent</button>}
-
-        <NotifySwitch {...notify} />
-        <label className="flex items-center gap-2 text-sm font-semibold">
-          Theme
-          <select
-            value={theme}
-            onChange={(e) => {
-              const picked = e.target.value as Theme
-              setTheme(picked)
-              applyTheme(picked, true)
-            }}
-            className="rounded-sm border border-ink-2 bg-sheet px-2 py-1 font-normal"
-          >
-            {Object.entries(THEMES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </select>
-        </label>
+        <div id="settings" popover="auto" className="fixed inset-auto right-3 m-0 min-w-52 gap-3 rounded-xl border border-rule bg-sheet p-4 text-ink sm:right-5 [&:popover-open]:grid">
+          <NotifySwitch {...notify} />
+          <div className="flex items-center justify-between gap-3 text-sm font-medium">
+            <label htmlFor="workspace-theme">Theme</label>
+            <select
+              id="workspace-theme"
+              value={theme}
+              onChange={(e) => {
+                const picked = e.target.value as Theme
+                setTheme(picked)
+                applyTheme(picked, true)
+              }}
+              className="workspace-input font-normal"
+            >
+              {Object.entries(THEMES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </div>
+        </div>
       </header>
       {starting && (
         <StartDialog
@@ -446,6 +472,7 @@ export function App() {
           agent={starting.agent}
           initialTask={starting.task}
           baseRef={starting.baseRef}
+          draftProfile={starting.draftProfile}
           onClose={() => onStart(undefined)}
           onStarted={(started) => {
             onStart(undefined)
@@ -454,38 +481,40 @@ export function App() {
           }}
         />
       )}
+      <main className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)]">
       {view === 'roster' ? <Roster selected={run} onSelect={setRun} onWorktree={(repo, worktree) => {
         setPath(repo)
         setMapWorktree(worktree)
         setView('map')
       }} orders={orders} /> : view === 'agents' ? <AgentsView repos={repos} waiting={reports} onStart={(agent) => onStart({ agent })} /> : (
-      <div className="grid min-h-0 min-w-0 grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)]">
-        <nav aria-label="Projects" className="min-w-0 border-b border-rule bg-sheet p-4 lg:overflow-y-auto lg:border-r lg:border-b-0">
-          <h2 className="hidden font-extrabold lg:block">This PC</h2>
-          {error && <p className="mt-2">{error}</p>}
-          {data && repos.length === 0 && <p className="mt-2 text-ink-2">No git repos in {data.roots.join(', ')}. Set OMNI_ROOTS to the folders that hold your projects.</p>}
-          {repos.length > 0 && <div className="mt-2 flex items-center gap-2 text-sm font-semibold lg:hidden">
+      <div className="grid min-h-0 min-w-0 grid-cols-1 content-start lg:grid-cols-[12.5rem_minmax(0,1fr)] lg:content-stretch xl:grid-cols-[13.5rem_minmax(0,1fr)]">
+        <nav aria-label="Projects" className="workspace-rail min-w-0 border-b border-rule px-4 py-3 lg:overflow-y-auto lg:border-r lg:border-b-0 lg:py-5">
+          <h2 className="mb-3 hidden text-sm font-bold lg:block">Projects on this PC</h2>
+          {error && <p role="status" className="text-sm [overflow-wrap:anywhere]">{error}</p>}
+          {!data && !error && <p role="status" className="text-sm text-ink-2">Reading projects…</p>}
+          {data && repos.length === 0 && <p className="text-sm text-ink-2 [overflow-wrap:anywhere]">No git repos in {data.roots.join(', ')}. Set OMNI_ROOTS to the folders that hold your projects.</p>}
+          {repos.length > 0 && <div className="flex items-center gap-2 text-sm font-semibold lg:hidden">
             <label htmlFor="active-project">Project</label>
-            <select id="active-project" className="min-w-0 flex-1 rounded-lg border border-rule bg-sheet px-2 py-1.5" value={current} onChange={(e) => pickProject(e.target.value)}>
+            <select id="active-project" className="workspace-input min-w-0 flex-1" value={current} onChange={(e) => pickProject(e.target.value)}>
               {repos.map((r) => <option key={r.path} value={r.path}>{r.name}</option>)}
             </select>
           </div>}
-          <ul className="mt-1 hidden lg:block">
+          <ul className="hidden space-y-0.5 lg:block">
             {repos.map((r) => (
               <li key={r.path}>
                 <button
                   onClick={() => pickProject(r.path)}
                   aria-current={r.path === current}
-                  className={`flex w-full items-baseline gap-2 rounded-sm px-2 py-1 text-left ${r.path === current ? 'bg-panel font-bold' : ''}`}
+                  className="project-row flex min-h-9 w-full items-center justify-between gap-2 rounded-md px-2.5 py-1 text-left text-sm font-semibold"
                 >
-                  <span className="truncate">{r.name}</span>
-                  {r.state !== 'on' && <span className="flex-none text-sm font-normal text-ink-2">{r.state}</span>}
+                  <span className="truncate" title={r.name}>{r.name}</span>
+                  {r.state !== 'on' && <span className="flex-none text-xs font-normal text-ink-2">{r.state}</span>}
                 </button>
               </li>
             ))}
           </ul>
-          {!STATIC && <details className="mt-3 border-t border-rule pt-2">
-            <summary className="cursor-pointer rounded-sm text-sm font-semibold">This PC settings</summary>
+          {!STATIC && <details className="mt-2 border-t border-rule pt-2 lg:mt-4">
+            <summary className="cursor-pointer rounded-sm py-0.5 text-sm font-medium text-ink-2 hover:text-ink">This PC settings</summary>
             <Everywhere />
           </details>}
         </nav>
@@ -498,6 +527,7 @@ export function App() {
           : <RepoView key={current} path={current} override={turned[current]} onState={(s) => setTurned((all) => ({ ...all, [current]: s }))} />}
       </div>
       )}
+      </main>
     </div>
   )
 }

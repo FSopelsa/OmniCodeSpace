@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { createAgent, deleteAgent, findAgent, installAgent, listAgents, markDefaults, saveAgent, setDefault } from '../server/agents.ts'
+import { standaloneTools } from '../src/agents.ts'
 
 const work = mkdtempSync(join(tmpdir(), 'omni-agents-'))
 const home = join(work, 'home')
@@ -52,6 +53,30 @@ test('lists every scope, and the same name twice stays two rows', async () => {
   const helper = all.find((a) => a.scope === 'plugin')
   assert.deepEqual([helper?.name, helper?.plugin, helper?.claude?.description], ['helper', 'p', 'Helps'])
   assert.deepEqual(all.filter((a) => a.scope === 'plugin').map((a) => `${a.plugin}:${a.name}`).sort(), ['cloud:planner', 'p:helper'])
+})
+
+test('workflow workers stay listed, and only standalone versions can start directly', async () => {
+  const skillHome = join(work, 'workflow-home')
+  const description = 'Read-only worker for the qt-qml-review skill. Do not invoke directly for general tasks.'
+  put(join(skillHome, '.claude', 'agents', 'qml.md'), `---\nname: qml\ndescription: ${description}\n---\nUse the supplied rules.\n`)
+  put(join(skillHome, '.codex', 'agents', 'qml.toml'), 'name = "qml"\ndescription = "Standalone review"\ndeveloper_instructions = "Review the checkout."\n')
+  const installPath = join(skillHome, 'one-shot')
+  put(join(skillHome, '.claude', 'settings.json'), { enabledPlugins: { 'one-shot-prompting@market': true } })
+  put(join(skillHome, '.claude', 'plugins', 'installed_plugins.json'), { plugins: { 'one-shot-prompting@market': [{ scope: 'user', installPath }] } })
+  put(join(installPath, 'agents', 'critic.md'), '---\nname: critic\ndescription: Integration check\n---\nRead the earlier stages.\n')
+  put(join(installPath, 'agents', 'phase-planner.md'), '---\nname: phase-planner\ndescription: Plan a phase\n---\nRead the roadmap.\n')
+
+  const agents = await listAgents([], skillHome)
+  const qml = agents.find((a) => a.scope === 'user' && a.name === 'qml')!
+  assert.match(qml.claude?.launchHint ?? '', /qt-qml-review/)
+  assert.equal(qml.claude?.instructions.trim(), 'Use the supplied rules.')
+  assert.deepEqual(standaloneTools(qml), ['Codex'])
+  await assert.rejects(setDefault({ scope: 'user', name: 'qml' }, true, '', skillHome), /qt-qml-review/)
+
+  const critic = agents.find((a) => a.plugin === 'one-shot-prompting' && a.name === 'critic')!
+  assert.match(critic.claude?.launchHint ?? '', /\/one-shot/)
+  assert.deepEqual(standaloneTools(critic), [])
+  assert.deepEqual(standaloneTools(agents.find((a) => a.plugin === 'one-shot-prompting' && a.name === 'phase-planner')!), ['Claude Code'])
 })
 
 test('set as default writes the agent setting where Claude Code reads it, and unset clears only its own value', async () => {

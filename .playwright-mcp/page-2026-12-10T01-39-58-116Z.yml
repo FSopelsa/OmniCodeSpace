@@ -1,0 +1,34 @@
+- generic [ref=e3]:
+  - banner [ref=e4]:
+    - generic [ref=e5]: OmniCodeSpace
+    - navigation "Views" [ref=e6]:
+      - button "Tracks" [ref=e7]
+      - button "Roster" [ref=e8]
+      - button "Agents" [ref=e9]
+      - button "Map" [ref=e10]
+      - button "To-do" [ref=e11]
+      - button "Data" [ref=e12]
+      - button "Projects" [ref=e13]
+      - button "Explain" [ref=e14]
+    - button "Start an agent" [disabled] [ref=e15]
+    - generic [ref=e16]:
+      - generic [ref=e17]:
+        - switch "Notify me" [ref=e18]
+        - text: Notify me
+      - status
+    - generic [ref=e19]:
+      - text: Theme
+      - combobox "Theme" [ref=e20]:
+        - option "Day"
+        - option "Night"
+        - option "Blueprint"
+        - option "Graphite"
+        - option "AlienBlood"
+        - option "Acid Moss"
+        - option "Viridian" [selected]
+        - option "Deep Spore"
+  - navigation "Projects" [ref=e22]:
+    - heading "This PC" [level=2] [ref=e23]
+    - list
+    - group [ref=e24]:
+      - generic "This PC settings" [ref=e25] [cursor=pointer]

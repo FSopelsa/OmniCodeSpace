@@ -5,9 +5,10 @@ import { layout } from './lanes.ts'
 import { HALO, sessionLamp } from './ui.tsx'
 
 const STEP = 40
-const LANE = 48
-const PAD = 48
+const LANE = 42
+const PAD = 42
 const COLORS = ['var(--color-ink)', 'var(--color-a1)', 'var(--color-a2)', 'var(--color-a3)', 'var(--color-a4)']
+const shortLabel = (label: string) => label.length > 34 ? `${label.slice(0, 33)}…` : label
 
 type Props = {
   commits: Commit[]
@@ -30,8 +31,8 @@ export function Tracks({ commits, sessions, seen, fresh, selected, onSelect }: P
   const at = new Map(placed.map((p) => [p.sha, p]))
   const px = (x: number) => PAD + x * STEP
   const py = (lane: number) => PAD + lane * LANE
-  const width = Math.max(px(placed.length) + 180, 600)
-  const height = Math.max(py(lanes) + PAD, 240)
+  const width = px(placed.length) + 255
+  const height = Math.max(py(lanes) + PAD, 216)
   const seenAt = seen ? at.get(seen) : undefined
 
   // The newest session on each branch stands at that branch's tip.
@@ -45,14 +46,16 @@ export function Tracks({ commits, sessions, seen, fresh, selected, onSelect }: P
     const p = at.get(c.sha)!
     const session = c.refs.flatMap((r) => tips.get(r) ?? [])[0]
     const name = session ? session.title || session.tool : ''
-    const room = Math.max(c.refs[0].length, name.length + 5) * 7.5
+    const ref = shortLabel(c.refs[0])
+    const caption = shortLabel(name)
+    const room = Math.max(ref.length, caption.length + 5) * 7.5
     if (px(p.x) + room > (nextStart.get(p.lane) ?? Infinity)) return []
     nextStart.set(p.lane, px(p.x) - 10)
-    return [{ c, p, session, name }]
+    return [{ c, p, session, ref, caption, name }]
   })
 
   return (
-    <div ref={box} className="overflow-x-auto bg-panel">
+    <div ref={box} className="tracks-canvas" tabIndex={0} role="region" aria-label="Scrollable commit diagram">
       <svg width="100%" height={height} style={{ minWidth: width }} role="img" aria-label={`Commit tracks, ${commits.length} recent commits across ${lanes} lanes. The same commits are listed below.`}>
         <defs>
           <pattern id="tile" width="24" height="24" patternUnits="userSpaceOnUse">
@@ -77,7 +80,7 @@ export function Tracks({ commits, sessions, seen, fresh, selected, onSelect }: P
             : e.merge
               ? `M${ax} ${ay}H${bx - rise}L${bx} ${by}`
               : `M${ax} ${ay}L${ax + rise} ${by}H${bx}`
-          return <path key={`${e.from}-${e.to}`} d={d} fill="none" strokeWidth="5" strokeLinejoin="round" stroke={COLORS[(e.merge ? a.lane : b.lane) % COLORS.length]} />
+          return <path key={`${e.from}-${e.to}`} d={d} fill="none" strokeWidth="3.5" strokeLinejoin="round" stroke={COLORS[(e.merge ? a.lane : b.lane) % COLORS.length]} />
         })}
 
         {commits.map((c) => {
@@ -86,20 +89,22 @@ export function Tracks({ commits, sessions, seen, fresh, selected, onSelect }: P
           return (
             <g key={c.sha} onClick={() => onSelect(c.sha)} className="cursor-pointer">
               <title>{`${c.sha.slice(0, 7)} ${c.subject}`}</title>
-              <circle cx={px(p.x)} cy={py(p.lane)} r={on ? 8 : 5.5} fill={on ? 'var(--color-ink)' : 'var(--color-sheet)'} stroke="var(--color-ink)" strokeWidth="2.5" />
+              <circle cx={px(p.x)} cy={py(p.lane)} r="12" fill="transparent" />
+              <circle cx={px(p.x)} cy={py(p.lane)} r={on ? 7 : 5} fill={on ? 'var(--color-accent)' : 'var(--workspace-canvas)'} stroke={on ? 'var(--color-accent)' : 'var(--color-ink)'} strokeWidth="2" />
             </g>
           )
         })}
 
-        {labels.map(({ c, p, session, name }) => {
+        {labels.map(({ c, p, session, ref, caption, name }) => {
           const lamp = session ? sessionLamp(session) : 'off'
           return (
-            <g key={c.sha} fontSize="13">
-              <text x={px(p.x)} y={py(p.lane) - 14} fill="var(--color-ink)" fontWeight="700" {...HALO}>{c.refs[0]}</text>
+            <g key={c.sha} fontSize="12">
+              <title>{[c.refs[0], name].filter(Boolean).join(' · ')}</title>
+              <text x={px(p.x)} y={py(p.lane) - 13} fill="var(--color-ink)" fontWeight="700" {...HALO}>{ref}</text>
               {session && (
                 <g>
-                  <circle cx={px(p.x) + 22} cy={py(p.lane)} r="8" fill={lamp === 'off' ? 'var(--color-sheet)' : `var(--color-${lamp})`} stroke="var(--color-ink)" strokeWidth="2.5" />
-                  <text x={px(p.x) + 36} y={py(p.lane) + 5} fill="var(--color-ink)" fontWeight="700" {...HALO}>{name}</text>
+                  <circle cx={px(p.x) + 21} cy={py(p.lane)} r="6" fill={lamp === 'off' ? 'var(--workspace-canvas)' : `var(--color-${lamp})`} stroke="var(--color-ink)" strokeWidth="2" />
+                  <text x={px(p.x) + 33} y={py(p.lane) + 4} fill="var(--color-ink)" fontWeight="650" {...HALO}>{caption}</text>
                 </g>
               )}
             </g>

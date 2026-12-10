@@ -292,6 +292,7 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
   if (agent?.scope === 'project' && agent.repo !== repo) throw new Error('That agent belongs to another project.')
   const version = agent && (await findAgent(agent, opts.home))[tool === 'Codex' ? 'codex' : 'claude']
   if (agent && !version) throw new Error(`This agent has no ${tool} version.`)
+  if (version?.launchHint) throw new Error(version.launchHint)
   // Claude Code gets the name as a command-line argument, and a name read from someone else's file could look like a flag.
   if (agent && tool === 'Claude Code' && (!NAME.test(agent.name) || (agent.scope === 'plugin' && !/^[\w][\w.-]*$/.test(agent.plugin ?? '')))) throw new Error("This agent's name has characters Omni won't pass to Claude Code. Use lowercase letters, digits, - and _.")
   if (version && !version.readable) throw new Error(`${version.file} couldn't be read, so this agent can't run.`)

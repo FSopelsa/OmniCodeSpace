@@ -45,7 +45,7 @@ export const LAMP_LABEL = { run: 'Working', wait: 'Waiting for you', off: undefi
 export const sessionName = (s: Session) => s.title || `Session ${s.id.slice(0, 8)}`
 export const modelName = (s: Pick<Session, 'model' | 'effort'>) => (s.effort ? `${s.model}, ${s.effort}` : s.model)
 
-const LAMPS = { run: 'bg-run shadow-[0_0_7px_var(--color-run)]', wait: 'bg-wait shadow-[0_0_7px_var(--color-wait)]', off: 'bg-sheet' }
+const LAMPS = { run: 'bg-run', wait: 'bg-wait', off: 'bg-sheet' }
 export function Lamp({ on, state = on ? 'run' : 'off', label }: { on?: boolean; state?: keyof typeof LAMPS; label?: string }) {
   return <i role={label ? 'img' : undefined} aria-label={label} className={`inline-block size-3 flex-none rounded-full border-2 border-ink ${LAMPS[state]}`} />
 }
@@ -90,5 +90,5 @@ export function applyTheme(theme: Theme, save = false) {
 // An outline in the page colour, so a label stays readable where a line crosses it.
 export const HALO = { stroke: 'var(--color-sheet)', strokeWidth: 4, paintOrder: 'stroke', strokeLinejoin: 'round' } as const
 
-export const button ='rounded-sm border-[1.5px] border-ink px-3 py-1 text-sm font-semibold disabled:opacity-50'
-export const primary = `${button} bg-ink text-sheet`
+export const button = 'workspace-button'
+export const primary = `${button} workspace-button-primary`

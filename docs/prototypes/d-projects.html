@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prototype D: Projects</title>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&family=Overpass+Mono&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared.css">
+<style>
+  /* Stage 1 from the "Your projects" sketch (View-ideas-). Static, mock data from this repo. Dashed outline = a reading of the sketch that isn't confirmed yet. */
+  body { font-size: 14px; }
+  nav.tabs { display: flex; gap: 4px; }
+  nav.tabs span { padding: 4px 10px; border-radius: 8px; font-weight: 600; color: var(--ink); }
+  nav.tabs span.on { background: var(--ink); color: var(--sheet); }
+  main { display: grid; grid-template-columns: 220px 1fr 340px; min-height: 0; }
+  .center { padding: 16px 20px; display: grid; grid-template-rows: auto auto 1fr; gap: 12px; min-height: 0; overflow: hidden; }
+  .card { border: 1.5px solid var(--ink); border-radius: 3px; background: var(--sheet); padding: 10px 12px; }
+  .card h2 { display: flex; align-items: center; gap: 8px; }
+  .card h2 .right { margin-left: auto; font-weight: 400; font-size: 13px; color: var(--ink-2); }
+  .guess { outline: 2px dashed var(--wait); outline-offset: 3px; }
+  .top { display: flex; align-items: center; gap: 12px; }
+  .chip { border: 1.5px solid var(--ink); border-radius: 10px; padding: 0 8px; font-size: 13px; font-weight: 700; }
+  .pager { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .pager .rank { font-weight: 700; }
+  .idea dl { display: grid; grid-template-columns: 1.3fr 1.3fr 1fr; gap: 6px 22px; margin-top: 6px; }
+  .idea dt { font-weight: 700; }
+  .idea dd { margin: 0; color: var(--ink-2); }
+  .lower { display: grid; grid-template-columns: 250px 1fr; gap: 12px; min-height: 0; }
+  .tree { border-right: 0; padding: 10px 12px; }
+  .tree ul { list-style: none; padding-left: 14px; margin: 0; }
+  .tree > ul { padding-left: 0; margin-top: 6px; }
+  .tree li { line-height: 1.55; white-space: nowrap; }
+  .tree .dir::before { content: "▾ "; color: var(--ink-2); }
+  .tree .shut::before { content: "▸ "; }
+  .tree .n { color: var(--ink-2); font-size: 12px; }
+  .tree .new { color: var(--run); font-weight: 700; }
+  .work { display: grid; grid-template-rows: auto 1fr; gap: 12px; min-height: 0; }
+  .create .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .input { flex: 1; border: 1.5px solid var(--ink-2); border-radius: 3px; padding: 5px 8px; color: var(--ink-2); }
+  .select { border: 1.5px solid var(--ink-2); border-radius: 3px; padding: 4px 8px; white-space: nowrap; }
+  .select::after { content: "  ▾"; }
+  .box { display: inline-block; width: 14px; height: 14px; border: 1.5px solid var(--ink); border-radius: 2px; vertical-align: -2px; margin-right: 4px; text-align: center; line-height: 11px; font-size: 12px; }
+  .lanes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; min-height: 0; }
+  .lane { border-top: 6px solid var(--ink); padding-top: 6px; min-width: 0; }
+  .lane h2 { font-size: 13px; }
+  .lane .src { font-size: 12px; color: var(--ink-2); margin-bottom: 4px; }
+  .lane h4 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-2); margin: 8px 0 2px; }
+  .item { border-bottom: 1px solid var(--rule); padding: 4px 0; font-size: 13px; line-height: 1.3; display: flex; gap: 6px; }
+  .item.open { background: var(--panel); margin: 0 -6px; padding: 4px 6px; font-weight: 700; box-shadow: inset 3px 0 var(--ink); }
+  .item.done { color: var(--ink-2); text-decoration: line-through; }
+  .item .who { margin-left: auto; flex: none; }
+  .inspect h2 { margin-top: 16px; }
+  .inspect h3 { font-size: 18px; }
+  .desc { border: 1.5px solid var(--ink-2); border-radius: 3px; padding: 6px 8px; margin-top: 6px; color: var(--ink); line-height: 1.35; }
+  .pick { display: grid; grid-template-columns: 70px 1fr; gap: 6px 8px; align-items: center; margin-top: 8px; }
+  .menu { border: 1.5px solid var(--ink); border-top: 0; margin-top: -6px; grid-column: 2; background: var(--sheet); }
+  .menu p { padding: 2px 8px; font-size: 13px; }
+  .menu p.on { background: var(--ink); color: var(--sheet); }
+  .menu .later { color: var(--ink-2); }
+  .note { font-size: 12px; color: var(--ink-2); margin-top: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <b>OmniCodeSpace</b>
+  <nav class="tabs"><span>Tracks</span><span>Roster</span><span>Agents</span><span>Map</span><span>To-do</span><span>Data</span><span class="on">Projects</span><span>Explain</span></nav>
+  <span>Prototype D: one project's idea, structure and task lists. Mock data.</span>
+  <button class="push">Start an agent</button>
+</header>
+<main>
+  <nav class="tree" aria-label="Projects">
+    <h2>Projects ▾</h2>
+    <p class="on">OmniCodeSpace <span class="count">#1</span></p>
+    <p>TokenUsageTracker <span class="count">#2</span></p>
+    <p>US-mobile <span class="count">#3</span></p>
+    <p>ponytail <span class="count">#4</span></p>
+    <p>Poklone</p>
+    <p>JPA</p>
+  </nav>
+
+  <section class="center">
+    <div class="top">
+      <h3>OmniCodeSpace</h3>
+      <span class="chip">Early</span>
+      <span class="dim">last commit 047ca73, 2 h ago · 1 agent working</span>
+      <div class="pager guess" title="Reading: steps through your projects in rank order">
+        <button>‹</button><span class="rank">#1 of 6</span><span class="dim">next: TokenUsageTracker</span><button>›</button>
+      </div>
+    </div>
+
+    <div class="card idea">
+      <h2>Idea <span class="right">.omni/project.md, committed · edited 3 days ago</span>
+        <button>Edit</button><button class="go guess" title="Sketch: AI generate? Drafts the idea, the structure notes and suggested tasks">Draft with an agent</button></h2>
+      <dl>
+        <dt>Summary</dt><dt>USP</dt><dt>Status</dt>
+        <dd>A local workspace for coding agents and the people running them, with git as the shared memory.</dd>
+        <dd>Every coding agent on one track: Claude Code, Codex, cloud agents and you, joined through git. No accounts, telemetry or cloud service.</dd>
+        <dd>Early. 6 views and a terminal view built; a read-only copy on GitHub Pages. Next up: check an interactive Codex run.</dd>
+      </dl>
+    </div>
+
+    <div class="lower">
+      <div class="card tree">
+        <h2>Structure <span class="right">from git, live</span></h2>
+        <ul>
+          <li class="dir">OmniCodeSpace</li>
+          <li><ul>
+            <li class="dir shut">agents <span class="n">5</span></li>
+            <li class="dir shut">docs <span class="n">12</span></li>
+            <li class="dir shut">scripts <span class="n">3</span></li>
+            <li class="dir">server <span class="n">23</span></li>
+            <li><ul>
+              <li>api.ts</li><li>git.ts</li><li>orders.ts</li><li>runs.ts</li><li>todo.ts</li><li class="dim">… 18 more</li>
+            </ul></li>
+            <li class="dir">src <span class="n">29</span></li>
+            <li><ul>
+              <li>App.tsx</li><li>Map.tsx</li><li>Todo.tsx</li><li class="new">Projects.tsx <span class="n">new on a branch</span></li><li class="dim">… 25 more</li>
+            </ul></li>
+            <li class="dir shut">test <span class="n">31</span></li>
+            <li>AGENTS.md</li><li>README.md</li><li>TODO.md</li>
+          </ul></li>
+        </ul>
+      </div>
+
+      <div class="work">
+        <div class="card create">
+          <h2>Create a task</h2>
+          <div class="row">
+            <span class="input">Show ahead/behind main when hovering a branch in Tracks</span>
+            <button class="go">Add</button>
+          </div>
+          <div class="row">
+            <span class="dim">Save to</span>
+            <span class="select">General list · TODO.md on main</span>
+            <span class="dim">or a branch: codex/config-and-setup, claude/desktop-notifications…</span>
+            <span class="guess" title="Sketch says ORDERED; meaning not confirmed"><span class="box"></span>Ordered</span>
+          </div>
+        </div>
+
+        <div class="lanes">
+          <div class="lane">
+            <h2>General</h2>
+            <p class="src">TODO.md on main · 31 open</p>
+            <h4>Runs</h4>
+            <div class="item"><span class="box"></span>Save run records for repos whose .git is a file</div>
+            <div class="item"><span class="box"></span>Check new run ids against saved ones</div>
+            <h4>Notifications</h4>
+            <div class="item open"><span class="box"></span>Select the Claude Code chat in Roster when its notification is clicked</div>
+            <div class="item"><span class="box"></span>Verify a Windows desktop toast after granting permission</div>
+            <h4>Ideas</h4>
+            <div class="item"><span class="box"></span>Research 3D map view: solar system</div>
+          </div>
+          <div class="lane" style="border-color: var(--a2)">
+            <h2>codex/config-and-setup</h2>
+            <p class="src">its TODO.md · 2 not on main</p>
+            <div class="item done"><span class="box">✓</span>Honour CLAUDE_CONFIG_DIR in sessions.ts</div>
+            <div class="item done"><span class="box">✓</span>Deduplicate Codex user skills</div>
+            <div class="item"><span class="box"></span>Agents: use CLAUDE_CONFIG_DIR in everywhere.ts tests<span class="lamp run who" title="Codex is working on it"></span></div>
+          </div>
+          <div class="lane" style="border-color: var(--a3)">
+            <h2>claude/desktop-notifications</h2>
+            <p class="src">origin only · 1 not on main</p>
+            <div class="item"><span class="box"></span>Open the run when its toast is clicked<span class="lamp wait who" title="Waiting for you"></span></div>
+          </div>
+          <div class="lane" style="border-color: var(--a1)">
+            <h2>Suggested</h2>
+            <p class="src">drafted by an agent · not saved yet</p>
+            <div class="item"><span class="box">+</span>Cache each order's signature check by commit</div>
+            <div class="item"><span class="box">+</span>Tests: removing an order run's folder</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="inspect">
+    <p class="dim">Task · TODO.md on main, line 27</p>
+    <h3>Select the Claude Code chat in Roster when its notification is clicked</h3>
+    <h2>Task description</h2>
+    <div class="desc">Clicking a chat's toast opens Roster but selects nothing. Select that chat's row, as a run's toast already does.</div>
+    <h2>Give the agent</h2>
+    <p class="guess" style="margin-top:6px"><span class="box">✓</span>vars &nbsp; <span class="box"></span>params &nbsp; <span class="box"></span>env</p>
+    <p class="note">Sketch: vars, params, env. Meaning not confirmed.</p>
+    <h2>Assign to agent</h2>
+    <div class="pick">
+      <span>Role</span><span class="select">implementer</span>
+      <span></span>
+      <div class="menu">
+        <p class="later">researcher · new</p>
+        <p>reviewer</p>
+        <p class="later">planner · new</p>
+        <p class="on">implementer</p>
+        <p>bug-fixer</p><p>test-writer</p><p>docs-writer</p>
+      </div>
+      <span>Model</span><span class="select">Opus 5.5 · Claude Code</span>
+      <span>Effort</span><span class="select">high</span>
+    </div>
+    <p style="margin-top:10px"><span class="box"></span>Interactive: open it in a terminal you can type into</p>
+    <div class="actions"><button class="go">Go</button><button>Send as an order</button></div>
+    <p class="note">Go opens Start an agent with this task, on its own branch. The item is ticked when that branch merges.</p>
+  </aside>
+</main>
+</body>
+</html>

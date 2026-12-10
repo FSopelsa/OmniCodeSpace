@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { git } from '../server/git.ts'
-import { editProjectTodo, project, projectList, saveProject } from '../server/project.ts'
+import { draftProfile, editProjectTodo, project, projectList, saveProject } from '../server/project.ts'
 
 Object.assign(process.env, { GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com' })
 const root = mkdtempSync(join(tmpdir(), 'omni-project-'))
@@ -62,4 +62,42 @@ test('branch lane shows changed occurrences from a linked worktree', async () =>
   await editProjectTodo(root, { branch: lane.ref, revision: lane.revision, op: 'add', text: 'Later', section: 0 })
   assert.match(readFileSync(join(branch, 'TODO.md'), 'utf8'), /Later/)
   assert.doesNotMatch(readFileSync(join(root, 'TODO.md'), 'utf8'), /Later/)
+})
+
+test('a drafted profile is copied from the run worktree unless the checkout changed or the agent left it alone', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'omni-draft-'))
+  const worktree = `${repo}-run`
+  after(() => { rmSync(repo, { recursive: true, force: true }); rmSync(worktree, { recursive: true, force: true }) })
+  await git(repo, 'init', '-q', '-b', 'main')
+  mkdirSync(join(repo, '.omni'))
+  writeFileSync(join(repo, '.omni/project.md'), '---\ntitle: "Old"\n---\n\n## Summary\nOld summary\n')
+  await git(repo, 'add', '.')
+  await git(repo, 'commit', '-q', '-m', 'Initial')
+  const base = await git(repo, 'rev-parse', 'HEAD')
+  await git(repo, 'worktree', 'add', '-q', '-b', 'omni/draft', worktree)
+  const run = { status: 'finished', worktree, base }
+  const draft = '---\ntitle: "Shop"\nsubtitle: "Sells things"\nstatus: "Early"\n---\n\n## Summary\nA small shop.\n\n## USP\nFast.\n\n## More information\n- [README](README.md): setup\n\n## Key files\n- `src/app.ts`: entry point\n'
+
+  // Left alone by the agent: the checkout's unsaved edit stays.
+  writeFileSync(join(repo, '.omni/project.md'), '---\ntitle: "Mine"\n---\n')
+  await (await draftProfile(repo))(run)
+  assert.equal((await project(repo)).title, 'Mine')
+
+  // Drafted: the fields land in the checkout.
+  const end = await draftProfile(repo)
+  writeFileSync(join(worktree, '.omni/project.md'), draft)
+  await end({ ...run, status: 'failed' })
+  assert.equal((await project(repo)).title, 'Mine')
+  await end(run)
+  const view = await project(repo)
+  assert.deepEqual([view.title, view.subtitle, view.status, view.summary, view.usp, view.more, view.files], ['Shop', 'Sells things', 'Early', 'A small shop.', 'Fast.', '- [README](README.md): setup', '- `src/app.ts`: entry point'])
+  // A save that leaves the extra sections out keeps them.
+  await saveProject(repo, { title: 'Shop', subtitle: '', status: 'Active', summary: 'A small shop.', usp: 'Fast.', revision: view.revision })
+  assert.equal((await project(repo)).files, '- `src/app.ts`: entry point')
+
+  // Edited in the checkout during the run: nothing is overwritten and the error says where the draft is.
+  const stale = await draftProfile(repo)
+  writeFileSync(join(repo, '.omni/project.md'), '---\ntitle: "Edited"\n---\n')
+  await assert.rejects(stale(run), /stays in the run's folder: Project profile changed/)
+  assert.equal((await project(repo)).title, 'Edited')
 })

@@ -1,0 +1,535 @@
+- generic [ref=f4e3]:
+  - banner [ref=f4e4]:
+    - generic [ref=f4e5]: OmniCodeSpace
+    - navigation "Views" [ref=f4e6]:
+      - button "Tracks" [ref=f4e7]
+      - button "Roster" [ref=f4e8]
+      - button "Agents · 4" [ref=f4e28]
+      - button "Map" [ref=f4e10]
+      - button "To-do" [ref=f4e11]
+      - button "Data" [ref=f4e12]
+      - button "Projects" [ref=f4e13]
+      - button "Explain" [ref=f4e14]
+    - paragraph [ref=f4e24]:
+      - generic [ref=f4e25]: Plan left
+      - generic "5h resets Thu 10 Dec, 04:11. 7d resets Thu 10 Dec, 14:26" [ref=f4e26]: Codex 5h 71% · 7d 13%
+      - generic "5h resets Thu 10 Dec, 03:40. 7d resets Sun 13 Dec, 13:00" [ref=f4e27]: Claude 5h 67% · 7d 80%
+    - generic [ref=f4e15]:
+      - button "Start an agent" [ref=f4e16]
+      - button "Settings" [active] [ref=f4e17]
+    - generic [ref=f4e29]:
+      - generic [ref=f4e30]:
+        - generic [ref=f4e31]:
+          - switch "Notify me" [ref=f4e32]
+          - text: Notify me
+        - status
+      - generic [ref=f4e33]:
+        - text: Theme
+        - combobox "Theme" [ref=f4e34]:
+          - option "Day" [selected]
+          - option "Night"
+          - option "Blueprint"
+          - option "Graphite"
+          - option "AlienBlood"
+          - option "Acid Moss"
+          - option "Viridian"
+          - option "Deep Spore"
+  - generic [ref=f4e18]:
+    - navigation "Projects" [ref=f4e19]:
+      - heading "This PC" [level=2] [ref=f4e20]
+      - list [ref=f4e35]:
+        - listitem [ref=f4e36]:
+          - button "OmniCodeSpace" [ref=f4e37]
+        - listitem [ref=f4e39]:
+          - button "TokenUsageTracker" [ref=f4e40]
+        - listitem [ref=f4e42]:
+          - button "US" [ref=f4e43]
+        - listitem [ref=f4e45]:
+          - button "Spring.AI-workshop" [ref=f4e46]
+        - listitem [ref=f4e48]:
+          - button "PromptEngineering off" [ref=f4e49]:
+            - generic [ref=f4e50]: PromptEngineering
+            - generic [ref=f4e51]: "off"
+        - listitem [ref=f4e52]:
+          - button "ProjectTest.3-FlightReservation off" [ref=f4e53]:
+            - generic [ref=f4e54]: ProjectTest.3-FlightReservation
+            - generic [ref=f4e55]: "off"
+        - listitem [ref=f4e56]:
+          - button "Interactive Store - JS Workshop off" [ref=f4e57]:
+            - generic [ref=f4e58]: Interactive Store - JS Workshop
+            - generic [ref=f4e59]: "off"
+        - listitem [ref=f4e60]:
+          - button "ProjectTest-Subscription-Platform off" [ref=f4e61]:
+            - generic [ref=f4e62]: ProjectTest-Subscription-Platform
+            - generic [ref=f4e63]: "off"
+        - listitem [ref=f4e64]:
+          - button "springboot-jpa off" [ref=f4e65]:
+            - generic [ref=f4e66]: springboot-jpa
+            - generic [ref=f4e67]: "off"
+        - listitem [ref=f4e68]:
+          - button "Project-test-1 off" [ref=f4e69]:
+            - generic [ref=f4e70]: Project-test-1
+            - generic [ref=f4e71]: "off"
+        - listitem [ref=f4e72]:
+          - button "Shipping-Cost-Calculator off" [ref=f4e73]:
+            - generic [ref=f4e74]: Shipping-Cost-Calculator
+            - generic [ref=f4e75]: "off"
+        - listitem [ref=f4e76]:
+          - button "Exceptions_&_NIO off" [ref=f4e77]:
+            - generic [ref=f4e78]: Exceptions_&_NIO
+            - generic [ref=f4e79]: "off"
+        - listitem [ref=f4e80]:
+          - button "Exceptions_Workshop off" [ref=f4e81]:
+            - generic [ref=f4e82]: Exceptions_Workshop
+            - generic [ref=f4e83]: "off"
+      - group [ref=f4e21]:
+        - generic "This PC settings" [ref=f4e22] [cursor=pointer]
+    - generic [ref=f4e84]:
+      - generic [ref=f4e85]:
+        - generic [ref=f4e86]:
+          - heading "OmniCodeSpace" [level=1] [ref=f4e87]
+          - generic [ref=f4e88]: main, 38 uncommitted files
+          - button "Turn off" [ref=f4e90]
+        - img "Commit tracks, 60 recent commits across 6 lanes. The same commits are listed below." [ref=f4e92]:
+          - 'generic "2a4a136 Draft .omni/project.md with a project title, optional subtitle, status, Summary and USP. Add suggested tasks under ## Suggested in TODO.md. Review the existing project first." [ref=f4e117] [cursor=pointer]'
+          - generic "903117d Update .omni/project.md" [ref=f4e119] [cursor=pointer]
+          - generic "5cce578 Say which pushes wait for approval" [ref=f4e121] [cursor=pointer]
+          - generic "72beaee Draft the project profile and suggested tasks" [ref=f4e123] [cursor=pointer]
+          - generic "320389a Draft the project profile and suggest tasks" [ref=f4e125] [cursor=pointer]
+          - generic "ac7f7e9 Merge the Explain divergence marks" [ref=f4e127] [cursor=pointer]
+          - generic "18e7bcf Mark every point where another example leaves the shown one" [ref=f4e129] [cursor=pointer]
+          - generic "4610e83 Merge Your Projects and Explain Code" [ref=f4e131] [cursor=pointer]
+          - generic "1ac7ae7 Add the Explain Code view" [ref=f4e133] [cursor=pointer]
+          - generic "a3a739c Add the Your Projects view" [ref=f4e135] [cursor=pointer]
+          - generic "f933155 Prefill the shared Start an agent dialog" [ref=f4e137] [cursor=pointer]
+          - generic "c7cc591 Merge remote-tracking branch 'origin/codex/config-and-setup'" [ref=f4e139] [cursor=pointer]
+          - generic "c298f21 Update TODO.md" [ref=f4e141] [cursor=pointer]
+          - generic "f06d6ac List node-pty only under optionalDependencies" [ref=f4e143] [cursor=pointer]
+          - generic "8454017 Fix final review findings for the terminal view" [ref=f4e145] [cursor=pointer]
+          - generic "8127759 Let keyboard users leave the terminal with Esc then Tab" [ref=f4e147] [cursor=pointer]
+          - generic "e1deb12 Show interactive runs as a terminal in a resizable panel" [ref=f4e149] [cursor=pointer]
+          - generic "93ea997 Attach to a terminal without doubling or losing output" [ref=f4e151] [cursor=pointer]
+          - 'generic "886a5ab Expose the terminal over HTTP: stream, type, resize" [ref=f4e153] [cursor=pointer]'
+          - generic "63325e6 Run an agent in a terminal from startRun" [ref=f4e155] [cursor=pointer]
+          - generic "69ae4d5 Keep the last screen after exit and stop killing recycled pids" [ref=f4e157] [cursor=pointer]
+          - generic "618d7ca Add a pty with a server-side screen for interactive runs" [ref=f4e159] [cursor=pointer]
+          - generic "6c135e8 Add terminal view dependencies and record the Windows gate check" [ref=f4e161] [cursor=pointer]
+          - generic "ffa3955 Plan the terminal view for interactive runs" [ref=f4e163] [cursor=pointer]
+          - generic "1c59b6b Merge remote-tracking branch 'origin/codex/config-and-setup' into fel/static-pages" [ref=f4e165] [cursor=pointer]
+          - generic "98c91e7 Merge remote-tracking branch 'origin/claude/desktop-notifications' into fel/static-pages" [ref=f4e167] [cursor=pointer]
+          - generic "5c69698 Merge remote-tracking branch 'origin/main' into fel/static-pages" [ref=f4e169] [cursor=pointer]
+          - generic "d3d7264 Merge remote-tracking branch 'origin/fel/feature/ModelSuggestions' into fel/static-pages" [ref=f4e171] [cursor=pointer]
+          - generic "ec0c837 Merge remote-tracking branch 'origin/fel/feature/AgentsPage' into fel/static-pages" [ref=f4e173] [cursor=pointer]
+          - generic "0289f43 Add a read-only GitHub Pages copy of Tracks, Map, To-do and Data" [ref=f4e175] [cursor=pointer]
+          - generic "047ca73 Track projectmem issues 0001-0005" [ref=f4e177] [cursor=pointer]
+          - generic "2cae115 Honor Claude config overrides and keep Setup available" [ref=f4e179] [cursor=pointer]
+          - generic "f5bebb1 Confirm before removing a run folder" [ref=f4e181] [cursor=pointer]
+          - generic "05ed851 Add opt-in desktop notifications" [ref=f4e183] [cursor=pointer]
+          - generic "ee0b494 Fix worktree collisions and share dashboard helpers" [ref=f4e185] [cursor=pointer]
+          - generic "2d5e20f Updated plan and TODO" [ref=f4e187] [cursor=pointer]
+          - generic "ac44660 Update TODO.md" [ref=f4e189] [cursor=pointer]
+          - generic "c3be32e Update TODO.md" [ref=f4e191] [cursor=pointer]
+          - 'generic "1939ac3 Merge pull request #11 from FSopelsa/fel/feature/ModelSuggestions" [ref=f4e193] [cursor=pointer]'
+          - 'generic "93b84f1 Merge pull request #10 from FSopelsa/fel/feature/AgentsPage" [ref=f4e195] [cursor=pointer]'
+          - 'generic "b1f65aa Merge pull request #9 from FSopelsa/prel/run-usage-report-reader" [ref=f4e197] [cursor=pointer]'
+          - generic "8cbd2b3 Track projectmem current issue" [ref=f4e199] [cursor=pointer]
+          - generic "ba98ef1 Add local screenshots" [ref=f4e201] [cursor=pointer]
+          - generic "f3b587a Add local screenshots and tool state" [ref=f4e203] [cursor=pointer]
+          - 'generic "704f4fc Plan: Herdr not needed for now, keep the terminal view" [ref=f4e205] [cursor=pointer]'
+          - 'generic "463a823 Plan: desktop notifications when an agent needs you" [ref=f4e207] [cursor=pointer]'
+          - 'generic "92b2efc Merge pull request #8 from FSopelsa/claude/herdr-plan-notes" [ref=f4e209] [cursor=pointer]'
+          - 'generic "1864f56 Merge pull request #7 from FSopelsa/fel/feature/ModelSuggestions" [ref=f4e211] [cursor=pointer]'
+          - 'generic "a6d7cd2 Merge pull request #6 from FSopelsa/fel/feature/AgentsPage" [ref=f4e213] [cursor=pointer]'
+          - 'generic "50c1733 Merge pull request #5 from FSopelsa/prel/run-usage-report-reader" [ref=f4e215] [cursor=pointer]'
+          - generic "1ca6faa Record Model Suggestions verification issues" [ref=f4e217] [cursor=pointer]
+          - generic "e6f1883 Archive the Agents Page wireframes" [ref=f4e219] [cursor=pointer]
+          - generic "5db8e06 Record resolved project issues" [ref=f4e221] [cursor=pointer]
+          - generic "835c8e8 Add run usage and a focused report reader" [ref=f4e223] [cursor=pointer]
+          - generic "c677dda Merge Roster and Map updates into main" [ref=f4e225] [cursor=pointer]
+          - generic "cb9f8f2 Improve Roster and Map for active chats" [ref=f4e227] [cursor=pointer]
+          - 'generic "2455786 Plan: terminal view in the page for runs Omni starts" [ref=f4e229] [cursor=pointer]'
+          - 'generic "1c1261c Plan: use Herdr alongside Omni, build only the glue" [ref=f4e231] [cursor=pointer]'
+          - generic "10c69c2 Merge remote-tracking branch 'origin/fel/feature/AgentsPage'" [ref=f4e233] [cursor=pointer]
+          - generic "6bb5f22 Add AlienBlood and three related dark themes" [ref=f4e235] [cursor=pointer]
+          - generic [ref=f4e237]:
+            - generic [ref=f4e238]: origin/omni/draft-omni-project-md-with-a-pro-01bd31
+            - generic [ref=f4e239]: Claude Code
+          - generic [ref=f4e242]:
+            - generic [ref=f4e243]: main
+            - generic [ref=f4e244]: Claude Code
+          - generic [ref=f4e247]:
+            - generic [ref=f4e248]: omni/draft-omni-project-md-with-a-pro-eb8546
+            - generic [ref=f4e249]: Claude Code
+          - generic [ref=f4e252]: fel/explain-view
+          - generic [ref=f4e254]: origin/fel/projects-view
+          - generic [ref=f4e256]: origin/fel/static-pages
+          - generic [ref=f4e258]: origin/codex/run-folder-confirmation
+          - generic [ref=f4e260]: origin/fel/feature/ModelSuggestions
+          - generic [ref=f4e262]: origin/fel/feature/AgentsPage
+          - generic [ref=f4e264]: origin/claude/desktop-notifications
+          - generic [ref=f4e266]: origin/prel/custumization
+        - region "Catch up an agent" [ref=f4e268]:
+          - generic [ref=f4e269]:
+            - generic [ref=f4e270]:
+              - text: Catching up
+              - combobox "Catching up" [ref=f4e271]
+            - generic [ref=f4e272]: 1 commit and 1 file since ac7f7e9. About 440 tokens, against 307,358 to read every tracked text file.
+            - generic [ref=f4e273]:
+              - button "Show brief" [ref=f4e274]
+              - button "Copy brief" [ref=f4e275]
+        - table [ref=f4e276]:
+          - rowgroup [ref=f4e277]:
+            - row [ref=f4e278]:
+              - cell [ref=f4e279]:
+                - 'button "Inspect commit Draft .omni/project.md with a project title, optional subtitle, status, Summary and USP. Add suggested tasks under ## Suggested in TODO.md. Review the existing project first." [ref=f4e280]': 2a4a136
+              - 'cell "Draft .omni/project.md with a project title, optional subtitle, status, Summary and USP. Add suggested tasks under ## Suggested in TODO.md. Review the existing project first.origin/omni/draft-omni-project-md-with-a-pro-01bd31, omni/draft-omni-project-md-with-a-pro-01bd31" [ref=f4e281]'
+              - cell "Claude Code, committed from OmniCodeSpace" [ref=f4e283]
+              - cell "40 minutes ago" [ref=f4e284]
+            - row [ref=f4e285]:
+              - cell [ref=f4e286]:
+                - button "Inspect commit Update .omni/project.md" [ref=f4e287]: 903117d
+              - cell "Update .omni/project.mdmain, origin/main, origin/HEAD" [ref=f4e288]
+              - cell "FSopelsa" [ref=f4e290]
+              - cell "43 minutes ago" [ref=f4e291]
+            - row [ref=f4e292]:
+              - cell [ref=f4e293]:
+                - button "Inspect commit Say which pushes wait for approval" [ref=f4e294]: 5cce578
+              - cell "Say which pushes wait for approvalomni/draft-omni-project-md-with-a-pro-eb8546" [ref=f4e295]
+              - cell "Claude Code" [ref=f4e297]
+              - cell "4 hours ago" [ref=f4e298]
+            - row [ref=f4e299]:
+              - cell [ref=f4e300]:
+                - button "Inspect commit Draft the project profile and suggested tasks" [ref=f4e301]: 72beaee
+              - cell "Draft the project profile and suggested tasks" [ref=f4e302]
+              - cell "Claude Code" [ref=f4e304]
+              - cell "4 hours ago" [ref=f4e305]
+            - row [ref=f4e306]:
+              - cell [ref=f4e307]:
+                - button "Inspect commit Draft the project profile and suggest tasks" [ref=f4e308]: 320389a
+              - cell "Draft the project profile and suggest tasks" [ref=f4e309]
+              - cell "Claude Sonnet 5.5" [ref=f4e311]
+              - cell "4 hours ago" [ref=f4e312]
+            - row [ref=f4e313]:
+              - cell [ref=f4e314]:
+                - button "Inspect commit Merge the Explain divergence marks" [ref=f4e315]: ac7f7e9
+              - cell "Merge the Explain divergence marksomni/review-the-project-first-then-wr-b3ca88, omni/draft-omni-project-md-with-a-pro-aeb166" [ref=f4e316]
+              - cell "Claude Opus 5.5" [ref=f4e318]
+              - cell "4 hours ago" [ref=f4e319]
+            - row [ref=f4e320]:
+              - cell [ref=f4e321]:
+                - button "Inspect commit Mark every point where another example leaves the shown one" [ref=f4e322]: 18e7bcf
+              - cell "Mark every point where another example leaves the shown onefel/explain-view" [ref=f4e323]
+              - cell "Claude Opus 5.5" [ref=f4e325]
+              - cell "9 hours ago" [ref=f4e326]
+            - row [ref=f4e327]:
+              - cell [ref=f4e328]:
+                - button "Inspect commit Merge Your Projects and Explain Code" [ref=f4e329]: "4610e83"
+              - cell "Merge Your Projects and Explain Code" [ref=f4e330]
+              - cell "Codex" [ref=f4e332]
+              - cell "11 hours ago" [ref=f4e333]
+            - row [ref=f4e334]:
+              - cell [ref=f4e335]:
+                - button "Inspect commit Add the Explain Code view" [ref=f4e336]: 1ac7ae7
+              - cell "Add the Explain Code vieworigin/fel/explain-view" [ref=f4e337]
+              - cell "Claude Code (implementation), Codex (integration)" [ref=f4e339]
+              - cell "11 hours ago" [ref=f4e340]
+            - row [ref=f4e341]:
+              - cell [ref=f4e342]:
+                - button "Inspect commit Add the Your Projects view" [ref=f4e343]: a3a739c
+              - cell "Add the Your Projects vieworigin/fel/projects-view, fel/projects-view" [ref=f4e344]
+              - cell "Codex" [ref=f4e346]
+              - cell "18 hours ago" [ref=f4e347]
+            - row [ref=f4e348]:
+              - cell [ref=f4e349]:
+                - button "Inspect commit Prefill the shared Start an agent dialog" [ref=f4e350]: f933155
+              - cell "Prefill the shared Start an agent dialog" [ref=f4e351]
+              - cell "Codex" [ref=f4e353]
+              - cell "2 days ago" [ref=f4e354]
+            - row [ref=f4e355]:
+              - cell [ref=f4e356]:
+                - button "Inspect commit Merge remote-tracking branch 'origin/codex/config-and-setup'" [ref=f4e357]: c7cc591
+              - cell "Merge remote-tracking branch 'origin/codex/config-and-setup'" [ref=f4e358]
+              - cell "FSopelsa" [ref=f4e360]
+              - cell "2 days ago" [ref=f4e361]
+            - row [ref=f4e362]:
+              - cell [ref=f4e363]:
+                - button "Inspect commit Update TODO.md" [ref=f4e364]: c298f21
+              - cell "Update TODO.mdorigin/codex/config-and-setup, codex/config-and-setup" [ref=f4e365]
+              - cell "FSopelsa" [ref=f4e367]
+              - cell "2 days ago" [ref=f4e368]
+            - row [ref=f4e369]:
+              - cell [ref=f4e370]:
+                - button "Inspect commit List node-pty only under optionalDependencies" [ref=f4e371]: f06d6ac
+              - cell "List node-pty only under optionalDependenciesorigin/fel/terminal-view" [ref=f4e372]
+              - cell "Claude Sonnet 5.5" [ref=f4e374]
+              - cell "3 days ago" [ref=f4e375]
+            - row [ref=f4e376]:
+              - cell [ref=f4e377]:
+                - button "Inspect commit Fix final review findings for the terminal view" [ref=f4e378]: "8454017"
+              - cell "Fix final review findings for the terminal view" [ref=f4e379]
+              - cell "Claude Sonnet 5.5" [ref=f4e381]
+              - cell "3 days ago" [ref=f4e382]
+            - row [ref=f4e383]:
+              - cell [ref=f4e384]:
+                - button "Inspect commit Let keyboard users leave the terminal with Esc then Tab" [ref=f4e385]: "8127759"
+              - cell "Let keyboard users leave the terminal with Esc then Tab" [ref=f4e386]
+              - cell "Claude Code, implementer" [ref=f4e388]
+              - cell "3 days ago" [ref=f4e389]
+            - row [ref=f4e390]:
+              - cell [ref=f4e391]:
+                - button "Inspect commit Show interactive runs as a terminal in a resizable panel" [ref=f4e392]: e1deb12
+              - cell "Show interactive runs as a terminal in a resizable panel" [ref=f4e393]
+              - cell "Claude Code, implementer" [ref=f4e395]
+              - cell "3 days ago" [ref=f4e396]
+            - row [ref=f4e397]:
+              - cell [ref=f4e398]:
+                - button "Inspect commit Attach to a terminal without doubling or losing output" [ref=f4e399]: 93ea997
+              - cell "Attach to a terminal without doubling or losing output" [ref=f4e400]
+              - cell "Claude Code, implementer" [ref=f4e402]
+              - cell "3 days ago" [ref=f4e403]
+            - row [ref=f4e404]:
+              - cell [ref=f4e405]:
+                - 'button "Inspect commit Expose the terminal over HTTP: stream, type, resize" [ref=f4e406]': 886a5ab
+              - 'cell "Expose the terminal over HTTP: stream, type, resize" [ref=f4e407]'
+              - cell "Claude Code, implementer" [ref=f4e409]
+              - cell "3 days ago" [ref=f4e410]
+            - row [ref=f4e411]:
+              - cell [ref=f4e412]:
+                - button "Inspect commit Run an agent in a terminal from startRun" [ref=f4e413]: "63325e6"
+              - cell "Run an agent in a terminal from startRun" [ref=f4e414]
+              - cell "Claude Code, implementer" [ref=f4e416]
+              - cell "3 days ago" [ref=f4e417]
+            - row [ref=f4e418]:
+              - cell [ref=f4e419]:
+                - button "Inspect commit Keep the last screen after exit and stop killing recycled pids" [ref=f4e420]: 69ae4d5
+              - cell "Keep the last screen after exit and stop killing recycled pids" [ref=f4e421]
+              - cell "Claude Sonnet 5.5" [ref=f4e423]
+              - cell "3 days ago" [ref=f4e424]
+            - row [ref=f4e425]:
+              - cell [ref=f4e426]:
+                - button "Inspect commit Add a pty with a server-side screen for interactive runs" [ref=f4e427]: 618d7ca
+              - cell "Add a pty with a server-side screen for interactive runs" [ref=f4e428]
+              - cell "Claude Sonnet 5.5" [ref=f4e430]
+              - cell "3 days ago" [ref=f4e431]
+            - row [ref=f4e432]:
+              - cell [ref=f4e433]:
+                - button "Inspect commit Add terminal view dependencies and record the Windows gate check" [ref=f4e434]: 6c135e8
+              - cell "Add terminal view dependencies and record the Windows gate check" [ref=f4e435]
+              - cell "Claude Code, implementer" [ref=f4e437]
+              - cell "3 days ago" [ref=f4e438]
+            - row [ref=f4e439]:
+              - cell [ref=f4e440]:
+                - button "Inspect commit Plan the terminal view for interactive runs" [ref=f4e441]: ffa3955
+              - cell "Plan the terminal view for interactive runs" [ref=f4e442]
+              - cell "Claude Sonnet 5.5" [ref=f4e444]
+              - cell "3 days ago" [ref=f4e445]
+            - row [ref=f4e446]:
+              - cell [ref=f4e447]:
+                - button "Inspect commit Merge remote-tracking branch 'origin/codex/config-and-setup' into fel/static-pages" [ref=f4e448]: 1c59b6b
+              - cell "Merge remote-tracking branch 'origin/codex/config-and-setup' into fel/static-pagesorigin/fel/static-pages" [ref=f4e449]
+              - cell "FSopelsa" [ref=f4e451]
+              - cell "5 days ago" [ref=f4e452]
+            - row [ref=f4e453]:
+              - cell [ref=f4e454]:
+                - button "Inspect commit Merge remote-tracking branch 'origin/claude/desktop-notifications' into fel/static-pages" [ref=f4e455]: 98c91e7
+              - cell "Merge remote-tracking branch 'origin/claude/desktop-notifications' into fel/static-pages" [ref=f4e456]
+              - cell "FSopelsa" [ref=f4e458]
+              - cell "5 days ago" [ref=f4e459]
+            - row [ref=f4e460]:
+              - cell [ref=f4e461]:
+                - button "Inspect commit Merge remote-tracking branch 'origin/main' into fel/static-pages" [ref=f4e462]: 5c69698
+              - cell "Merge remote-tracking branch 'origin/main' into fel/static-pages" [ref=f4e463]
+              - cell "FSopelsa" [ref=f4e465]
+              - cell "5 days ago" [ref=f4e466]
+            - row [ref=f4e467]:
+              - cell [ref=f4e468]:
+                - button "Inspect commit Merge remote-tracking branch 'origin/fel/feature/ModelSuggestions' into fel/static-pages" [ref=f4e469]: d3d7264
+              - cell "Merge remote-tracking branch 'origin/fel/feature/ModelSuggestions' into fel/static-pages" [ref=f4e470]
+              - cell "FSopelsa" [ref=f4e472]
+              - cell "5 days ago" [ref=f4e473]
+            - row [ref=f4e474]:
+              - cell [ref=f4e475]:
+                - button "Inspect commit Merge remote-tracking branch 'origin/fel/feature/AgentsPage' into fel/static-pages" [ref=f4e476]: ec0c837
+              - cell "Merge remote-tracking branch 'origin/fel/feature/AgentsPage' into fel/static-pages" [ref=f4e477]
+              - cell "FSopelsa" [ref=f4e479]
+              - cell "5 days ago" [ref=f4e480]
+            - row [ref=f4e481]:
+              - cell [ref=f4e482]:
+                - button "Inspect commit Add a read-only GitHub Pages copy of Tracks, Map, To-do and Data" [ref=f4e483]: 0289f43
+              - cell "Add a read-only GitHub Pages copy of Tracks, Map, To-do and Data" [ref=f4e484]
+              - cell "Claude Sonnet 5.5" [ref=f4e486]
+              - cell "5 days ago" [ref=f4e487]
+            - row [ref=f4e488]:
+              - cell [ref=f4e489]:
+                - button "Inspect commit Track projectmem issues 0001-0005" [ref=f4e490]: 047ca73
+              - cell "Track projectmem issues 0001-0005" [ref=f4e491]
+              - cell "Claude Opus 5.5" [ref=f4e493]
+              - cell "5 days ago" [ref=f4e494]
+            - row [ref=f4e495]:
+              - cell [ref=f4e496]:
+                - button "Inspect commit Honor Claude config overrides and keep Setup available" [ref=f4e497]: 2cae115
+              - cell "Honor Claude config overrides and keep Setup available" [ref=f4e498]
+              - cell "Codex" [ref=f4e500]
+              - cell "6 days ago" [ref=f4e501]
+            - row [ref=f4e502]:
+              - cell [ref=f4e503]:
+                - button "Inspect commit Confirm before removing a run folder" [ref=f4e504]: f5bebb1
+              - cell "Confirm before removing a run folderorigin/codex/run-folder-confirmation, codex/run-folder-confirmation" [ref=f4e505]
+              - cell "Codex" [ref=f4e507]
+              - cell "6 days ago" [ref=f4e508]
+            - row [ref=f4e509]:
+              - cell [ref=f4e510]:
+                - button "Inspect commit Add opt-in desktop notifications" [ref=f4e511]: 05ed851
+              - cell "Add opt-in desktop notifications" [ref=f4e512]
+              - cell "Codex" [ref=f4e514]
+              - cell "6 days ago" [ref=f4e515]
+            - row [ref=f4e516]:
+              - cell [ref=f4e517]:
+                - button "Inspect commit Fix worktree collisions and share dashboard helpers" [ref=f4e518]: ee0b494
+              - cell "Fix worktree collisions and share dashboard helpers" [ref=f4e519]
+              - cell "Codex" [ref=f4e521]
+              - cell "6 days ago" [ref=f4e522]
+            - row [ref=f4e523]:
+              - cell [ref=f4e524]:
+                - button "Inspect commit Updated plan and TODO" [ref=f4e525]: 2d5e20f
+              - cell "Updated plan and TODO" [ref=f4e526]
+              - cell "FSopelsa" [ref=f4e528]
+              - cell "7 days ago" [ref=f4e529]
+            - row [ref=f4e530]:
+              - cell [ref=f4e531]:
+                - button "Inspect commit Update TODO.md" [ref=f4e532]: ac44660
+              - cell "Update TODO.md" [ref=f4e533]
+              - cell "FSopelsa" [ref=f4e535]
+              - cell "7 days ago" [ref=f4e536]
+            - row [ref=f4e537]:
+              - cell [ref=f4e538]:
+                - button "Inspect commit Update TODO.md" [ref=f4e539]: c3be32e
+              - cell "Update TODO.md" [ref=f4e540]
+              - cell "FSopelsa" [ref=f4e542]
+              - cell "7 days ago" [ref=f4e543]
+            - row [ref=f4e544]:
+              - cell [ref=f4e545]:
+                - 'button "Inspect commit Merge pull request #11 from FSopelsa/fel/feature/ModelSuggestions" [ref=f4e546]': 1939ac3
+              - 'cell "Merge pull request #11 from FSopelsa/fel/feature/ModelSuggestions" [ref=f4e547]'
+              - cell "Felix S. N." [ref=f4e549]
+              - cell "7 days ago" [ref=f4e550]
+            - row [ref=f4e551]:
+              - cell [ref=f4e552]:
+                - 'button "Inspect commit Merge pull request #10 from FSopelsa/fel/feature/AgentsPage" [ref=f4e553]': 93b84f1
+              - 'cell "Merge pull request #10 from FSopelsa/fel/feature/AgentsPage" [ref=f4e554]'
+              - cell "Felix S. N." [ref=f4e556]
+              - cell "7 days ago" [ref=f4e557]
+      - complementary [ref=f4e558]:
+        - heading "Sessions here" [level=2] [ref=f4e559]
+        - list [ref=f4e560]:
+          - listitem [ref=f4e561]:
+            - button "Working Session 5fe2ba5c Claude Code, this minute" [ref=f4e562]:
+              - img "Working" [ref=f4e563]
+              - generic [ref=f4e564]:
+                - generic [ref=f4e565]: Session 5fe2ba5c
+                - generic [ref=f4e566]: Claude Code, this minute
+          - listitem [ref=f4e567]:
+            - button "Session ffe1db31 Claude Code, 32 minutes ago" [ref=f4e568]:
+              - generic [ref=f4e570]:
+                - generic [ref=f4e571]: Session ffe1db31
+                - generic [ref=f4e572]: Claude Code, 32 minutes ago
+          - listitem [ref=f4e573]:
+            - button "Divide plan between agents Codex, 55 minutes ago" [ref=f4e681]:
+              - generic [ref=f4e576]:
+                - generic [ref=f4e577]: Divide plan between agents
+                - generic [ref=f4e578]: Codex, 55 minutes ago
+          - listitem [ref=f4e579]:
+            - button "Waiting for you Session bca1ef1d Claude Code, 2 hours ago" [ref=f4e580]:
+              - img "Waiting for you" [ref=f4e581]
+              - generic [ref=f4e582]:
+                - generic [ref=f4e583]: Session bca1ef1d
+                - generic [ref=f4e584]: Claude Code, 2 hours ago
+          - listitem [ref=f4e585]:
+            - button "Session 0d3c3a1f Claude Code, 4 hours ago" [ref=f4e586]:
+              - generic [ref=f4e588]:
+                - generic [ref=f4e589]: Session 0d3c3a1f
+                - generic [ref=f4e590]: Claude Code, 4 hours ago
+          - listitem [ref=f4e591]:
+            - button "Session e89df52d Claude Code, 4 hours ago" [ref=f4e592]:
+              - generic [ref=f4e594]:
+                - generic [ref=f4e595]: Session e89df52d
+                - generic [ref=f4e596]: Claude Code, 4 hours ago
+          - listitem [ref=f4e597]:
+            - button "Waiting for you Session 1a22399c Claude Code, 9 hours ago" [ref=f4e598]:
+              - img "Waiting for you" [ref=f4e599]
+              - generic [ref=f4e600]:
+                - generic [ref=f4e601]: Session 1a22399c
+                - generic [ref=f4e602]: Claude Code, 9 hours ago
+          - listitem [ref=f4e603]:
+            - button "Divide plan between agents Codex as worker, 2 days ago" [ref=f4e604]:
+              - generic [ref=f4e606]:
+                - generic [ref=f4e607]: Divide plan between agents
+                - generic [ref=f4e608]: Codex as worker, 2 days ago
+          - listitem [ref=f4e609]:
+            - button "Divide plan between agents Codex as worker, 2 days ago" [ref=f4e610]:
+              - generic [ref=f4e612]:
+                - generic [ref=f4e613]: Divide plan between agents
+                - generic [ref=f4e614]: Codex as worker, 2 days ago
+          - listitem [ref=f4e615]:
+            - button "Divide plan between agents Codex as worker, 2 days ago" [ref=f4e616]:
+              - generic [ref=f4e618]:
+                - generic [ref=f4e619]: Divide plan between agents
+                - generic [ref=f4e620]: Codex as worker, 2 days ago
+          - listitem [ref=f4e621]:
+            - button "Waiting for you Session 123ff6bc Claude Code, 2 days ago" [ref=f4e622]:
+              - img "Waiting for you" [ref=f4e623]
+              - generic [ref=f4e624]:
+                - generic [ref=f4e625]: Session 123ff6bc
+                - generic [ref=f4e626]: Claude Code, 2 days ago
+          - listitem [ref=f4e627]:
+            - button "Review OmniCodeSpace handoff Codex, 6 days ago" [ref=f4e628]:
+              - generic [ref=f4e630]:
+                - generic [ref=f4e631]: Review OmniCodeSpace handoff
+                - generic [ref=f4e632]: Codex, 6 days ago
+        - heading "Agents" [level=2] [ref=f4e633]
+        - list [ref=f4e634]:
+          - listitem [ref=f4e635]:
+            - button "worker Built in, no definition file, 3 runs here" [ref=f4e636]:
+              - generic [ref=f4e638]:
+                - generic [ref=f4e639]: worker
+                - generic [ref=f4e640]: Built in, no definition file, 3 runs here
+        - paragraph [ref=f4e641]: And 42 more from your user settings and plugins, not used here.
+        - heading "What agents can touch here" [level=2] [ref=f4e642]
+        - heading "Claude Code" [level=3] [ref=f4e643]
+        - generic [ref=f4e644]:
+          - generic [ref=f4e645]:
+            - term [ref=f4e646]: From user settings
+            - definition [ref=f4e647]: "Allowed without asking: mcp__codegraph__*, Bash(rtk *), mcp__context-mode__ctx_search, mcp__context-mode__ctx_execute, mcp__context-mode__ctx_execute_file, mcp__context-mode__ctx_batch_execute, mcp__context-mode__ctx_batch, mcp__context-mode__ctx_index, mcp__context-mode__ctx_fetch_and_index, mcp__projectmem__log_issue, mcp__projectmem__record_attempt, mcp__projectmem__record_fix, mcp__projectmem__add_decision, mcp__projectmem__add_note, PowerShell(Get-ChildItem *), PowerShell(Select-String *), PowerShell(Get-Content *), PowerShell(Test-Path *), PowerShell(Get-Command *), mcp__Claude_Browser__find, mcp__Claude_Browser__get_page_text, mcp__plugin_playwright_playwright__browser_snapshot, mcp__codegraph__codegraph_explore, Bash, Bash(cd*)"
+          - group [ref=f4e648]:
+            - generic "56 MCP servers" [ref=f4e649] [cursor=pointer]
+          - group [ref=f4e650]:
+            - generic "237 skills" [ref=f4e651] [cursor=pointer]
+          - group [ref=f4e652]:
+            - generic "58 plugins" [ref=f4e653] [cursor=pointer]
+        - heading "Codex" [level=3] [ref=f4e654]
+        - generic [ref=f4e655]:
+          - definition [ref=f4e656]: "Sandbox: workspace-write"
+          - definition [ref=f4e657]: "Asks for approval: on-request"
+          - definition [ref=f4e658]: "Network inside the sandbox: on"
+          - definition [ref=f4e659]: "This project: trusted"
+        - generic [ref=f4e660]:
+          - group [ref=f4e661]:
+            - generic "9 MCP servers" [ref=f4e662] [cursor=pointer]
+          - group [ref=f4e663]:
+            - generic "7 skills" [ref=f4e664] [cursor=pointer]
+          - group [ref=f4e665]:
+            - generic "13 plugins" [ref=f4e666] [cursor=pointer]
+        - paragraph [ref=f4e667]: Read from each tool's settings files, including managed settings. Connectors added in claude.ai, the managed-settings.d folder and registry policies aren't included.
+        - heading "What agents read here" [level=2] [ref=f4e668]
+        - list [ref=f4e669]:
+          - listitem [ref=f4e670]: AGENTS.md
+          - listitem [ref=f4e671]: CLAUDE.md
+        - heading "Worktrees" [level=2] [ref=f4e672]
+        - list [ref=f4e673]:
+          - listitem [ref=f4e674]: "main: C:/Users/F/IdeaProjects/OmniCodeSpace"
+          - listitem [ref=f4e675]: "fel/explain-view: C:/Users/F/IdeaProjects/OmniCodeSpace/.worktrees/explain-view"
+          - listitem [ref=f4e676]: "fel/projects-view: C:/Users/F/IdeaProjects/OmniCodeSpace/.worktrees/projects-view"
+          - listitem [ref=f4e677]: "omni/draft-omni-project-md-with-a-pro-01bd31: C:/Users/F/IdeaProjects/OmniCodeSpace.worktrees/draft-omni-project-md-with-a-pro-01bd31"
+          - listitem [ref=f4e678]: "omni/draft-omni-project-md-with-a-pro-aeb166: C:/Users/F/IdeaProjects/OmniCodeSpace.worktrees/draft-omni-project-md-with-a-pro-aeb166"
+          - listitem [ref=f4e679]: "omni/draft-omni-project-md-with-a-pro-eb8546: C:/Users/F/IdeaProjects/OmniCodeSpace.worktrees/draft-omni-project-md-with-a-pro-eb8546"
+          - listitem [ref=f4e680]: "omni/review-the-project-first-then-wr-b3ca88: C:/Users/F/IdeaProjects/OmniCodeSpace.worktrees/review-the-project-first-then-wr-b3ca88"

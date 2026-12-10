@@ -5,7 +5,7 @@ import type { Rating } from '../server/ratings.ts'
 import type { Line, Run, Tool } from '../server/runs.ts'
 import type { PlanUsage } from '../server/used.ts'
 import { OUTCOME_ASK } from '../server/outcome.ts'
-import { SCOPE, fullName, keyOf, toolOf, versionOf, whereOf } from './agents.ts'
+import { SCOPE, TOOLS, fullName, keyOf, standaloneTools, toolOf, versionOf, whereOf } from './agents.ts'
 import { RunReportReader } from './ReportReader.tsx'
 import { PANEL_DEFAULT, PANEL_MIN } from './panel-width.ts'
 import { confirmRunRemoval } from './run-actions.ts'
@@ -13,7 +13,7 @@ import { RunTerminal } from './Terminal.tsx'
 import { Lamp, ago, button, clock, modelName, post, primary, useJson } from './ui.tsx'
 
 type Repo = { name: string; path: string }
-export type StartRequest = { repo?: string; task?: string; agent?: Where; baseRef?: string }
+export type StartRequest = { repo?: string; task?: string; agent?: Where; baseRef?: string; draftProfile?: true }
 type Review = { commits: string[]; uncommitted: string[]; diff: string; merge: { into: string; conflicts: string[] } | null; findings: string }
 
 const STATUS: Record<Run['status'], string> = { running: 'Working', waiting: 'Waiting for you', finished: 'Finished', failed: 'Failed', stopped: 'Stopped' }
@@ -21,7 +21,7 @@ const lampOf = (run: Run) => (run.status === 'waiting' ? 'wait' : run.status ===
 const code = 'font-mono text-[13px]'
 
 // With an order, the project and the task come from the order. With after, the run carries on in that run's folder.
-export function StartDialog({ repos, current, order, after, agent, initialTask = '', baseRef, onClose, onStarted }: { repos: Repo[]; current?: string; order?: Order; after?: Run; agent?: Where; initialTask?: string; baseRef?: string; onClose: () => void; onStarted: (run: Run) => void }) {
+export function StartDialog({ repos, current, order, after, agent, initialTask = '', baseRef, draftProfile, onClose, onStarted }: { repos: Repo[]; current?: string; order?: Order; after?: Run; agent?: Where; initialTask?: string; baseRef?: string; draftProfile?: true; onClose: () => void; onStarted: (run: Run) => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const [repo, setRepo] = useState(order?.repo ?? after?.repo ?? current ?? repos[0]?.path ?? '')
   // A fix starts with Claude Code, not the reviewer's tool: the bug fixer commits, and Codex can't.
@@ -36,14 +36,20 @@ export function StartDialog({ repos, current, order, after, agent, initialTask =
   // Another project's agents can't run here.
   const agents = all.filter((a) => a.scope !== 'project' || a.repo === repo)
   const chosen = agents.find((a) => keyOf(a) === picked)
+  const selectedVersion = chosen && versionOf(chosen, tool)
+  const allowedTools = chosen ? standaloneTools(chosen) : TOOLS
+  const blocked = Boolean(picked && (!chosen || !allowedTools.includes(tool)))
   // An agent suggests a tool and model. They fill the fields, which you can still change.
   // Its model replaces the old one, so a model never outlives the agent or tool it belongs to.
   const pick = (key: string) => {
     setPicked(key)
     const a = agents.find((x) => keyOf(x) === key)
     if (a?.scope === 'built-in' && a.name === 'researcher') setInteractive(false)
-    if (a) setTool(toolOf(a))
-    setModel(a ? (versionOf(a, toolOf(a))?.model ?? '') : '')
+    const preferred = a && toolOf(a)
+    const available = a ? standaloneTools(a) : []
+    const suggested = preferred && available.includes(preferred) ? preferred : available[0]
+    if (suggested) setTool(suggested)
+    setModel(a && suggested ? (versionOf(a, suggested)?.model ?? '') : '')
   }
   // Model names belong to one tool, such as sonnet to Claude Code, so a new tool starts from the agent's model for it, or the default.
   const switchTool = (t: Tool) => (setTool(t), setModel(chosen ? (versionOf(chosen, t)?.model ?? '') : ''))
@@ -62,10 +68,11 @@ export function StartDialog({ repos, current, order, after, agent, initialTask =
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (blocked) return
     setBusy(true)
     setError('')
     try {
-      onStarted(await (order ? post<Run>('/api/orders/run', { repo, branch: order.branch, sha: order.sha, tool, model }) : post<Run>('/api/runs', { repo, tool, model, effort, task, agent: chosen && whereOf(chosen), after: after?.id, interactive, baseRef })))
+      onStarted(await (order ? post<Run>('/api/orders/run', { repo, branch: order.branch, sha: order.sha, tool, model }) : post<Run>('/api/runs', { repo, tool, model, effort, task, agent: chosen && whereOf(chosen), after: after?.id, interactive, baseRef, draftProfile })))
     } catch (err) {
       setError((err as Error).message)
       setBusy(false)
@@ -73,87 +80,94 @@ export function StartDialog({ repos, current, order, after, agent, initialTask =
   }
 
   return (
-    <dialog ref={ref} onClose={onClose} aria-labelledby="start-title" className="m-auto w-[min(640px,calc(100%-2rem))] border-2 border-ink bg-sheet p-5 text-ink backdrop:bg-black/45">
-      <form onSubmit={submit} className="grid gap-3">
-        <h2 id="start-title" className="text-xl font-extrabold">{order ? 'Run this order' : after ? 'Fix these findings' : 'Start an agent'}</h2>
-        {order ? (
-          <p><span className="font-semibold">Project</span> {order.project}, from {order.author}</p>
-        ) : after ? (
-          <p><span className="font-semibold">Project</span> {after.project}</p>
-        ) : (
-          <label className="grid gap-1 font-semibold">
-            Project
-            <select value={repo} disabled={Boolean(baseRef)} onChange={(e) => (setRepo(e.target.value), setPicked(''))} className="rounded-sm border border-ink-2 bg-transparent px-2 py-1 font-normal">
-              {repos.map((r) => <option key={r.path} value={r.path}>{r.name}</option>)}
-            </select>
-          </label>
-        )}
-        {!order && (
-          <label className="grid gap-1 font-semibold">
-            Agent <span className="text-sm font-normal text-ink-2">The instructions, tools and model the run works with. Pick none to give it the task alone.</span>
-            <select value={picked} onChange={(e) => pick(e.target.value)} className="rounded-sm border border-ink-2 bg-transparent px-2 py-1 font-normal">
-              <option value="">None</option>
-              {agents.map((a) => <option key={keyOf(a)} value={keyOf(a)}>{fullName(a)}, {SCOPE[a.scope]} ({[a.claude && 'Claude Code', a.codex && 'Codex'].filter(Boolean).join(', ')})</option>)}
-            </select>
-            {chosen && <span className="text-sm font-normal text-ink-2">{versionOf(chosen, tool)?.description ?? `This agent has no ${tool} version. Pick the other tool.`}</span>}
-          </label>
-        )}
-        <fieldset className="flex flex-wrap gap-4">
-          <legend className="mb-1 font-semibold">Tool</legend>
-          {(['Claude Code', 'Codex'] as const).map((t) => (
-            <label key={t} className="flex items-center gap-1.5">
-              <input type="radio" name="tool" value={t} checked={tool === t} onChange={() => switchTool(t)} /> {t}
-            </label>
-          ))}
-        </fieldset>
-        <label className="grid gap-1 font-semibold">
-          Model <span className="text-sm font-normal text-ink-2">Leave empty for the tool's default, or write one such as sonnet, haiku or gpt-6.1-terra.</span>
-          <input value={model} onChange={(e) => setModel(e.target.value)} className="rounded-sm border border-ink-2 bg-transparent px-2 py-1 font-normal" />
-        </label>
-        {!order && <label className="grid gap-1 font-semibold">Effort
-          <select value={effort} onChange={(e) => setEffort(e.target.value)} className="rounded-sm border border-ink-2 bg-transparent px-2 py-1 font-normal">
-            <option value="">Agent or tool default</option>
-            {['low', 'medium', 'high', 'xhigh', 'max'].map((value) => <option key={value} value={value}>{value}</option>)}
-          </select>
-        </label>}
-        {order ? (
-          <div className="grid gap-1">
-            <p className="font-semibold">The order, as its sender wrote it</p>
-            <pre className="max-h-72 overflow-auto border border-rule p-2 font-mono text-[13px] whitespace-pre-wrap">{order.text}</pre>
-          </div>
-        ) : (
-          <label className="grid gap-1 font-semibold">
-            Task
-            <textarea required value={task} onChange={(e) => setTask(e.target.value)} rows={5} className="rounded-sm border border-ink-2 bg-transparent px-2 py-1 font-normal" />
-          </label>
-        )}
-        {!order && (
-          <label className="flex items-center gap-1.5 font-semibold">
-            <input type="checkbox" checked={interactive} disabled={chosen?.scope === 'built-in' && chosen.name === 'researcher'} onChange={(e) => setInteractive(e.target.checked)} /> Interactive: you type to the agent in a terminal
-          </label>
-        )}
-        <div className="bg-panel p-3 text-sm">
-          <p className="font-semibold">What happens</p>
+    <dialog ref={ref} onClose={onClose} aria-labelledby="start-title" className="m-auto max-h-none w-[min(40rem,calc(100%-1.5rem))] max-w-none overflow-hidden rounded-xl border border-rule bg-sheet text-ink backdrop:bg-black/55">
+      <form onSubmit={submit} className="grid max-h-[calc(100dvh-1.5rem)] grid-rows-[auto_minmax(0,1fr)_auto]">
+        <h2 id="start-title" className="border-b border-rule px-4 py-3 text-xl font-bold sm:px-6 sm:py-4">{order ? 'Run this order' : after ? 'Fix these findings' : 'Start an agent'}</h2>
+        <div className="grid min-w-0 gap-3 overflow-y-auto p-4 sm:px-6">
           {order ? (
-            <p>The agent works on the order's own branch, <span className={code}>{order.branch}</span>, in a new folder beside the project: <span className={code}>{name}.worktrees</span>. Your own checkout isn't touched.</p>
+            <p><span className="font-semibold">Project</span> {order.project}, from {order.author}</p>
           ) : after ? (
-            <p>The agent carries on in the earlier run's folder and branch, <span className={code}>{after.branch}</span>, with that run's changes still there. Review then shows both runs' changes together. Your own checkout isn't touched.</p>
+            <p><span className="font-semibold">Project</span> {after.project}</p>
           ) : (
-            <p>A new branch, <span className={code}>omni/…</span>, starts from {name}'s current commit, in a new folder beside it: <span className={code}>{name}.worktrees</span>. Your own checkout isn't touched.</p>
+            <label className="grid gap-1 font-semibold">
+              Project
+              <select value={repo} disabled={Boolean(baseRef)} onChange={(e) => (setRepo(e.target.value), setPicked(''))} className="workspace-input min-w-0 font-normal">
+                {repos.map((r) => <option key={r.path} value={r.path}>{r.name}</option>)}
+              </select>
+            </label>
           )}
-          {order?.ask ? (
-            <p className="mt-1">This is a question, so {tool} can only read: it works in {order.ask}'s own checkout{tool === 'Claude Code' ? ' with just its Read, Grep and Glob tools' : ', in its read-only sandbox, which can also read outside the project'}. Its answer becomes report.md on the order's branch.</p>
-          ) : tool === 'Claude Code' ? (
-            <p className="mt-1">Claude Code edits and commits there without asking. Other commands follow your Claude Code permission rules, and any they don't allow are refused. A push waits for your click here.</p>
+          {!order && (
+            <label className="grid gap-1 font-semibold">
+              Agent <span className="text-sm font-normal text-ink-2">The instructions, tools and model the run works with. Pick none to give it the task alone.</span>
+              <select value={picked} onChange={(e) => pick(e.target.value)} className="workspace-input min-w-0 font-normal">
+                <option value="">None</option>
+                {agents.map((a) => {
+                  const tools = standaloneTools(a)
+                  return tools.length || keyOf(a) === picked ? <option key={keyOf(a)} value={keyOf(a)}>{fullName(a)}, {SCOPE[a.scope]} ({tools.join(', ') || 'unavailable for direct runs'})</option> : null
+                })}
+              </select>
+              {picked && loaded && <span className="text-sm font-normal text-ink-2">{blocked ? selectedVersion?.launchHint ?? chosen?.claude?.launchHint ?? chosen?.codex?.launchHint ?? 'This agent is unavailable. Choose another agent or None.' : selectedVersion?.description}</span>}
+            </label>
+          )}
+          <fieldset className="flex flex-wrap gap-4">
+            <legend className="mb-1 font-semibold">Tool</legend>
+            {TOOLS.map((t) => (
+              <label key={t} className="flex items-center gap-1.5">
+                <input type="radio" name="tool" value={t} checked={tool === t} disabled={Boolean(chosen && !allowedTools.includes(t))} onChange={() => switchTool(t)} /> {t}
+              </label>
+            ))}
+          </fieldset>
+          <label className="grid gap-1 font-semibold">
+            Model <span className="text-sm font-normal text-ink-2">Leave empty for the tool's default, or write one such as sonnet, haiku or gpt-6.1-terra.</span>
+            <input value={model} onChange={(e) => setModel(e.target.value)} className="workspace-input min-w-0 font-normal" />
+          </label>
+          {!order && <label className="grid gap-1 font-semibold">Effort
+            <select value={effort} onChange={(e) => setEffort(e.target.value)} className="workspace-input min-w-0 font-normal">
+              <option value="">Agent or tool default</option>
+              {['low', 'medium', 'high', 'xhigh', 'max'].map((value) => <option key={value} value={value}>{value}</option>)}
+            </select>
+          </label>}
+          {order ? (
+            <div className="grid gap-1">
+              <p className="font-semibold">The order, as its sender wrote it</p>
+              <pre className="max-h-72 overflow-auto border border-rule p-2 font-mono text-[13px] whitespace-pre-wrap">{order.text}</pre>
+            </div>
           ) : (
-            <p className="mt-1">Codex works in its workspace-write sandbox with the network off, so it can't push. The sandbox keeps .git read-only, so its changes stay uncommitted for you to review. Codex also marks the project as trusted in your Codex settings.</p>
+            <label className="grid gap-1 font-semibold">
+              Task
+              <textarea required value={task} onChange={(e) => setTask(e.target.value)} rows={5} className="workspace-input min-w-0 font-normal" />
+            </label>
           )}
-          <p className="mt-1">It uses your own {tool} login and usage.</p>
+          {!order && (
+            <label className="flex items-center gap-1.5 font-semibold">
+              <input type="checkbox" checked={interactive} disabled={chosen?.scope === 'built-in' && chosen.name === 'researcher'} onChange={(e) => setInteractive(e.target.checked)} /> Interactive: you type to the agent in a terminal
+            </label>
+          )}
+          <div className="workspace-rail rounded-lg p-3 text-sm [overflow-wrap:anywhere]">
+            <p className="font-semibold">What happens</p>
+            {order ? (
+              <p>The agent works on the order's own branch, <span className={code}>{order.branch}</span>, in a new folder beside the project: <span className={code}>{name}.worktrees</span>. Your own checkout isn't touched.</p>
+            ) : after ? (
+              <p>The agent carries on in the earlier run's folder and branch, <span className={code}>{after.branch}</span>, with that run's changes still there. Review then shows both runs' changes together. Your own checkout isn't touched.</p>
+            ) : (
+              <p>A new branch, <span className={code}>omni/…</span>, starts from {name}'s current commit, in a new folder beside it: <span className={code}>{name}.worktrees</span>. Your own checkout isn't touched.</p>
+            )}
+            {order?.ask ? (
+              <p className="mt-1">This is a question, so {tool} can only read: it works in {order.ask}'s own checkout{tool === 'Claude Code' ? ' with just its Read, Grep and Glob tools' : ', in its read-only sandbox, which can also read outside the project'}. Its answer becomes report.md on the order's branch.</p>
+            ) : tool === 'Claude Code' ? (
+              <p className="mt-1">Claude Code edits and commits there without asking. Other commands follow your Claude Code permission rules, and any they don't allow are refused. A push waits for your click here.</p>
+            ) : (
+              <p className="mt-1">Codex works in its workspace-write sandbox with the network off, so it can't push. The sandbox keeps .git read-only, so its changes stay uncommitted for you to review. Codex also marks the project as trusted in your Codex settings.</p>
+            )}
+            <p className="mt-1">It uses your own {tool} login and usage.</p>
+          </div>
         </div>
-        {error && <p role="alert" className="font-semibold text-stop">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={() => ref.current?.close()} className={button}>Cancel</button>
-          <button disabled={busy || !repo || Boolean(agent && !loaded)} className={primary}>{busy ? 'Starting' : 'Start'}</button>
+        <div className="border-t border-rule px-4 py-3 sm:px-6">
+          {error && <p role="alert" className="mb-2 text-sm font-semibold text-stop [overflow-wrap:anywhere]">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => ref.current?.close()} className={button}>Cancel</button>
+            <button disabled={busy || !repo || blocked} className={primary}>{busy ? 'Starting' : 'Start'}</button>
+          </div>
         </div>
       </form>
     </dialog>
@@ -279,8 +293,8 @@ export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg
   }, [id])
   const over = run && ['finished', 'failed', 'stopped'].includes(run.status)
   useEffect(() => {
-    if (over === false) end.current?.scrollIntoView({ block: 'nearest' })
-  }, [lines.length, over])
+    if (over === false && !run?.interactive) end.current?.scrollIntoView({ block: 'nearest' })
+  }, [lines.length, over, run?.interactive])
   // Opening an ended run marks it seen, so its review card stops showing as new.
   useEffect(() => {
     if (over && run?.seen === '') post('/api/runs/seen', { id }).catch(() => {})

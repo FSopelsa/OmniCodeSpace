@@ -8,6 +8,7 @@ import { applyChange, parseItems, shareFile, shareState, type Change } from './t
 const PROFILE = '.omni/project.md'
 const MAX_PROFILE = 32_000
 const MAX_TODO = 1_000_000
+const EXTRA = ['More information', 'Key files']
 const conflict = (message: string) => Object.assign(new Error(message), { status: 409 })
 const hash = (text: string) => createHash('sha256').update(text).digest('hex')
 const safe = (repo: string, file: string) => {
@@ -135,7 +136,7 @@ export async function project(repo: string, snapshot = false) {
   const section = (name: string) => sections.find((part) => part.name === name)?.content ?? ''
   return {
     title: fields.title || basename(repo), subtitle: fields.subtitle ?? '', status: fields.status ?? '',
-    summary: section('Summary'), usp: section('USP'), exists: snapshot ? Boolean(text) : exists,
+    summary: section('Summary'), usp: section('USP'), more: section('More information'), files: section('Key files'), exists: snapshot ? Boolean(text) : exists,
     revision: hash(text), tree: tree(files), lists, share: snapshot ? null : await shareState(repo, PROFILE),
   }
 }
@@ -152,16 +153,48 @@ export async function saveProject(repo: string, fields: Record<string, unknown>)
   })
   if (!values[0]) throw new Error('Project title is required.')
   const [title, subtitle, status, summary, usp] = values
-  if ([summary, usp].some((value) => /^## /m.test(value))) throw new Error('Summary and USP cannot contain level-two headings.')
   const { fields: originalFields, sections } = profileParts(original)
+  // Optional, so a save that leaves them out keeps what the file has.
+  const [more, files] = (['more', 'files'] as const).map((key, i) => {
+    const value = fields[key]
+    if (value === undefined) return sections.find(({ name }) => name === EXTRA[i])?.content ?? ''
+    if (typeof value !== 'string' || value.length > 4000) throw new Error(`Invalid ${key}.`)
+    return value.trim()
+  })
+  if ([summary, usp, more, files].some((value) => /^## /m.test(value))) throw new Error('Summary, USP, More information and Key files cannot contain level-two headings.')
   const otherFields = Object.entries(originalFields).filter(([key]) => !['title', 'subtitle', 'status'].includes(key) && /^[A-Za-z_-]+$/.test(key))
   const front = `---\ntitle: ${JSON.stringify(title)}\nsubtitle: ${JSON.stringify(subtitle)}\nstatus: ${JSON.stringify(status)}\n${otherFields.map(([key, value]) => `${key}: ${JSON.stringify(value)}\n`).join('')}---\n\n`
-  const remaining = sections.filter(({ name }) => name !== 'Summary' && name !== 'USP').map(({ raw }) => raw).join('').trim()
-  const next = `${front}## Summary\n${summary}\n\n## USP\n${usp}${remaining ? `\n\n${remaining}` : ''}\n`
+  const remaining = sections.filter(({ name }) => name !== 'Summary' && name !== 'USP' && !EXTRA.includes(name ?? '')).map(({ raw }) => raw).join('').trim()
+  const extra = [more, files].map((value, i) => value ? `\n\n## ${EXTRA[i]}\n${value}` : '').join('')
+  const next = `${front}## Summary\n${summary}\n\n## USP\n${usp}${extra}${remaining ? `\n\n${remaining}` : ''}\n`
   if (next.length > MAX_PROFILE) throw new Error('Project profile is too large.')
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, next)
   return project(repo)
+}
+
+// Draft with an agent: the run writes the profile in its own worktree, and this copies it into the checkout when the run ends.
+// shortcut: the hook lives in server memory, so a server restart mid-run skips the copy; copy by hand from the run's folder then.
+export async function draftProfile(repo: string) {
+  const path = safe(repo, PROFILE)
+  const revision = hash(existsSync(path) ? readFileSync(path, 'utf8') : '')
+  return async (run: { status: string; worktree: string; base: string }) => {
+    if (run.status !== 'finished') return
+    const drafted = safe(run.worktree, PROFILE)
+    if (!existsSync(drafted)) return
+    const text = readFileSync(drafted, 'utf8')
+    if (text.length > MAX_PROFILE) throw new Error('The drafted project profile is too large.')
+    // An agent that left the file alone would otherwise put the committed copy over your unsaved edits.
+    // git() trims its output, and a Windows checkout can turn LF into CRLF.
+    if (text.replace(/\r\n/g, '\n').trimEnd() === (await git(run.worktree, 'show', `${run.base}:${PROFILE}`).catch(() => null))?.replace(/\r\n/g, '\n')) return
+    const { fields, sections } = profileParts(text)
+    const section = (name: string) => sections.find((part) => part.name === name)?.content ?? ''
+    try {
+      await saveProject(repo, { title: fields.title ?? '', subtitle: fields.subtitle ?? '', status: fields.status ?? '', summary: section('Summary'), usp: section('USP'), more: section('More information'), files: section('Key files'), revision })
+    } catch (e) {
+      throw new Error(`The drafted ${PROFILE} stays in the run's folder: ${(e as Error).message}`)
+    }
+  }
 }
 
 export async function shareProject(repo: string) {

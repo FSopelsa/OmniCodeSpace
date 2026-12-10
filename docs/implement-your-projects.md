@@ -1,0 +1,39 @@
+# Implement Your Projects
+
+**Assign to Codex. Branch `fel/projects-view` from `main` at `c7cc591`.** You may delegate to subagents. Own the implementation and verify the assembled feature. Use the [Projects prototype](prototypes/d-projects.png) and its [HTML](prototypes/d-projects.html) as layout references. They are local files in the planning checkout.
+
+## First commit shared with Explain Code
+
+- Add `initialTask?: string` to `StartDialog` in `src/Runs.tsx`. Keep current order and review follow-up behavior. A normal launch can start with an editable task and an optional existing `Where` agent selection.
+- In `src/App.tsx`, expose the existing launcher to views as `onStart({ repo, task, agent? })`, with `repo` the selected repository path and `agent` a `Where`. Reuse the current dialog and success behavior that opens the new run in Roster. Keep the header and Agents page launch paths working. Reset the request on close so the next launch starts clean.
+- Commit this shared change separately and give Claude its SHA. The remaining work belongs to this branch. Explain Code will use the shared launcher without any Projects-specific options.
+
+## Project profile and tree
+
+- Add `server/project.ts`. Read and write `.omni/project.md` in the selected checkout. Reuse `frontmatter()` in `server/setup.ts` for `title`, `subtitle`, and `status`, followed by `## Summary` and `## USP`. Validate length and structure, preserve unrelated sections, and reject a save if the file changed since the edit opened. Keep reads and writes inside the selected repo, including when `.omni` or the file is a symlink or junction.
+- Render the title as H1 and the optional subtitle as H2. Fall back to the repo name if there is no profile. Show the status and Idea card with Summary and USP. Use `git ls-files -z` for a file and folder tree with counts. Use native `<details>` for expandable folders. A repo without commits, a profile, or TODO should still render.
+- Reuse the To-do share behavior for `.omni/project.md` through a server-chosen file parameter in `server/todo.ts` and the existing reminder in `src/Todo.tsx`. Keep staged changes to other files out of the generated commit. Use the existing explicit push action and surface its errors. Keep profile contents out of catch-up briefs and generated agent instructions.
+
+## Task lists and agent handoff
+
+- The General list reads `TODO.md` from the selected checkout. Group by `##` heading and show `## Suggested` in its own lane. In `server/todo.ts`, let the existing parser recognize numbered task markers and keep the original To-do view working. Update the TODO diff filter in `server/git.ts` so numbered task changes still appear in catch-up briefs. Preserve notes, headings, indentation, and line endings.
+- Look up unmerged local and remote refs from the selected repo against `HEAD`. Skip symbolic refs and duplicate upstream lanes. Show up to eight relevant branch lanes in a stable order. Prefer the live TODO for a linked worktree, including relevant TODO edits on a local branch that still points at `HEAD`. Otherwise read the ref's committed TODO and mark its lane read-only. Compare items by heading, text and completion state, preserving repeated items, so each lane shows its differences from General.
+- Support Add, Edit, Ordered, Move up, and Move down on the selected writable list. Scope order conversion and renumbering to the target section. A move stays within its section. Preserve the existing stale-line guard for edits and check a list revision for moves, section conversion, and changes made from branch lanes. Resolve the submitted branch ref through the current `worktrees(repo)` result and recheck it before editing. Refresh the lane on conflict.
+- The task panel shows task text and context controls. Vars and Params tell the agent to read the variables or parameters in files named by the task. Env points to names in `.env.example`. The app adds these instructions to the task text. It never loads `.env` values into the prompt.
+- For an ordered section, Go starts the first unchecked task in that lane. Later tasks become eligible as earlier tasks are marked complete or reordered. Keep completion user-driven. Launch jobs for branch tasks in a fresh run worktree based on the lane's committed tip. Validate the ref within the selected repo, bind it to that repo in the dialog, and use the fresh-run path in `server/runs.ts`. Pass the current task text explicitly so the run receives unsaved-to-Git TODO edits.
+- Draft with an agent preloads a task to update `.omni/project.md` and add draft tasks under `## Suggested` in `TODO.md`. Generated files appear in the run worktree and become part of the selected checkout when the owner applies or merges the changes.
+- Use StartDialog for agent, tool, model, effort and Interactive. `main` already supports agent defaults for effort but has no editable effort control. Add a validated per-run override there and preserve tool and agent defaults when it is blank. Check the installed tools' supported values and test command construction. Keep existing order and review launch behavior.
+- Add `agents/researcher.md` and `agents/planner.md` in the built-in format. The built-in loader discovers both. It currently does not enforce a built-in `tools` field. Give the researcher Omni's existing read-only command modes for Claude Code and Codex, with the role instructions in the prompt. Reject interactive researcher launches and keep review-check labeling separate. The planner uses the normal run workflow.
+
+## Wiring and public snapshot
+
+- Own `src/Projects.tsx`, `server/project.ts`, Projects changes in `server/todo.ts`, `server/git.ts`, `src/Todo.tsx`, `src/Runs.tsx`, `server/runs.ts` and `server/snapshot.ts`, the two agent files, and Projects tests. In `src/App.tsx`, add the Projects tab and reuse the app's project picker. In `server/api.ts`, add GET `/project`, POST `/project`, POST `/project/share`, and branch targeting for POST `/todo`. Use the existing known-repo and write-token checks. Claude owns the Explain tab and GET `/flows` and `/flow`.
+- Add a read-only `project.json` snapshot for Pages. Include the project profile, file tree, and General/Suggested tasks from the published checkout's committed `HEAD`. The profile content in that commit is public. Omit live edits, branch lanes, share state and worktree paths. Hide all write and launch controls under `STATIC`.
+- Keep dependencies as-is. The initial prototype's Send as an order button and automatic completion on merge are outside this handoff.
+
+## Acceptance checks
+
+1. Run `npm test` and `npm run check`. Add temporary-repo tests for profile round-trips and stale saves, branch lanes including dirty linked TODO files, ownership checks, file counts, and a committed-only snapshot. Extend TODO tests for bullets, numbering, section-local moves, stale edits, and preserved notes and CRLF. Verify researcher command restrictions and that branch launches use a fresh worktree at the intended commit.
+2. Run `npm run dev`. In a scratch repo, edit and share a profile, add tasks to General and a writable branch, confirm that a remote-only lane is read-only, and reorder a numbered section. Confirm that Go picks the first open task and passes only the selected context instructions. Open Draft and confirm the suggested task is prefilled. Use a throwaway remote for any push check.
+3. Run `npm run snapshot` and build with `VITE_STATIC=1` as in `.github/workflows/pages.yml`. Inspect the Projects tab and snapshot JSON. Use a dirty profile or branch fixture to check that only committed public data ships. Verify keyboard use and the layout at both desktop and narrow widths.
+4. Leave the branch local with `Agent:` and `Why:` commit trailers. Report the shared SHA, checks run, and any run verified with a stub or dialog alone.

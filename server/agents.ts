@@ -9,7 +9,7 @@ import { claudePlugins, frontmatter, list, readJson } from './setup.ts'
 import { claudeDir } from './sessions.ts'
 
 export type Scope = 'built-in' | 'user' | 'project' | 'plugin'
-export type Version = { tool: Tool; file: string; stamp: string; readable: boolean; description: string; model: string; effort: string; tools: string[]; instructions: string }
+export type Version = { tool: Tool; file: string; stamp: string; readable: boolean; description: string; model: string; effort: string; tools: string[]; instructions: string; launchHint?: string }
 // tool is a built-in's default tool.
 // defaultIn is filled in by the list route only: where Claude Code starts sessions as this agent, '' for every project or a repo's path.
 export type Agent = { name: string; scope: Scope; repo?: string; plugin?: string; tool?: Tool; claude?: Version; codex?: Version; defaultIn?: string[] }
@@ -35,6 +35,21 @@ const stampOf = (file: string) => stat(file).then((s) => `${s.mtimeMs}:${s.size}
 const byName = (agents: Agent[]) => agents.sort((a, b) => a.name.localeCompare(b.name))
 const same = (a: Agent, w: Where) => a.scope === w.scope && a.name === w.name && (w.scope !== 'project' || a.repo === w.repo) && (w.scope !== 'plugin' || a.plugin === w.plugin)
 
+// These plugin workers consume files or structured inputs produced by their parent workflow.
+const workflowWorkers = new Map([
+  ['one-shot-prompting', { workflow: '/one-shot', names: ['architect', 'critic', 'docs-author', 'doubter', 'extractor', 'implementer', 'memory-propagator', 'reviewer', 'rollback', 'service-author', 'test-author', 'wirer'] }],
+  ['understand-anything', { workflow: 'the Understand Anything skill', names: ['architecture-analyzer', 'article-analyzer', 'assemble-reviewer', 'design-analyzer', 'domain-analyzer', 'file-analyzer', 'graph-reviewer', 'tour-builder'] }],
+])
+
+function launchHint(description: string, plugin?: string, name?: string) {
+  if (/\b(?:do not|never) (?:invoke|run|launch) (?:this agent )?directly\b|\bsubagent-only\b/i.test(description)) {
+    const skill = /\bfor the ([\w-]+) skill\b/i.exec(description)?.[1]
+    return `Start this worker through ${skill ? `the ${skill} skill` : 'its parent skill'}, which supplies its required inputs.`
+  }
+  const entry = plugin && workflowWorkers.get(plugin)
+  if (entry && name && entry.names.includes(name)) return `Start this worker through ${entry.workflow}, which supplies its required inputs.`
+}
+
 async function readVersion(tool: Tool, file: string): Promise<{ name: string; version: Version }> {
   // Stamped before reading, so a change in between makes the stamp stale, never fresh.
   const stamp = await stampOf(file)
@@ -44,7 +59,7 @@ async function readVersion(tool: Tool, file: string): Promise<{ name: string; ve
   if (!parsed) return { name: fallback, version: { tool, file, stamp, readable: false, description: '', model: '', effort: '', tools: [], instructions: '' } }
   const instructions = 'body' in parsed ? parsed.body : parsed.instructions
   const tools = 'tools' in parsed ? parsed.tools : []
-  return { name: parsed.name || fallback, version: { tool, file, stamp, readable: true, description: parsed.description, model: parsed.model, effort: parsed.effort, tools, instructions } }
+  return { name: parsed.name || fallback, version: { tool, file, stamp, readable: true, description: parsed.description, model: parsed.model, effort: parsed.effort, tools, instructions, launchHint: launchHint(parsed.description) } }
 }
 
 async function versionsIn(dir: string, tool: Tool) {
@@ -73,7 +88,8 @@ async function builtIns(dir: string): Promise<Agent[]> {
       const file = join(dir, f)
       const stamp = await stampOf(file)
       const { fields, body } = frontmatter(await readFile(file, 'utf8'))
-      const version = (tool: Tool, prefix: string): Version => ({ tool, file, stamp, readable: true, description: fields.description ?? '', model: fields[`${prefix}-model`] ?? '', effort: fields[`${prefix}-effort`] ?? '', tools: [], instructions: body.replaceAll('\r\n', '\n') })
+      const description = fields.description ?? ''
+      const version = (tool: Tool, prefix: string): Version => ({ tool, file, stamp, readable: true, description, model: fields[`${prefix}-model`] ?? '', effort: fields[`${prefix}-effort`] ?? '', tools: [], instructions: body.replaceAll('\r\n', '\n'), launchHint: launchHint(description) })
       const tool = fields.tool === 'Claude Code' || fields.tool === 'Codex' ? fields.tool : undefined
       return { name: fields.name || basename(f, '.md'), scope: 'built-in', ...(tool && { tool }), claude: version('Claude Code', 'claude'), codex: version('Codex', 'codex') }
     }),
@@ -84,7 +100,9 @@ async function builtIns(dir: string): Promise<Agent[]> {
 // shortcut: plugins enabled in your user settings only, since one list covers every project. Read project settings too if a project-only plugin's agents should show.
 async function pluginAgents(home: string): Promise<Agent[]> {
   const plugins = await claudePlugins('', home, [await readJson(settingsFile(home, ''))])
-  const found = await Promise.all(plugins.map(async (p) => (await versionsIn(join(p.path, 'agents'), 'Claude Code')).map(({ name, version }): Agent => ({ name, scope: 'plugin', plugin: p.name, claude: version }))))
+  const found = await Promise.all(plugins.map(async (p) => (await versionsIn(join(p.path, 'agents'), 'Claude Code')).map(({ name, version }): Agent => ({
+    name, scope: 'plugin', plugin: p.name, claude: { ...version, launchHint: launchHint(version.description, p.name, name) },
+  }))))
   return byName(found.flat())
 }
 
@@ -241,6 +259,7 @@ export async function setDefault(where: Where, on: boolean, repo = '', home = ho
   const agent = await findAgent(where, home)
   if (agent.scope === 'built-in') throw fail('Install this agent first, then make the copy your default.')
   if (!agent.claude) throw fail('Only Claude Code has a default agent. Add a Claude Code version first.')
+  if (on && agent.claude.launchHint) throw fail(agent.claude.launchHint)
   if (agent.scope === 'project' && repo && repo !== agent.repo) throw fail('A project agent can only be the default in its own project.')
   const file = settingsFile(home, agent.scope === 'project' ? agent.repo! : repo)
   const value = defaultValue(agent)

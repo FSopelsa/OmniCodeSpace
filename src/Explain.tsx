@@ -32,7 +32,7 @@ function Step({ step, stale, types, lanes, follows }: { step: ShownStep; stale: 
         {lanes.map((lane, i) => <span key={lane.name} className="w-2" style={lane.on ? { borderLeft: `3px dashed ${LANES[i]}` } : undefined} />)}
       </div>
       <div className={`min-w-0 self-start rounded-sm border px-2 py-1 ${step.changed ? 'border-l-4 border-run' : 'border-ink-2'}`}>
-        <p className="font-semibold">
+        <p className="font-medium">
           {step.label ?? follows}
           {step.changed && <span className="ml-2 text-sm font-normal text-ink-2">changed here</span>}
         </p>
@@ -55,7 +55,7 @@ function FlowView({ path, slug }: { path: string; slug: string }) {
   return (
     <div className="grid min-h-0 grid-cols-1 xl:grid-cols-[minmax(0,1fr)_260px]">
       <section className="min-w-0 p-5 xl:overflow-y-auto">
-        <h1 className="text-xl font-extrabold">{flow.title}</h1>
+        <h1 className="text-xl font-semibold">{flow.title}</h1>
         <p className="text-ink-2">Follows <code className="font-mono">{flow.follows}</code> with {shown.name}, at commit <span className="font-mono">{flow.commit.slice(0, 7)}</span>. Input <code className="font-mono text-[13px] break-all">{show(shown.input)}</code></p>
         <ol className="mt-3">
           {shown.steps.map((s, i) => (
@@ -66,19 +66,19 @@ function FlowView({ path, slug }: { path: string; slug: string }) {
       </section>
       <aside className="border-t border-rule p-5 xl:overflow-y-auto xl:border-t-0 xl:border-l">
         <fieldset>
-          <legend className="font-extrabold">Example</legend>
+          <legend className="font-semibold">Example</legend>
           {flow.examples.map((ex, i) => (
             <label key={i} className="mt-2 flex items-baseline gap-2">
               <input type="radio" name="example" checked={ex === shown} onChange={() => setPick(i)} />
               <span className="min-w-0">
-                <span className="block font-semibold">{ex.name}</span>
+                <span className="block font-medium">{ex.name}</span>
                 <span className="block font-mono text-[12px] break-all text-ink-2">{show(ex.input)}</span>
               </span>
             </label>
           ))}
         </fieldset>
         <fieldset className="mt-4">
-          <legend className="font-extrabold">Show</legend>
+          <legend className="font-semibold">Show</legend>
           {(['Values', 'Types'] as const).map((label) => (
             <label key={label} className="mr-4 inline-flex items-center gap-1">
               <input type="radio" name="show" checked={types === (label === 'Types')} onChange={() => setTypes(label === 'Types')} />
@@ -86,7 +86,7 @@ function FlowView({ path, slug }: { path: string; slug: string }) {
             </label>
           ))}
         </fieldset>
-        <h2 className="mt-4 font-extrabold">Key</h2>
+        <h2 className="mt-4 font-semibold">Key</h2>
         <ul className="text-sm">
           <li className="flex items-center gap-2"><span className="w-6 border-t-[3px] border-a1" />this example's value</li>
           {others.map((o, i) => (
@@ -111,7 +111,7 @@ function WriteFlow({ path, onStart }: { path: string; onStart: (request: StartRe
   })
   return (
     <form className="mt-4 border-t border-rule pt-3" onSubmit={(e) => (e.preventDefault(), start())}>
-      <label className="flex flex-col gap-1 text-sm font-semibold">
+      <label className="flex flex-col gap-1 text-sm font-medium">
         What should a flow explain?
         <input value={what} onChange={(e) => setWhat(e.target.value)} placeholder="how ticking a to-do reaches TODO.md" className="rounded-sm border border-ink-2 bg-transparent px-2 py-0.5 font-normal" />
       </label>
@@ -128,22 +128,28 @@ export function ExplainView({ path, onStart }: { path: string; onStart: (request
   return (
     <div className="grid min-h-0 min-w-0 grid-cols-1 lg:grid-cols-[200px_minmax(0,1fr)]">
       <nav aria-label="Flows" className="min-w-0 border-b border-rule p-4 lg:overflow-y-auto lg:border-r lg:border-b-0">
-        <h2 className="font-extrabold">Flows</h2>
+        <h2 className="font-semibold">Flows</h2>
         {error && <p className="mt-1" role="alert">{error}</p>}
-        {flows?.length === 0 && <p className="mt-1 text-sm text-ink-2">No flows in this project yet. A flow follows one value through the code with a few small examples.</p>}
+        {flows?.length === 0 && <p className="mt-1 text-sm text-ink-2">No flows in this project yet.</p>}
         <ul className="mt-1">
           {flows?.map((f) => (
             <li key={f.slug}>
-              <button onClick={() => setPicked(f.slug)} aria-current={f.slug === slug} className={`w-full rounded-sm px-2 py-1 text-left ${f.slug === slug ? 'bg-panel font-bold' : ''}`}>
+              <button onClick={() => setPicked(f.slug)} aria-current={f.slug === slug} className={`w-full rounded-sm px-2 py-1 text-left ${f.slug === slug ? 'bg-panel font-medium' : ''}`}>
                 <span className="block truncate">{f.title ?? f.slug}</span>
                 {f.error && <span className="block text-sm font-normal text-ink-2">Can't be read: {f.error}</span>}
               </button>
             </li>
           ))}
         </ul>
-        <WriteFlow path={path} onStart={onStart} />
+        {flows?.length !== 0 && <WriteFlow path={path} onStart={onStart} />}
       </nav>
-      {current?.error ? <p className="p-5" role="alert">{current.slug}.json can't be read: {current.error}</p> : slug ? <FlowView key={slug} path={path} slug={slug} /> : <div />}
+      {current?.error ? <p className="p-5" role="alert">{current.slug}.json can't be read: {current.error}</p> : slug ? <FlowView key={slug} path={path} slug={slug} /> : flows?.length === 0 ? (
+        <section className="max-w-xl p-5">
+          <h1 className="text-xl font-semibold">Explain code</h1>
+          <p className="mt-1 text-ink-2">A flow follows one value through the code with a few small examples.</p>
+          <WriteFlow path={path} onStart={onStart} />
+        </section>
+      ) : <div />}
     </div>
   )
 }

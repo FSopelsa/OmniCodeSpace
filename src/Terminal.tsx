@@ -4,7 +4,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import type { Run } from '../server/runs.ts'
 import { focusChord, keyQueue } from './run-actions.ts'
-import { post } from './ui.tsx'
+import { button, post } from './ui.tsx'
 
 // Neutral on purpose: a 404 means a restart or a run that never started, and the page can't tell which.
 const GONE = 'No terminal screen is kept for this run. The branch and folder are still there.'
@@ -13,6 +13,7 @@ export function RunTerminal({ run }: { run: Run }) {
   const box = useRef<HTMLDivElement>(null)
   const term = useRef<Terminal>(undefined)
   const [gone, setGone] = useState(false)
+  const [height, setHeight] = useState(448)
   const over = run.status !== 'running' && run.status !== 'waiting'
   // A ref, so the key and resize handlers set up once see the latest status.
   const live = useRef(!over)
@@ -24,7 +25,17 @@ export function RunTerminal({ run }: { run: Run }) {
 
   useEffect(() => {
     const style = getComputedStyle(document.documentElement)
-    const t = new Terminal({ fontFamily: '"Overpass Mono", monospace', fontSize: 13, cursorBlink: true, disableStdin: !live.current, theme: { background: style.getPropertyValue('--color-sheet').trim(), foreground: style.getPropertyValue('--color-ink').trim(), cursor: style.getPropertyValue('--color-ink').trim(), selectionBackground: 'color-mix(in srgb, ' + style.getPropertyValue('--color-ink').trim() + ' 30%, transparent)' } })
+    const color = (name: string) => style.getPropertyValue(`--color-${name}`).trim()
+    const ink = color('ink')
+    const t = new Terminal({
+      fontFamily: '"Overpass Mono", monospace', fontSize: 13, cursorBlink: true, disableStdin: !live.current,
+      scrollback: 2000,
+      theme: {
+        background: color('sheet'), foreground: ink, cursor: ink,
+        selectionBackground: `color-mix(in srgb, ${ink} 30%, transparent)`,
+        scrollbarSliderBackground: color('ink-2'), scrollbarSliderHoverBackground: ink,
+      },
+    })
     const fit = new FitAddon()
     t.loadAddon(fit)
     t.open(box.current!)
@@ -38,7 +49,6 @@ export function RunTerminal({ run }: { run: Run }) {
       // The next control after the terminal, in page order.
       const box0 = box.current!
       const next = [...document.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, summary, [tabindex="0"]')].find((x) => !box0.contains(x) && !(x as HTMLButtonElement).disabled && box0.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING)
-      // A running run has no control below the terminal, so Close is the fallback.
       const target = next ?? document.querySelector<HTMLElement>('[aria-label="Close the run"]')
       target?.focus()
       return false
@@ -75,8 +85,18 @@ export function RunTerminal({ run }: { run: Run }) {
   return (
     <div className="mt-4">
       {gone && <p role="status" className="mb-2 text-sm text-ink-2">{GONE}</p>}
-      <div ref={box} role="group" aria-label="Agent terminal" className="h-[28rem] min-w-0 overflow-hidden border border-rule bg-sheet p-1" />
-      <p className="mt-1 text-xs text-ink-2">Esc, then Tab, moves focus out of the terminal. Esc also interrupts the agent.</p>
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-sm">
+        <label className="flex items-center gap-2">
+          Terminal height
+          <input type="range" min={176} max={1200} step={16} value={height} onChange={(e) => setHeight(e.currentTarget.valueAsNumber)} className="w-24 accent-ink" />
+        </label>
+        <div className="flex gap-1">
+          <button type="button" className={button} aria-label="Scroll terminal up one page" onClick={() => term.current?.scrollPages(-1)}>↑</button>
+          <button type="button" className={button} aria-label="Scroll terminal down one page" onClick={() => term.current?.scrollPages(1)}>↓</button>
+        </div>
+      </div>
+      <div ref={box} role="group" aria-label="Agent terminal" style={{ height }} className="min-w-0 overflow-hidden border border-rule bg-sheet p-1" />
+      <p className="mt-1 text-xs text-ink-2">Shift + Page Up or Page Down scrolls output. Esc then Tab moves focus out of the terminal. Esc also interrupts the agent.</p>
     </div>
   )
 }

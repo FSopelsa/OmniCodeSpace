@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prototype E: Explain</title>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&family=Overpass+Mono&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared.css">
+<style>
+  /* Stage 1 from the "Explain codebase" sketch (View-ideas-). Static. The code and values are real: ticking an item in the To-do tab. */
+  body { font-size: 14px; }
+  nav.tabs { display: flex; gap: 4px; }
+  nav.tabs span { padding: 4px 10px; border-radius: 8px; font-weight: 600; }
+  nav.tabs span.on { background: var(--ink); color: var(--sheet); }
+  main { display: grid; grid-template-columns: 220px 1fr 300px; min-height: 0; }
+  .center { padding: 16px 20px; overflow: hidden; }
+  .lede { border-bottom: 1.5px solid var(--ink); padding-bottom: 8px; }
+  .flow { display: grid; grid-template-columns: minmax(0, 1fr) 340px 70px; margin-top: 10px; }
+  .step { display: contents; }
+  .code { overflow: hidden; padding: 7px 0 7px 10px; border-left: 3px solid var(--rule); }
+  .code .where { font-size: 12px; color: var(--ink-2); }
+  .code pre { font: 12.5px/1.45 "Overpass Mono", monospace; white-space: pre; }
+  .code.fn { border-left-color: var(--ink); }
+  .code.fn pre b { font-weight: 700; }
+  .lane { position: relative; padding: 6px 0 6px 34px; }
+  /* The followed value travels down this line. */
+  .lane::before { content: ""; position: absolute; left: 14px; top: 0; bottom: 0; width: 4px; background: var(--a1); }
+  .val { position: relative; border: 1.5px solid var(--ink); border-radius: 3px; background: var(--sheet); padding: 4px 8px; }
+  .val::before { content: ""; position: absolute; left: -27px; top: 9px; width: 12px; height: 12px; border-radius: 50%; background: var(--sheet); border: 3px solid var(--a1); }
+  .val .name { font-weight: 700; }
+  .val pre { font: 12.5px/1.4 "Overpass Mono", monospace; white-space: pre-wrap; }
+  .val.changed { box-shadow: inset 4px 0 var(--run); }
+  .val.quiet { border-style: dotted; color: var(--ink-2); }
+  .alt { position: relative; }
+  /* The other example's path: dashed, leaves the flow at the add branch. */
+  .alt.on::before { content: ""; position: absolute; left: 26px; top: 0; bottom: 0; border-left: 3px dashed var(--a2); }
+  .alt.end::after { content: "add returns here"; position: absolute; left: 6px; top: 8px; font-size: 11px; color: var(--a2); font-weight: 700; width: 56px; line-height: 1.2; background: var(--sheet); }
+  .inspect h2 { margin-top: 18px; }
+  .radio { display: flex; gap: 8px; align-items: baseline; margin-top: 6px; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--ink); flex: none; position: relative; top: 2px; }
+  .dot.on { background: radial-gradient(var(--ink) 40%, transparent 46%); }
+  .select { display: block; border: 1.5px solid var(--ink-2); border-radius: 3px; padding: 4px 8px; margin-top: 6px; }
+  .select::after { content: "  ▾"; }
+  .note { font-size: 12px; color: var(--ink-2); margin-top: 6px; }
+  .key { display: flex; gap: 8px; align-items: center; margin-top: 6px; font-size: 13px; }
+  .key i { width: 26px; flex: none; }
+</style>
+</head>
+<body>
+<header>
+  <b>OmniCodeSpace</b>
+  <nav class="tabs"><span>Tracks</span><span>Roster</span><span>Agents</span><span>Map</span><span>To-do</span><span>Data</span><span>Projects</span><span class="on">Explain</span></nav>
+  <span>Prototype E: follow one example value through the code. Real code, example values.</span>
+  <button class="push">Start an agent</button>
+</header>
+<main>
+  <nav class="tree" aria-label="Projects">
+    <h2>Projects ▾</h2>
+    <p class="on">OmniCodeSpace</p>
+    <p>TokenUsageTracker</p>
+    <p>US-mobile</p>
+    <p>ponytail</p>
+    <h2>Flows</h2>
+    <p class="on">Tick a to-do <span class="count">5 fns</span></p>
+    <p>Start an agent <span class="count">9</span></p>
+    <p>Catch-up brief <span class="count">6</span></p>
+    <p>Run an order <span class="count">11</span></p>
+  </nav>
+
+  <section class="center">
+    <p class="lede"><b>Tick a to-do.</b> <span class="dim">Follows <span class="mono">change</span> from the To-do tab's click to the line written in TODO.md.</span></p>
+    <div class="flow">
+      <div class="step">
+        <div class="code fn"><p class="where">server/api.ts:275 · POST /api/todo</p><pre>case '/todo':
+  return <b>editTodo</b>(await knownRepo(body.repo), body)</pre></div>
+        <div class="lane"><div class="val"><span class="name">change</span><pre>{ op: 'toggle', line: 2,
+  expect: 'Research 3D map view - solar system' }</pre></div></div>
+        <div class="alt on"></div>
+      </div>
+      <div class="step">
+        <div class="code fn"><p class="where">server/todo.ts:81</p><pre>async function <b>editTodo</b>(repo, change) {
+  writeFileSync(path, <b>applyChange</b>(readFileSync(path), change))</pre></div>
+        <div class="lane"><div class="val quiet"><span class="name">file</span><pre>'# To-do\r\n\r\n- [ ] Research 3D map view…'  (38 items)</pre></div></div>
+        <div class="alt on"></div>
+      </div>
+      <div class="step">
+        <div class="code fn"><p class="where">server/todo.ts:26 → :18</p><pre>function <b>applyChange</b>(file, change) {
+  const items = <b>parseItems</b>(lines.join('\n'))</pre></div>
+        <div class="lane"><div class="val"><span class="name">items[0]</span><pre>{ line: 2, done: false,
+  text: 'Research 3D map view - solar system' }</pre></div></div>
+        <div class="alt on"></div>
+      </div>
+      <div class="step">
+        <div class="code"><p class="where">server/todo.ts:30</p><pre>if (change.op === 'add') { … return lines.join(eol) }</pre></div>
+        <div class="lane"><div class="val quiet"><span class="name">change.op</span><pre>'toggle', so this branch is skipped</pre></div></div>
+        <div class="alt end"></div>
+      </div>
+      <div class="step">
+        <div class="code"><p class="where">server/todo.ts:42</p><pre>const item = items.find((i) => i.line === change.line)
+if (!item || item.text !== change.expect) throw conflict(…)</pre></div>
+        <div class="lane"><div class="val"><span class="name">item</span><pre>items[0], and its text matches expect, so no conflict</pre></div></div>
+        <div class="alt"></div>
+      </div>
+      <div class="step">
+        <div class="code"><p class="where">server/todo.ts:44</p><pre>lines[item.line] = lines[item.line].replace(ITEM, …)</pre></div>
+        <div class="lane"><div class="val changed"><span class="name">lines[2]</span><pre>'- [ ] Research…'  →  '- [x] Research 3D map view - solar system'</pre></div></div>
+        <div class="alt"></div>
+      </div>
+      <div class="step">
+        <div class="code fn"><p class="where">server/todo.ts:47 → :74</p><pre>return lines.join(eol)   // written, then <b>todo</b>(repo) reads it back</pre></div>
+        <div class="lane"><div class="val changed"><span class="name">response.items[0].done</span><pre>true, and the To-do tab shows it ticked</pre></div></div>
+        <div class="alt"></div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="inspect">
+    <h2 style="margin-top:0">Example</h2>
+    <p class="radio"><span class="dot on"></span><span><b>Tick an item</b><br><span class="dim mono">op: 'toggle', line: 2</span></span></p>
+    <p class="radio"><span class="dot"></span><span><b>Add an item</b><br><span class="dim mono">op: 'add', text: 'Try Cascadia Mono'</span></span></p>
+    <p class="radio"><span class="dot"></span><span><b>Stale page</b><br><span class="dim mono">expect no longer matches line 2</span></span></p>
+    <p class="note">Examples are written by an agent once and saved with the flow, so the page needs no agent to open.</p>
+    <h2>Options</h2>
+    <span class="select">Follow: change</span>
+    <span class="select">Start at: POST /api/todo</span>
+    <span class="select">Show: values</span>
+    <h2>Key</h2>
+    <p class="key"><i style="border-top:4px solid var(--a1)"></i>this example's value</p>
+    <p class="key"><i style="border-top:3px dashed var(--a2)"></i>another example's path</p>
+    <p class="key"><i style="border-top:4px solid var(--run)"></i>value changed here</p>
+    <div class="actions"><button>Open in Map</button><button>Ask about this step</button></div>
+  </aside>
+</main>
+</body>
+</html>

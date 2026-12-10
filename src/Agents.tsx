@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { Agent, Version, Where } from '../server/agents.ts'
 import type { Tool } from '../server/runs.ts'
 import type { RosterSession } from './roster.ts'
-import { SCOPE, TOOLS, fullName, keyOf, pluginWarning, toolOf, versionOf, whereOf } from './agents.ts'
+import { SCOPE, TOOLS, fullName, keyOf, pluginWarning, standaloneTools, toolOf, versionOf, whereOf } from './agents.ts'
 import { Reports } from './Reports.tsx'
 import { Suggestions } from './Suggestions.tsx'
 import { LAMP_LABEL, Lamp, busiest, button, post, primary, useJson } from './ui.tsx'
@@ -206,6 +206,8 @@ function Detail({ agent, repos, models, mark, hasEdits, notice, onChange, onStar
   const builtIn = agent.scope === 'built-in'
   const missing = TOOLS.filter((t) => !versionOf(agent, t))
   const source = agent.claude ?? agent.codex
+  const canStart = standaloneTools(agent).length > 0
+  const launchHint = agent.claude?.launchHint ?? agent.codex?.launchHint
   const [project, setProject] = useState('')
   const defaultIn = agent.defaultIn ?? []
   // '' is every project. A project agent's only place is its own project.
@@ -229,13 +231,14 @@ function Detail({ agent, repos, models, mark, hasEdits, notice, onChange, onStar
       {agent.scope === 'plugin' && <p role="status" className="border-2 border-wait p-3 font-semibold">{pluginWarning(agent.plugin)}</p>}
       {notice && <p role="status" className="border-2 border-ink p-3 font-semibold">{notice}</p>}
       <div className="flex flex-wrap gap-2">
-        <button onClick={() => onStart(whereOf(agent))} className={primary}>Start a run</button>
+        {canStart && <button onClick={() => onStart(whereOf(agent))} className={primary}>Start a run</button>}
         {agent.scope === 'plugin' && <button onClick={() => onClone(agent)} className={button}>Clone</button>}
-        {!builtIn && agent.claude && (agent.scope === 'project' ? !defaultIn.length : !defaultIn.includes('')) && (
+        {!builtIn && agent.claude && !agent.claude.launchHint && (agent.scope === 'project' ? !defaultIn.length : !defaultIn.includes('')) && (
           <button onClick={() => makeDefault(true)} className={button}>{agent.scope === 'project' ? 'Set as default in this project' : 'Set as default'}</button>
         )}
       </div>
-      {!builtIn && agent.claude && agent.scope !== 'project' && (
+      {!canStart && launchHint && <p className="text-sm text-ink-2">{launchHint}</p>}
+      {!builtIn && agent.claude && !agent.claude.launchHint && agent.scope !== 'project' && (
         <div className="flex flex-wrap items-center gap-2">
           <select value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project" className={input}>
             <option value="">Pick a project</option>

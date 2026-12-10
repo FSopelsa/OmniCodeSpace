@@ -293,6 +293,19 @@ put(join(home, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { '
 put(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'p@market': [{ scope: 'user', installPath: join(home, 'plug') }] } }))
 put(join(home, 'plug', 'agents', 'helper.md'), '---\nname: helper\ndescription: Helps\n---\nHelp.\n')
 
+test('workflow-only agents are refused before a run worktree is created', async () => {
+  const description = 'Worker for the qt-qml-review skill. Do not invoke directly for general tasks.'
+  put(join(home, '.claude', 'agents', 'qml-worker.md'), `---\nname: qml-worker\ndescription: ${description}\n---\nUse the supplied rules.\n`)
+  put(join(home, '.codex', 'agents', 'qml-worker.toml'), `name = "qml-worker"\ndescription = "${description}"\ndeveloper_instructions = "Use the supplied rules."\n`)
+  const before = await git(repo, 'worktree', 'list', '--porcelain')
+  for (const tool of ['Codex', 'Claude Code']) {
+    await assert.rejects(startRun(repo, { tool, task: 'Review the beta', home, agent: { scope: 'user', name: 'qml-worker' } }, address(), () => {
+      assert.fail('A workflow worker should not launch directly')
+    }), /qt-qml-review/)
+  }
+  assert.equal(await git(repo, 'worktree', 'list', '--porcelain'), before)
+})
+
 test('a Claude run uses the agent through --agents and --agent, and the task alone is the input', async () => {
   const { args, run } = await started({ tool: 'Claude Code', task: 'Explain it', agent: { scope: 'user', name: 'tutor' } })
   assert.match(args[args.indexOf('--agents') + 1], /\.git[\\/]omni[\\/]runs[\\/][0-9a-f]{6}-agent\.json$/)
