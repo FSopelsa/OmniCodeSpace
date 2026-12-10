@@ -121,7 +121,8 @@ test('attach gives a screen and later chunks that add up to the terminal, with n
   off()
   const replay = new headless.Terminal({ cols: 100, rows: 30, scrollback: 2000, allowProposedApi: true })
   await new Promise<void>(resolve => replay.write(screen + chunks.join(''), resolve))
-  const lines = Array.from({ length: replay.buffer.active.length }, (_, i) => replay.buffer.active.getLine(i)!.translateToString(true))
+  // ConPTY sometimes repaints a line padded with real spaces, which translateToString(true) keeps.
+  const lines = Array.from({ length: replay.buffer.active.length }, (_, i) => replay.buffer.active.getLine(i)!.translateToString(true).trimEnd())
   assert.deepEqual(lines.filter(l => l.startsWith('line ')), Array.from({ length: 200 }, (_, i) => `line ${i + 1}`))
   replay.dispose()
   t.kill()
