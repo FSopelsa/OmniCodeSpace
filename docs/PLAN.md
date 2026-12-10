@@ -547,7 +547,7 @@ Asked for on 2026-11-30: create, tweak and configure agents in the app, so that 
 
 **Part 2, built.** [Model suggestions and star ratings](superpowers/specs/2026-11-30-model-suggestions-design.md) ranks models and efforts using benchmark data and per-agent weights. Apply saves a confirmed pick to the agent file. Finished runs can be rated, and the dated stars are shown beside the benchmark scores.
 
-**Part 3, next.** Extras include stats, live status, where an agent is available, what it can touch, try it, copy across tools or scopes, history and checks.
+**Part 3, next.** Extras include stats, live status, where an agent is available, what it can touch, try it, copy across tools or scopes, history and checks. The first three groups (stats and history, live status, try it and checks) have a draft design waiting for approval: `docs/superpowers/specs/2026-12-11-agents-page-part-3-design.md`.
 
 ### Terminal view in the page *(planned 2026-12-01)*
 
