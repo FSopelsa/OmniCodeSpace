@@ -42,5 +42,5 @@
 39. [ ] Type weights in Tracks, Roster, Agents, Map, To-do and Data: headings still use font-extrabold and font-bold. Match the 600 heading, 500 label scale now used in the header, Projects and Explain
 40. [x] Tests: npm test never finishes on Windows. node-pty held each silent test program's worker and pipes open after exit (.projectmem issue 0018)
 41. [x] Add a favicon link to index.html, since every page load logs a 404 for /favicon.ico
-42. [ ] Data: Vega logs 'Dropping "fit-y" because spec has discrete height.' for one of the charts
+42. [x] Data: Vega logs 'Dropping "fit-y" because spec has discrete height.' for one of the charts
 43. [x] Ignore .playwright-mcp/ in .gitignore and untrack its 35 committed screenshots and logs

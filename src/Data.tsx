@@ -37,7 +37,8 @@ function tokenSpec(from: number, to: number) {
 }
 
 const activitySpec = {
-  width: 'container', height: { step: 24 }, mark: 'rect',
+  // A fixed height, since a step height inside the fit-x autosize makes Vega-Lite warn on every draw.
+  width: 'container', height: DAYS.length * 24, mark: 'rect',
   encoding: {
     x: { field: 'hour', type: 'ordinal', title: 'Hour', scale: { domain: [...Array(24).keys()] }, axis: { labelAngle: 0 } },
     y: { field: 'weekday', type: 'ordinal', title: null, scale: { domain: DAYS } },
