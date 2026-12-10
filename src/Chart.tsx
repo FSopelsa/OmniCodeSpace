@@ -16,7 +16,7 @@ function theme() {
     autosize: { type: 'fit-x', contains: 'padding' },
     view: { stroke: null },
     axis: { labelColor: ink2, titleColor: ink2, gridColor: rule, domainColor: rule, tickColor: rule, labelFontSize: 12, titleFontSize: 12, titleFontWeight: 600 },
-    legend: { labelColor: ink, labelFontSize: 13, orient: 'top', title: null },
+    legend: { labelColor: ink, labelFontSize: 13, orient: 'top', title: null, titleColor: ink2, titleFontSize: 12, titleFontWeight: 600 },
     range: { category: ['--chart-1', '--chart-2', '--chart-3', '--chart-other'].map(css), heatmap: [css('--chart-low'), css('--chart-high')] },
     // A gap in the sheet colour between touching bars and cells, instead of a border.
     bar: { stroke: sheet, strokeWidth: 2 },
