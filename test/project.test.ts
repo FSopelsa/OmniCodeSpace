@@ -66,6 +66,25 @@ test('branch lane shows changed occurrences from a linked worktree', async () =>
   assert.doesNotMatch(readFileSync(join(root, 'TODO.md'), 'utf8'), /Later/)
 })
 
+test('a branch list shows only what the branch changed, so merged worktrees and stale copies drop out', async () => {
+  const dir = join(root, 'stale')
+  mkdirSync(dir)
+  await git(dir, 'init', '-q', '-b', 'main')
+  writeFileSync(join(dir, 'TODO.md'), '- [ ] Old\n- [ ] Open\n- [ ] Long\n')
+  await git(dir, 'add', 'TODO.md')
+  await git(dir, 'commit', '-q', '-m', 'Tasks')
+  await git(dir, 'worktree', 'add', '-q', '-b', 'merged', join(dir, 'merged'))
+  await git(dir, 'worktree', 'add', '-q', '-b', 'side', join(dir, 'side'))
+  writeFileSync(join(dir, 'side', 'TODO.md'), '- [ ] Old\n- [x] Open\n- [ ] Long\n- [ ] New\n')
+  await git(join(dir, 'side'), 'commit', '-q', '-a', '-m', 'Side work')
+  writeFileSync(join(dir, 'TODO.md'), '- [x] Old\n- [ ] Open\n- [ ] Long, reworded here\n')
+  await git(dir, 'commit', '-q', '-a', '-m', 'Done here')
+  const lists = await todoLists(dir)
+  assert.deepEqual(lists.map((list) => list.label), ['General', 'side'])
+  // Old and Long are as the branch found them, so its copies are stale. Open was done on the branch, which is news.
+  assert.deepEqual(lists[1].items.map((item) => [item.text, item.done]), [['Open', true], ['New', false]])
+})
+
 test('the first to-do added to a repo without TODO.md creates it', async () => {
   const fresh = join(root, 'fresh')
   mkdirSync(fresh)

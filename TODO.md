@@ -1,9 +1,10 @@
 # To-do
 
-1. [ ] Research 3D map view - solar system
+1. [x] Research 3D map view - solar system. Options and a question for the owner in docs/research-2026-12-11-solar-system-map.md
 2. [ ] Try the font Cascadia Mono in the different themes
-3. [ ] Terminal view in the page: an Interactive run you can type into from the Roster (PLAN.md, "Terminal view in the page"). Page built; still to check with a real Claude Code and Codex run, Allow push and a missing node-pty
-  - Claude Code checked 2026-12-07. Still to check: Codex interactive, and Esc then Tab in a real run.
+  - Compared 2026-12-11 in all eight themes on the Tracks commit history. Waiting for the owner's pick. Adopting it means a font package, since Windows 10 doesn't ship it, and the terminal too: src/Terminal.tsx sets "Overpass Mono" itself instead of using --font-mono.
+3. [x] Terminal view in the page: an Interactive run you can type into from the Roster (PLAN.md, "Terminal view in the page"). Page built; still to check with a real Claude Code and Codex run, Allow push and a missing node-pty
+  - Claude Code checked 2026-12-07. Codex 0.177 checked 2026-12-11: its screen, a typed follow-up, Esc interrupting a turn, Esc then Tab leaving the terminal, and Stop leaving no process. The missing node-pty case is now #47. Not checked: that interactive Codex really has no network (docs/PLAN.md).
 4. [x] Desktop notifications when a chat or run needs you, a run ends, or an order or report arrives, while an Omni tab is open (PLAN.md, "Desktop notifications")
 5. [x] Push gate: also catch GitHub MCP push tools, not just shell commands (docs/audit-2026-11-06.md #1)
 6. [x] Say in README and runs.ts that local programs can read the page token (audit #2)
@@ -27,11 +28,11 @@
 24. [ ] Event log: Codex events through the notify setting in ~/.codex/config.toml
 25. [x] Notifications: select the Claude Code chat in Roster when its notification is clicked
 26. [ ] Notifications: verify a Windows desktop toast after granting browser permission
-27. [ ] Runs: append each new line to a .jsonl record instead of rewriting the whole <id>.json every 2 seconds, if long runs make saving slow
-28. [ ] Codex: turn repos on from Codex sessions too, if its sandbox ever allows .git writes
+27. [x] Runs: append each new line to a .jsonl record instead of rewriting the whole <id>.json every 2 seconds, if long runs make saving slow. Not needed: measured 2026-12-11, a save takes about 1 ms at 1,000 lines, 6 ms at 10,000 and 33 ms at 50,000, at most once every 2 seconds
+28. [ ] Codex: turn repos on from Codex sessions too, if its sandbox ever allows .git writes. Checked 2026-12-11 with Codex 0.177's :workspace sandbox: other files write, but git config, update-ref and commit are still denied
 29. [x] On everywhere: skip a gitignored AGENTS.md or CLAUDE.md in the notes commit instead of failing and leaving the other note staged
 30. [x] On everywhere: Turn off deletes and commits a CLAUDE.md that holds only @AGENTS.md even when you wrote it; remember in git config that enable created it
-31. [ ] Agents: click through Install on a built-in in the browser (the route is checked, the form is not)
+31. [x] Agents: click through Install on a built-in in the browser (the route is checked, the form is not). Checked 2026-12-11: Install made both files and opened the copy, and a second Install showed "Codex already has an agent named researcher there."
 32. [x] Reports: /api/runs/cards runs several git commands per card on every poll, so many old run records slow it down
 33. [x] Agents: a Codex agent whose effort is outside low..max (such as minimal) can't be started from the app
 34. [x] Agents and On everywhere: use CLAUDE_CONFIG_DIR for user settings.json in agents.ts and everywhere.ts
@@ -46,6 +47,8 @@
 43. [x] Ignore .playwright-mcp/ in .gitignore and untrack its 35 committed screenshots and logs
 44. [x] Terminal: node-pty's console-list agent prints 'Error: AttachConsole failed' to the server's stderr each time an interactive run ends on Windows, since the post-exit kill() now runs. Harmless, but noisy. Gone with #45's fix, which skips the console list after exit
 45. [x] Tests: npm test failed 4 to 8 tests at random, as git or node exited with code 1. The #40 fix's kill() after exit made node-pty end the program's old PID 5 s later, which Windows had often given to another process (.projectmem issue 0021)
+46. [x] To-do tab: lists from merged worktrees repeated tasks done here as open. A branch list now shows only what the branch changed since it forked (.projectmem issue 0023)
+47. [x] Terminal: start an interactive run with node-pty missing and check the page shows terminal.ts's "Interactive runs need node-pty" message. Tested in test/terminal.test.ts: the run is refused with that message before any folder is made. That the Start dialog shows it is read from src/Runs.tsx, not clicked
 
 ## Suggested
 
@@ -55,4 +58,5 @@
 4. [x] Repo: untrack .superpowers/brainstorm, including its .last-token file, and add it to .gitignore
 5. [x] Remotes: strip the whole login from a URL whose password contains an unencoded @ (server/stack.ts, audit 2026-11-06)
 6. [x] Runs: pressing Stop a second time on macOS or Linux should not return an error (audit 2026-11-06)
-7. [ ] On everywhere: repos turned on before omni.createdclaudemd existed keep their CLAUDE.md on Turn off, since nothing says enable made it
+7. [x] On everywhere: repos turned on before omni.createdclaudemd existed keep their CLAUDE.md on Turn off, since nothing says enable made it. Turn off now also checks that Turn on's own commit added it
+8. [x] Pages: the Pages workflow fails on every push to main, because the repo has no Pages site (GitHub API 404). Turn Pages on in the repo settings, or remove .github/workflows/pages.yml. Done 2026-12-11: the owner set the Pages source to GitHub Actions, and the run started by hand published the site

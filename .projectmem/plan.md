@@ -19,6 +19,11 @@ To-do sweep, agreed 2026-12-10, in this order (numbers are `TODO.md` items):
 - [x] 3. Smaller open items: #14 and #15 order signatures, #17 to #19 run records, #20, #22, #32, #33
 - [ ] 4. Features: #38 ahead/behind main on hover (done), Data step 2 "make your own chart" (done, saved charts on this PC only, as the owner chose), Agents page part 3 (the owner picked stats and history, live status, and try it and checks to design first; draft in docs/superpowers/specs/2026-12-11-agents-page-part-3-design.md, waiting for the owner's approval before any build)
 
+Ten more to-dos, asked 2026-12-11 (branch `claude/todo-ten`, not pushed):
+- [x] #46 To-do lists no longer repeat tasks from merged worktrees; Suggested #7 legacy CLAUDE.md on Turn off
+- [x] #31 Agents Install clicked through; #3 real Codex terminal check; #47 missing node-pty test; #27 closed by measurement; #1 research note
+- [ ] Waiting for the owner: #2 font pick, #24 Codex notify (chain or replace the existing computer-use notify), Suggested #8 Pages (turn on or delete pages.yml), #26 toast, #28 still blocked by Codex's sandbox
+
 ## Next
 _Queued, but not started._
 
