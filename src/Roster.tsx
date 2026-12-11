@@ -100,6 +100,7 @@ export function Roster({ selected, onSelect, onWorktree, orders, focus }: { sele
   const [panelWidth, setPanelWidth] = usePanelWidth()
   const { data, error } = useJson<RosterData>('/api/roster', 5000)
   // Once per click, but on each poll until the chat shows up, since the notification can come from a newer read than this list.
+  // shortcut: a chat with no time today (a notification from before midnight) has no row to scroll to, render it apart if that comes up.
   const scrolledAt = useRef<number>(undefined)
   useEffect(() => {
     const target = pendingFocus(focus, scrolledAt.current)
