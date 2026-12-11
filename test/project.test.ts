@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { git } from '../server/git.ts'
-import { draftProfile, editProjectTodo, project, projectList, saveProject } from '../server/project.ts'
+import { draftProfile, editProjectTodo, project, projectList, saveProject, todoLists } from '../server/project.ts'
 
 Object.assign(process.env, { GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com' })
 const root = mkdtempSync(join(tmpdir(), 'omni-project-'))
@@ -56,6 +56,8 @@ test('branch lane shows changed occurrences from a linked worktree', async () =>
   writeFileSync(join(branch, 'TODO.md'), '## Now\n- [ ] Same\n- [ ] Same\n- [ ] Same\n- [ ] Extra\n')
   const view = await project(root)
   const lane = view.lists.find((list) => list.ref === 'refs/heads/feature')!
+  // The To-do tab gets the same lists as the Projects view.
+  assert.deepEqual(await todoLists(root), view.lists)
   assert.equal(lane.writable, true)
   assert.deepEqual(lane.items.map((item) => item.text), ['Same', 'Extra'])
   await assert.rejects(editProjectTodo(root, { branch: 'refs/heads/missing', revision: lane.revision, op: 'add', text: 'Bad' }), /writable worktree/)

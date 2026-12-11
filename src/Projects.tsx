@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { project, ProjectItem as Item, ProjectList as List, ProjectSection as Section, Tree } from '../server/project.ts'
 import type { StartRequest } from './Runs.tsx'
-import { Reminder } from './Todo.tsx'
+import { Done, Reminder } from './Todo.tsx'
 import { STATIC, button, post, primary, useJson } from './ui.tsx'
 
 type Project = Awaited<ReturnType<typeof project>>
@@ -194,9 +194,14 @@ export function ProjectsView({ path, onStart }: { path: string; onStart: (reques
           {entry.ordered ? 'Unorder' : 'Order'}
           </button>}
           </div>
-                  {list.items.filter((task) => task.section === entry.line).map((task) => taskButton(list, task))}</div>)}
-                {unheaded && !sections.some((entry) => entry.line === -1) && list.items.filter((task) => task.section === -1).map((task) => taskButton(list, task))}
-                {list.items.length === 0 && <p className="mt-2 px-2 text-sm text-ink-2">No tasks.</p>}</section>)}
+                  {list.items.filter((task) => task.section === entry.line && !task.done).map((task) => taskButton(list, task))}</div>)}
+                {unheaded && !sections.some((entry) => entry.line === -1) && list.items.filter((task) => task.section === -1 && !task.done).map((task) => taskButton(list, task))}
+                {list.items.length === 0 && <p className="mt-2 px-2 text-sm text-ink-2">No tasks.</p>}
+                {/* Finished tasks of this lane's sections, folded at its bottom. */}
+                {(() => {
+                  const done = list.items.filter((task) => task.done && (sections.some((entry) => entry.line === task.section) || (unheaded && task.section === -1)))
+                  return <Done count={done.length}>{done.map((task) => taskButton(list, task))}</Done>
+                })()}</section>)}
             </div>
           </div>
         </div>
