@@ -31,3 +31,12 @@ export function dayRows(sessions: RosterSession[], schedules: Schedule[], day: D
   })
   return [...busy, ...planned]
 }
+
+// A chat notification click. at tells two clicks on the same chat apart, so each one scrolls.
+export type Focus = { chat: string; at: number }
+
+// The first three chats of a card, plus the clicked one when it is further down.
+export const preview = (sessions: RosterSession[], chat?: string) => sessions.filter((s, i) => i < 3 || s.log === chat)
+
+// The chat still to scroll to: a click not yet scrolled for, retried on each poll until its row shows.
+export const pendingFocus = (focus: Focus | undefined, scrolledAt: number | undefined) => (focus && focus.at !== scrolledAt ? focus.chat : undefined)

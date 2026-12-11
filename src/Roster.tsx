@@ -1,6 +1,6 @@
 import { useEffect, useRef, type CSSProperties } from 'react'
 import type { Schedule } from '../server/schedules.ts'
-import { dayRows, type RosterSession, type Row } from './roster.ts'
+import { dayRows, pendingFocus, preview, type Focus, type RosterSession, type Row } from './roster.ts'
 import { describe, nextTime } from './rrule.ts'
 import { NeedsYou, type useOrders } from './Orders.tsx'
 import { RunList, RunPanel } from './Runs.tsx'
@@ -75,7 +75,7 @@ function Card({ row, chat }: { row: Row; chat?: string }) {
       <p className="break-words text-sm text-ink-2">{row.tool} in {row.project} · {row.sessions.length} {row.sessions.length === 1 ? 'chat' : 'chats'} · {ago(latest.last)}</p>
       {models.length > 0 && <p className="break-words text-sm text-ink-2">{models.join(' · ')}</p>}
       <ul className="mt-2 space-y-1.5 text-sm">
-        {row.sessions.filter((s, i) => i < 3 || s.log === chat).map((s) => {
+        {preview(row.sessions, chat).map((s) => {
           const status = sessionLamp(s)
           return (
             <li key={s.log} data-chat={s.log} aria-current={s.log === chat || undefined} className={`flex items-start gap-2 ${s.log === chat ? MARKED : ''}`}>
@@ -95,15 +95,17 @@ function Card({ row, chat }: { row: Row; chat?: string }) {
 // A chat whose notification you clicked.
 const MARKED = 'rounded-md outline-2 outline-offset-2 outline-wait'
 
-export function Roster({ selected, onSelect, onWorktree, orders, chat }: { selected?: string; onSelect: (id?: string) => void; onWorktree: (repo: string, worktree: string) => void; orders: ReturnType<typeof useOrders>; chat?: string }) {
+export function Roster({ selected, onSelect, onWorktree, orders, focus }: { selected?: string; onSelect: (id?: string) => void; onWorktree: (repo: string, worktree: string) => void; orders: ReturnType<typeof useOrders>; focus?: Focus }) {
+  const chat = focus?.chat
   const [panelWidth, setPanelWidth] = usePanelWidth()
   const { data, error } = useJson<RosterData>('/api/roster', 5000)
   // Once per click, but on each poll until the chat shows up, since the notification can come from a newer read than this list.
-  const scrolled = useRef<string>(undefined)
+  const scrolledAt = useRef<number>(undefined)
   useEffect(() => {
-    const row = chat && scrolled.current !== chat && document.querySelector(`[data-chat="${CSS.escape(chat)}"]`)
-    if (row) (row.scrollIntoView({ block: 'center' }), (scrolled.current = chat))
-  }, [chat, data])
+    const target = pendingFocus(focus, scrolledAt.current)
+    const row = target && document.querySelector(`[data-chat="${CSS.escape(target)}"]`)
+    if (row) (row.scrollIntoView({ block: 'center' }), (scrolledAt.current = focus!.at))
+  }, [focus, data])
   const now = new Date()
   const day = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   if (error) return <p className="p-5">{error}</p>
