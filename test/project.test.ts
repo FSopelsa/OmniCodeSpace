@@ -66,6 +66,16 @@ test('branch lane shows changed occurrences from a linked worktree', async () =>
   assert.doesNotMatch(readFileSync(join(root, 'TODO.md'), 'utf8'), /Later/)
 })
 
+test('the first to-do added to a repo without TODO.md creates it', async () => {
+  const fresh = join(root, 'fresh')
+  mkdirSync(fresh)
+  await git(fresh, 'init', '-q', '-b', 'main')
+  await git(fresh, 'commit', '-q', '--allow-empty', '-m', 'Initial')
+  const [general] = await todoLists(fresh)
+  await editProjectTodo(fresh, { revision: general.revision, op: 'add', text: 'First' })
+  assert.match(readFileSync(join(fresh, 'TODO.md'), 'utf8'), /- \[ \] First/)
+})
+
 test('a drafted profile is copied from the run worktree unless the checkout changed or the agent left it alone', async () => {
   const repo = mkdtempSync(join(tmpdir(), 'omni-draft-'))
   const worktree = `${repo}-run`
