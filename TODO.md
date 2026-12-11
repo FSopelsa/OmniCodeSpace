@@ -46,3 +46,9 @@
 43. [x] Ignore .playwright-mcp/ in .gitignore and untrack its 35 committed screenshots and logs
 44. [x] Terminal: node-pty's console-list agent prints 'Error: AttachConsole failed' to the server's stderr each time an interactive run ends on Windows, since the post-exit kill() now runs. Harmless, but noisy. Gone with #45's fix, which skips the console list after exit
 45. [x] Tests: npm test failed 4 to 8 tests at random, as git or node exited with code 1. The #40 fix's kill() after exit made node-pty end the program's old PID 5 s later, which Windows had often given to another process (.projectmem issue 0021)
+
+## Suggested
+
+1. [ ] README: add explainer, planner and researcher to the list of built-in agents
+2. [ ] CI: run npm test and npm run check on each push and pull request, since the only workflow publishes Pages
+3. [ ] Add a LICENSE file, or say in the README that none is granted
