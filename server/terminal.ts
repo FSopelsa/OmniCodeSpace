@@ -60,8 +60,11 @@ export async function openTerminal(bin: string, args: string[], opts: { cwd: str
     exited = true
     if (process.platform === 'win32') {
       // node-pty queues kill() until the program first prints, so one that never printed would keep its worker and pipes forever.
-      // shortcut: sets node-pty 1.1's private _isReady flag, recheck it when upgrading node-pty.
-      if ('_isReady' in pty) (pty as unknown as { _isReady: boolean })._isReady = true
+      // After exit, kill()'s console list always fails, and node-pty then kills the program's old PID 5 s later, which Windows may have given to another process. So the list is skipped.
+      // shortcut: sets node-pty 1.1's private _isReady and _agent._getConsoleProcessList, recheck both when upgrading node-pty.
+      const inside = pty as unknown as { _isReady?: boolean; _agent?: { _getConsoleProcessList?: () => Promise<number[]> } }
+      if ('_isReady' in inside) inside._isReady = true
+      if (inside._agent?._getConsoleProcessList) inside._agent._getConsoleProcessList = async () => []
       pty.kill()
     }
     // Keep the last screen so a late attach still redraws a finished run.

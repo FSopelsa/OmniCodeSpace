@@ -34,6 +34,21 @@ const echo = async (prefix: string) => {
   return t
 }
 
+test('a program that ended is never killed again by its old pid, which Windows may have given to another process', async () => {
+  const killed: number[] = []
+  const real = process.kill
+  process.kill = ((pid: number, signal?: string | number) => (killed.push(pid), real.call(process, pid, signal))) as typeof process.kill
+  try {
+    const t = await open('0')
+    await exited(t)
+    // node-pty's own fallback kill came 5 seconds after exit.
+    await new Promise(resolve => setTimeout(resolve, 5500))
+    assert.ok(!killed.includes(t.pid), `killed the old pid ${t.pid}`)
+  } finally {
+    process.kill = real
+  }
+})
+
 test('snapshot redraws what was printed', async () => {
   const t = await open(`process.stdout.write('hello\r\n');${WAIT}`)
   await waitFor(t, 'hello')

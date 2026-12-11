@@ -44,5 +44,5 @@
 41. [x] Add a favicon link to index.html, since every page load logs a 404 for /favicon.ico
 42. [x] Data: Vega logs 'Dropping "fit-y" because spec has discrete height.' for one of the charts
 43. [x] Ignore .playwright-mcp/ in .gitignore and untrack its 35 committed screenshots and logs
-44. [ ] Terminal: node-pty's console-list agent prints 'Error: AttachConsole failed' to the server's stderr each time an interactive run ends on Windows, since the post-exit kill() now runs. Harmless, but noisy
-45. [ ] Tests: with this PC busy (many MCP servers, Codex and other sessions), npm test at node's default concurrency (11 files at once here) fails 4 to 6 tests, different ones each run: git exits 1 with no stderr, and terminal.test.ts and todo.test.ts fail as whole files. With --test-concurrency=3 it passes 327/327 in 109 s. Find the limit being hit, or cap the concurrency in package.json
+44. [x] Terminal: node-pty's console-list agent prints 'Error: AttachConsole failed' to the server's stderr each time an interactive run ends on Windows, since the post-exit kill() now runs. Harmless, but noisy. Gone with #45's fix, which skips the console list after exit
+45. [x] Tests: npm test failed 4 to 8 tests at random, as git or node exited with code 1. The #40 fix's kill() after exit made node-pty end the program's old PID 5 s later, which Windows had often given to another process (.projectmem issue 0021)
