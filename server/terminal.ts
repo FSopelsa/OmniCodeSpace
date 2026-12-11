@@ -43,6 +43,20 @@ export async function openTerminal(bin: string, args: string[], opts: { cwd: str
   // node-pty's Windows search ignores PATHEXT, so a bare name like `claude` isn't found but `claude.exe` is.
   if (process.platform === 'win32' && !extname(bin)) bin += '.exe'
   const pty = loaded!.spawn(bin, args, { name: 'xterm-256color', cols, rows, cwd: opts.cwd, env })
+  if (process.platform === 'win32') {
+    // node-pty holds a resize until the program first prints, which can come as it is torn down: the held resize then throws where nothing can catch it.
+    // shortcut: wraps node-pty 1.1's private _agent.resize, recheck when upgrading node-pty.
+    const agent = (pty as unknown as { _agent?: { resize?: (c: number, r: number) => void } })._agent
+    const resize = agent?.resize?.bind(agent)
+    if (agent && resize)
+      agent.resize = (c, r) => {
+        try {
+          resize(c, r)
+        } catch (e) {
+          if (!/already exited/.test((e as Error).message)) throw e
+        }
+      }
+  }
   const screen = new Terminal({ cols, rows, scrollback: 2000, allowProposedApi: true })
   const serializer = new SerializeAddon()
   screen.loadAddon(serializer)

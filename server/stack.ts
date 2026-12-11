@@ -53,7 +53,7 @@ export async function remotes(repo: string) {
   const urls = new Map<string, string>()
   for (const line of list.split('\n').filter(Boolean)) {
     const [name, url] = line.split(/\s+/)
-    urls.set(name, url.replace(/\/\/[^/@]+@/, '//'))
+    urls.set(name, url.replace(/\/\/[^/]*@/, '//'))
   }
   const mine = new Set(local.split('\n'))
   const only = remote.split('\n').filter((r) => r && !r.endsWith('/HEAD') && !mine.has(r.slice(r.indexOf('/') + 1)))

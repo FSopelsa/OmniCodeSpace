@@ -213,6 +213,14 @@ test('disable undoes enable and leaves your own hooks and text', async () => {
   assert.deepEqual((await disable(dir)).changed, [])
 })
 
+test('disable keeps a CLAUDE.md you wrote that holds only the import', async () => {
+  const dir = await freshRepo('own-import')
+  writeFileSync(join(dir, 'CLAUDE.md'), '@AGENTS.md\n')
+  await enable(dir)
+  await disable(dir)
+  assert.equal(readFileSync(join(dir, 'CLAUDE.md'), 'utf8'), '@AGENTS.md\n')
+})
+
 test("disable leaves a note it didn't write", async () => {
   const dir = await freshRepo('edited')
   await enable(dir)

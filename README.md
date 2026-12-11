@@ -169,7 +169,7 @@ These are the tools' own agent files, so an agent you make here also works in yo
 - **Project agents** stay uncommitted. Commit `.claude/agents` and `.codex/agents` to share them.
 - **Plugin agents** can be edited, but updating the plugin replaces the file and your changes. **Clone** makes your own copy under the plain name, which a plugin update leaves alone. A clone can't reach files inside the plugin that its instructions point at.
 - **Delete** removes one version's file after you confirm.
-- **Built-in agents** are Omni's own, in [`agents/`](agents): `implementer`, `bug-fixer`, `reviewer`, `test-writer` and `docs-writer`. They don't appear in your chats until you **Install** one, for one tool or both, as yours or in a project. Edit the installed copy.
+- **Built-in agents** are Omni's own, in [`agents/`](agents): `implementer`, `bug-fixer`, `reviewer`, `test-writer`, `docs-writer`, `explainer`, `planner` and `researcher`. They don't appear in your chats until you **Install** one, for one tool or both, as yours or in a project. Edit the installed copy.
 
 **Running as an agent.** **Start a run** on an agent, or pick one under **Agent** in the Start dialog. Picking one sets the tool and fills its model, which you can still change.
 
@@ -290,6 +290,8 @@ npm test
 npm run check
 ```
 
+GitHub Actions runs both on Windows for each push and pull request ([`.github/workflows/test.yml`](.github/workflows/test.yml)).
+
 ## Layout
 
 - `server/git.ts`: every git query, and the catch-up brief.
@@ -309,3 +311,7 @@ npm run check
 - `server/enable.ts`: turns on automatic catch-up for a repo.
 - `src/`: the React interface, with the Tracks, Roster, Agents, Map, To-do, Data, Projects and Explain views. `lanes.ts` places commits on tracks, `roster.ts` lays out the day, `datasets.ts` turns sessions and commits into chart rows, and `Chart.tsx` draws a Vega-Lite spec with a table beside it. `Projects.tsx` and `Explain.tsx` draw their views, and `explain.ts` builds the step keys that mark where examples diverge.
 - `docs/PLAN.md`: research, decisions and next steps.
+
+## License
+
+No license is granted yet, so copying, changing or reusing this code needs the owner's permission.

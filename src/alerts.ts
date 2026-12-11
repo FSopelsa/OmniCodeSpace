@@ -6,7 +6,7 @@ import type { RosterSession } from './roster.ts'
 
 // A desktop notification. It names only the project, the agent or tool, and the state, because it can show on the lock screen:
 // never prompt text, commands, file names or order text, which is untrusted input.
-export type Alert = { key: string; title: string; body: string; open: { view: 'roster' | 'agents'; run?: string } }
+export type Alert = { key: string; title: string; body: string; open: { view: 'roster' | 'agents'; run?: string; chat?: string } }
 
 // The alerts that weren't there at the last poll. The first poll only records what's there, so a reload doesn't notify again.
 export const fresh = (before: Set<string> | undefined, now: Alert[]) => (before ? now.filter((a) => !before.has(a.key)) : [])
@@ -15,7 +15,7 @@ export const fresh = (before: Set<string> | undefined, now: Alert[]) => (before 
 export const chatAlerts = (sessions: RosterSession[]): Alert[] =>
   sessions
     .filter((s) => s.tool === 'Claude Code' && !s.headless && sessionLamp(s) === 'wait')
-    .map((s) => ({ key: `chat:${s.log}`, title: s.project, body: `${s.agent || s.tool} is waiting for you`, open: { view: 'roster' } }))
+    .map((s) => ({ key: `chat:${s.log}`, title: s.project, body: `${s.agent || s.tool} is waiting for you`, open: { view: 'roster', chat: s.log } }))
 
 const RUN = { waiting: 'waits for Allow push', finished: 'finished', failed: 'failed' } as const
 

@@ -10,3 +10,4 @@ dist
 
 public/snapshot
 .playwright-mcp/
+.superpowers/brainstorm/
