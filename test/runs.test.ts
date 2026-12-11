@@ -13,6 +13,8 @@ const GATE = join(import.meta.dirname, '..', 'server', 'gate.ts')
 const root = mkdtempSync(join(tmpdir(), 'omni-runs-'))
 const home = join(root, 'home')
 process.env[process.platform === 'win32' ? 'USERPROFILE' : 'HOME'] = home
+// With HOME moved, git on macOS and Linux finds no name to commit as.
+Object.assign(process.env, { GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com' })
 delete process.env.OMNI_AA_KEY
 delete process.env.OMNI_OPENROUTER_KEY
 const { api, token } = await import('../server/api.ts')
