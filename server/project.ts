@@ -122,17 +122,22 @@ export async function todoLists(repo: string, general = projectList(readTodo(rep
     } else branchText = await git(repo, 'show', `${ref}:TODO.md`).catch(() => '')
     if (branchText.length > MAX_TODO) continue
     const candidate = projectList(branchText, ref, name, Boolean(worktree))
+    const unshared = (counts: Map<string, number>) => {
+      const remaining = new Map(counts)
+      return candidate.items.filter((item) => {
+        const key = itemKey(candidate, item)
+        const count = remaining.get(key) ?? 0
+        if (count) remaining.set(key, count - 1)
+        return !count
+      })
+    }
+    // This checkout's items alone hide no more than the check below, so most lists end here without two more git calls.
+    if (!unshared(generalCounts).length) continue
     // A branch's copy of an item this checkout has since ticked or reworded is stale, not news. A merged branch's base is its tip.
     const base = await git(repo, 'merge-base', 'HEAD', ref).catch(() => '')
-    const before = itemCounts(projectList(base ? await git(repo, 'show', `${base}:TODO.md`).catch(() => '') : '', ref, name, false))
-    const remaining = new Map(generalCounts)
-    for (const [key, count] of before) remaining.set(key, Math.max(count, remaining.get(key) ?? 0))
-    candidate.items = candidate.items.filter((item) => {
-      const key = itemKey(candidate, item)
-      const count = remaining.get(key) ?? 0
-      if (count) remaining.set(key, count - 1)
-      return !count
-    })
+    const known = new Map(generalCounts)
+    for (const [key, count] of itemCounts(projectList(base ? await git(repo, 'show', `${base}:TODO.md`).catch(() => '') : '', ref, name, false))) known.set(key, Math.max(count, known.get(key) ?? 0))
+    candidate.items = unshared(known)
     if (!candidate.items.length) continue
     lists.push(candidate)
   }
