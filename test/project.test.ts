@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { git } from '../server/git.ts'
-import { draftProfile, editProjectTodo, project, projectList, saveProject } from '../server/project.ts'
+import { draftProfile, editProjectTodo, project, projectList, saveProject, todoLists } from '../server/project.ts'
 
 Object.assign(process.env, { GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com' })
 const root = mkdtempSync(join(tmpdir(), 'omni-project-'))
@@ -56,12 +56,24 @@ test('branch lane shows changed occurrences from a linked worktree', async () =>
   writeFileSync(join(branch, 'TODO.md'), '## Now\n- [ ] Same\n- [ ] Same\n- [ ] Same\n- [ ] Extra\n')
   const view = await project(root)
   const lane = view.lists.find((list) => list.ref === 'refs/heads/feature')!
+  // The To-do tab gets the same lists as the Projects view.
+  assert.deepEqual(await todoLists(root), view.lists)
   assert.equal(lane.writable, true)
   assert.deepEqual(lane.items.map((item) => item.text), ['Same', 'Extra'])
   await assert.rejects(editProjectTodo(root, { branch: 'refs/heads/missing', revision: lane.revision, op: 'add', text: 'Bad' }), /writable worktree/)
   await editProjectTodo(root, { branch: lane.ref, revision: lane.revision, op: 'add', text: 'Later', section: 0 })
   assert.match(readFileSync(join(branch, 'TODO.md'), 'utf8'), /Later/)
   assert.doesNotMatch(readFileSync(join(root, 'TODO.md'), 'utf8'), /Later/)
+})
+
+test('the first to-do added to a repo without TODO.md creates it', async () => {
+  const fresh = join(root, 'fresh')
+  mkdirSync(fresh)
+  await git(fresh, 'init', '-q', '-b', 'main')
+  await git(fresh, 'commit', '-q', '--allow-empty', '-m', 'Initial')
+  const [general] = await todoLists(fresh)
+  await editProjectTodo(fresh, { revision: general.revision, op: 'add', text: 'First' })
+  assert.match(readFileSync(join(fresh, 'TODO.md'), 'utf8'), /- \[ \] First/)
 })
 
 test('a drafted profile is copied from the run worktree unless the checkout changed or the agent left it alone', async () => {

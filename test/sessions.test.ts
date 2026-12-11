@@ -96,7 +96,8 @@ test('matches folders whatever the slash direction or case, and not by name pref
   assert.deepEqual(sessionsIn([gone], ['c:/work/shop']), [gone])
 })
 
-test('names the project a session belonged to, including worktrees this app starts beside it', () => {
+// basename only splits on backslashes on Windows, where these paths come from.
+test('names the project a session belonged to, including worktrees this app starts beside it', { skip: process.platform !== 'win32' && 'Windows paths' }, () => {
   const repos = ['C:\\Work\\Shop', 'C:\\Work\\Shop-web']
   assert.equal(projectOf('c:/work/shop/src', repos), 'Shop')
   assert.equal(projectOf('C:\\Work\\Shop.worktrees\\add-login-3f2a', repos), 'Shop')

@@ -31,6 +31,9 @@ test('names languages and dependencies, and remotes without their logins', async
   await git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
   await git(repo, 'update-ref', 'refs/remotes/origin/claude/cloud-plan', 'HEAD')
   assert.deepEqual(await remotes(repo), [{ name: 'origin', url: 'https://github.com/felix/shop.git', only: ['claude/cloud-plan'] }])
+  // An unencoded @ in the password must not leave the rest of it in the URL.
+  await git(repo, 'remote', 'add', 'backup', 'https://felix:p@ss@example.com/shop@v1.git')
+  assert.equal((await remotes(repo)).find((r) => r.name === 'backup')?.url, 'https://example.com/shop@v1.git')
 })
 
 test('strips a whole login whose password holds an unencoded @', async () => {
