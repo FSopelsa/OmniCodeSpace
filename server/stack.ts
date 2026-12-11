@@ -53,7 +53,6 @@ export async function remotes(repo: string) {
   const urls = new Map<string, string>()
   for (const line of list.split('\n').filter(Boolean)) {
     const [name, url] = line.split(/\s+/)
-    // Up to the last @ before the path, since a password may hold an unencoded @.
     urls.set(name, url.replace(/\/\/[^/]*@/, '//'))
   }
   const mine = new Set(local.split('\n'))

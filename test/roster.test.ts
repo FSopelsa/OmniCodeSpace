@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { schedules } from '../server/schedules.ts'
-import { dayRows, type RosterSession } from '../src/roster.ts'
+import { dayRows, pendingFocus, preview, type RosterSession } from '../src/roster.ts'
 import { describe, nextTime, timesOn } from '../src/rrule.ts'
 
 const home = mkdtempSync(join(tmpdir(), 'omni-roster-'))
@@ -71,4 +71,20 @@ test("today's rows group by agent and project, and clip work to the day", () => 
   // A chat that ran past midnight starts at midnight on the timetable.
   assert.equal(rows[2].bars[0].from, tuesday.getTime())
   assert.deepEqual(rows[3].planned, [new Date(2026, 10, 3, 22).getTime()])
+})
+
+test('a card shows its first three chats, plus a notified one further down', () => {
+  const chats = ['a', 'b', 'c', 'd', 'e'].map((log) => ({ log }) as RosterSession)
+  assert.deepEqual(preview(chats).map((s) => s.log), ['a', 'b', 'c'])
+  assert.deepEqual(preview(chats, 'e').map((s) => s.log), ['a', 'b', 'c', 'e'])
+  assert.deepEqual(preview(chats, 'b').map((s) => s.log), ['a', 'b', 'c'])
+})
+
+test('each notification click scrolls once, even a second click on the same chat', () => {
+  assert.equal(pendingFocus(undefined, undefined), undefined)
+  const first = { chat: 'c1.jsonl', at: 1 }
+  // Not found yet, so the next poll tries again.
+  assert.equal(pendingFocus(first, undefined), 'c1.jsonl')
+  assert.equal(pendingFocus(first, 1), undefined)
+  assert.equal(pendingFocus({ chat: 'c1.jsonl', at: 2 }, 1), 'c1.jsonl')
 })

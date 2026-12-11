@@ -536,7 +536,7 @@ export function stopRun(id: unknown) {
     try {
       process.kill(-pid, 'SIGTERM')
     } catch (e) {
-      // The group already ended, as after an earlier Stop, before Node saw the exit.
+      // A second Stop can land after the group is gone but before the exit event.
       if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e
     }
   }
@@ -581,7 +581,8 @@ async function mergeCheck(run: Run) {
   if (!into) return null
   // Exit code 1 means conflicts, and stdout then lists them after the tree id.
   const out: string | null = await git(run.repo, 'merge-tree', '--write-tree', '--name-only', '--no-messages', into, run.branch).catch((e) => (e.code === 1 ? String(e.stdout) : null))
-  return out === null ? null : { into, conflicts: out.trim().split('\n').slice(1).filter(Boolean) }
+  // A real merge always prints the tree id, and a branch with no commits yet also exits 1, with nothing on stdout.
+  return out?.trim() ? { into, conflicts: out.trim().split('\n').slice(1).filter(Boolean) } : null
 }
 
 // Codex can't commit, so the files it adds, such as a reviewer's review.md, are untracked, and plain git diff leaves them out.

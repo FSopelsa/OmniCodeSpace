@@ -76,6 +76,17 @@ test('resize rejects 0, NaN, 100000 and 1.5', async () => {
   t.kill()
 })
 
+test('a resize queued before the program printed never runs after it ends', async () => {
+  // On Windows node-pty holds the resize until the first print, which may only come as the program is torn down.
+  const t = await open(WAIT)
+  t.resize(100, 30)
+  const done = exited(t)
+  t.kill()
+  await done
+  // A queued resize that ran now would throw "Cannot resize a pty that has already exited" and fail this test.
+  await new Promise(resolve => setTimeout(resolve, 1000))
+})
+
 test('kill ends the program', async () => {
   const t = await open(`setInterval(() => {}, 1000)`)
   const done = exited(t)

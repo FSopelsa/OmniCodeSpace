@@ -10,7 +10,7 @@ import { AgentsView } from './Agents.tsx'
 import { cardAlerts, chatAlerts, orderAlerts, runAlerts } from './alerts.ts'
 import { NotifySwitch, useNotify, useNotifySetting } from './Notify.tsx'
 import { needsYou } from './Reports.tsx'
-import type { RosterSession } from './roster.ts'
+import type { Focus, RosterSession } from './roster.ts'
 import { DataView } from './Data.tsx'
 import { ExplainView } from './Explain.tsx'
 import { ProjectsView } from './Projects.tsx'
@@ -391,6 +391,8 @@ export function App() {
   const [view, setView] = useState<keyof typeof VIEWS>('tracks')
   const [mapWorktree, setMapWorktree] = useState<string>()
   const [run, setRun] = useState<string>()
+  // The chat a notification was clicked for, marked in Roster.
+  const [focus, setFocus] = useState<Focus>()
   const [starting, onStart] = useState<StartRequest>()
   const [theme, setTheme] = useState(savedTheme)
   // What this page just turned on, off or skipped, so the list needn't wait for its next read.
@@ -412,6 +414,7 @@ export function App() {
       setMapWorktree(undefined)
       setView(alert.open.view)
       if (alert.open.run) setRun(alert.open.run)
+      setFocus(alert.open.chat ? { chat: alert.open.chat, at: Date.now() } : undefined)
     },
   )
   const repos = (data?.repos ?? []).map((r) => ({ ...r, state: turned[r.path] ?? r.state })).sort((a, b) => b.last.localeCompare(a.last))
@@ -483,7 +486,7 @@ export function App() {
         />
       )}
       <main className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)]">
-      {view === 'roster' ? <Roster selected={run} onSelect={setRun} onWorktree={(repo, worktree) => {
+      {view === 'roster' ? <Roster selected={run} onSelect={setRun} focus={focus} onWorktree={(repo, worktree) => {
         setPath(repo)
         setMapWorktree(worktree)
         setView('map')

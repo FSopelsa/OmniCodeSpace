@@ -417,7 +417,7 @@ test('an agent that is not listed is refused before anything starts', async () =
   assert.deepEqual([elsewhere.status, (await elsewhere.json()).error], [404, 'That folder is not a repo in this workspace.'])
 })
 
-test('a refused push is denied, and stop ends the whole run', async () => {
+test('a refused push is denied, and stop ends the whole run, even pressed twice', async () => {
   const run = await startRun(repo, { tool: 'Claude Code', task: 'Again' }, address(), fake())
   await until(run.id, (r) => r.status === 'waiting')
   await post('/runs/answer', { id: run.id, allow: false })
@@ -426,6 +426,7 @@ test('a refused push is denied, and stop ends the whole run', async () => {
 
   const hung = await startRun(repo, { tool: 'Claude Code', task: 'Wait forever' }, address(), fake('hang'))
   await until(hung.id, (r) => r.lines.length > 0)
+  stopRun(hung.id)
   stopRun(hung.id)
   assert.equal((await until(hung.id, (r) => r.status !== 'running')).status, 'stopped')
 })
@@ -566,6 +567,34 @@ test("a finished run's folder can be removed, never with uncommitted work, and i
   assert.ok(await rev(repo, `refs/heads/${run.branch}`))
   assert.ok(!listRuns().some((r) => r.id === run.id))
   assert.ok(!existsSync(join(repo, '.git', 'omni', 'runs', `${run.id}.json`)))
+})
+
+test("an order run's folder is shared by its branch, so it stays while another run there works", async () => {
+  const order = { branch: 'omni/orders/tidy', ask: '' }
+  const first = await startRun(repo, { tool: 'Claude Code', task: 'order', branch: order.branch, from: base, order }, address(), fake('quick'))
+  await until(first.id, (r) => r.status === 'finished')
+  const second = await startRun(repo, { tool: 'Claude Code', task: 'order again', branch: order.branch, from: base, order }, address(), fake('hang'))
+  assert.equal(second.worktree, first.worktree)
+  await assert.rejects(removeRun(first.id), /Stop it first/)
+  stopRun(second.id)
+  await until(second.id, (r) => r.status === 'stopped')
+  await removeRun(first.id)
+  assert.ok(!existsSync(first.worktree))
+  assert.ok(await rev(repo, `refs/heads/${order.branch}`))
+  // Its folder is already gone, so only the record goes.
+  await removeRun(second.id)
+  assert.ok(!listRuns().some((r) => r.id === first.id || r.id === second.id))
+})
+
+test('review has no merge check while the checkout is on a branch with no commits yet', async () => {
+  const run = await startRun(repo, { tool: 'Claude Code', task: 'empty' }, address(), fake('quick'))
+  await until(run.id, (r) => r.status === 'finished')
+  await git(repo, 'checkout', '-q', '--orphan', 'empty')
+  try {
+    assert.equal((await reviewRun(run.id)).merge, null)
+  } finally {
+    await git(repo, 'checkout', '-q', 'main')
+  }
 })
 
 test('a Claude Code run says which login it bills', async () => {

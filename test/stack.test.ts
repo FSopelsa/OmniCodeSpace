@@ -35,3 +35,8 @@ test('names languages and dependencies, and remotes without their logins', async
   await git(repo, 'remote', 'add', 'backup', 'https://felix:p@ss@example.com/shop@v1.git')
   assert.equal((await remotes(repo)).find((r) => r.name === 'backup')?.url, 'https://example.com/shop@v1.git')
 })
+
+test('strips a whole login whose password holds an unencoded @', async () => {
+  await git(repo, 'remote', 'add', 'odd', 'https://felix:p@ss@github.com/felix/shop.git')
+  assert.equal((await remotes(repo)).find((r) => r.name === 'odd')?.url, 'https://github.com/felix/shop.git')
+})
