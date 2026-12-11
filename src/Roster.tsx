@@ -1,4 +1,4 @@
-import { useEffect, type CSSProperties } from 'react'
+import { useEffect, useRef, type CSSProperties } from 'react'
 import type { Schedule } from '../server/schedules.ts'
 import { dayRows, type RosterSession, type Row } from './roster.ts'
 import { describe, nextTime } from './rrule.ts'
@@ -75,7 +75,7 @@ function Card({ row, chat }: { row: Row; chat?: string }) {
       <p className="break-words text-sm text-ink-2">{row.tool} in {row.project} · {row.sessions.length} {row.sessions.length === 1 ? 'chat' : 'chats'} · {ago(latest.last)}</p>
       {models.length > 0 && <p className="break-words text-sm text-ink-2">{models.join(' · ')}</p>}
       <ul className="mt-2 space-y-1.5 text-sm">
-        {row.sessions.slice(0, 3).map((s) => {
+        {row.sessions.filter((s, i) => i < 3 || s.log === chat).map((s) => {
           const status = sessionLamp(s)
           return (
             <li key={s.log} data-chat={s.log} aria-current={s.log === chat || undefined} className={`flex items-start gap-2 ${s.log === chat ? MARKED : ''}`}>
@@ -98,11 +98,12 @@ const MARKED = 'rounded-md outline-2 outline-offset-2 outline-wait'
 export function Roster({ selected, onSelect, onWorktree, orders, chat }: { selected?: string; onSelect: (id?: string) => void; onWorktree: (repo: string, worktree: string) => void; orders: ReturnType<typeof useOrders>; chat?: string }) {
   const [panelWidth, setPanelWidth] = usePanelWidth()
   const { data, error } = useJson<RosterData>('/api/roster', 5000)
-  const loaded = Boolean(data)
-  // Once per click and once the list is there, so the 5 s poll doesn't keep scrolling.
+  // Once per click, but on each poll until the chat shows up, since the notification can come from a newer read than this list.
+  const scrolled = useRef<string>(undefined)
   useEffect(() => {
-    if (chat && loaded) document.querySelector(`[data-chat="${CSS.escape(chat)}"]`)?.scrollIntoView({ block: 'center' })
-  }, [chat, loaded])
+    const row = chat && scrolled.current !== chat && document.querySelector(`[data-chat="${CSS.escape(chat)}"]`)
+    if (row) (row.scrollIntoView({ block: 'center' }), (scrolled.current = chat))
+  }, [chat, data])
   const now = new Date()
   const day = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   if (error) return <p className="p-5">{error}</p>
