@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import headless from '@xterm/headless'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { openTerminal, type Term } from '../server/terminal.ts'
 
 // Programs still running at the end are killed, so a failed test can't keep the file from exiting.
@@ -170,4 +175,25 @@ test('a bare program name runs on Windows, where node-pty ignores PATHEXT', { sk
   const t = await openTerminal('node', ['-e', "process.stdout.write('bare-ok')"], { cwd: process.cwd(), env: process.env })
   await waitFor(t, 'bare-ok')
   t.kill()
+})
+
+test('without node-pty an interactive run says why and makes no folder', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'omni-nopty-'))
+  try {
+    spawnSync('git', ['init', '-q', '-b', 'main', dir])
+    spawnSync('git', ['-C', dir, '-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'Initial'])
+    const runs = pathToFileURL(join(import.meta.dirname, '..', 'server', 'runs.ts')).href
+    // node is the command, so a run that starts anyway runs nothing.
+    const script = `import { registerHooks } from 'node:module'
+registerHooks({ resolve: (s, c, next) => { if (s === 'node-pty') throw new Error("Cannot find package 'node-pty'"); return next(s, c) } })
+const { startRun } = await import(${JSON.stringify(runs)})
+await startRun(${JSON.stringify(dir)}, { tool: 'Claude Code', task: 'x', interactive: true }, 'http://127.0.0.1:1/api', [process.execPath, ['-e', '']])
+  .then(() => console.log('started'), (e) => console.log(e.message))`
+    const { stdout } = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 30_000 })
+    assert.match(stdout, /Interactive runs need node-pty, which didn't load: Cannot find package 'node-pty'/)
+    assert.equal(existsSync(`${dir}.worktrees`), false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(`${dir}.worktrees`, { recursive: true, force: true })
+  }
 })

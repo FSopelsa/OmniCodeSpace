@@ -28,8 +28,8 @@
 24. [ ] Event log: Codex events through the notify setting in ~/.codex/config.toml
 25. [x] Notifications: select the Claude Code chat in Roster when its notification is clicked
 26. [ ] Notifications: verify a Windows desktop toast after granting browser permission
-27. [ ] Runs: append each new line to a .jsonl record instead of rewriting the whole <id>.json every 2 seconds, if long runs make saving slow
-28. [ ] Codex: turn repos on from Codex sessions too, if its sandbox ever allows .git writes
+27. [x] Runs: append each new line to a .jsonl record instead of rewriting the whole <id>.json every 2 seconds, if long runs make saving slow. Not needed: measured 2026-12-11, a save takes about 1 ms at 1,000 lines, 6 ms at 10,000 and 33 ms at 50,000, at most once every 2 seconds
+28. [ ] Codex: turn repos on from Codex sessions too, if its sandbox ever allows .git writes. Checked 2026-12-11 with Codex 0.177's :workspace sandbox: other files write, but git config, update-ref and commit are still denied
 29. [x] On everywhere: skip a gitignored AGENTS.md or CLAUDE.md in the notes commit instead of failing and leaving the other note staged
 30. [x] On everywhere: Turn off deletes and commits a CLAUDE.md that holds only @AGENTS.md even when you wrote it; remember in git config that enable created it
 31. [x] Agents: click through Install on a built-in in the browser (the route is checked, the form is not). Checked 2026-12-11: Install made both files and opened the copy, and a second Install showed "Codex already has an agent named researcher there."
@@ -48,7 +48,7 @@
 44. [x] Terminal: node-pty's console-list agent prints 'Error: AttachConsole failed' to the server's stderr each time an interactive run ends on Windows, since the post-exit kill() now runs. Harmless, but noisy. Gone with #45's fix, which skips the console list after exit
 45. [x] Tests: npm test failed 4 to 8 tests at random, as git or node exited with code 1. The #40 fix's kill() after exit made node-pty end the program's old PID 5 s later, which Windows had often given to another process (.projectmem issue 0021)
 46. [x] To-do tab: lists from merged worktrees repeated tasks done here as open. A branch list now shows only what the branch changed since it forked (.projectmem issue 0023)
-47. [ ] Terminal: start an interactive run with node-pty missing and check the page shows terminal.ts's "Interactive runs need node-pty" message
+47. [x] Terminal: start an interactive run with node-pty missing and check the page shows terminal.ts's "Interactive runs need node-pty" message. Tested in test/terminal.test.ts: the run is refused with that message before any folder is made, and the Start dialog shows the error
 
 ## Suggested
 
