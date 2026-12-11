@@ -78,6 +78,60 @@ function profileParts(text: string) {
   return { fields, sections }
 }
 
+function readTodo(repo: string) {
+  const path = safe(repo, 'TODO.md')
+  const text = existsSync(path) ? readFileSync(path, 'utf8') : ''
+  if (text.length > MAX_TODO) throw new Error('TODO.md is too large.')
+  return text
+}
+
+// The checkout's TODO.md first, then the TODO.md of each branch not merged here, with the items it shares with the first left out.
+export async function todoLists(repo: string, general = projectList(readTodo(repo), '', 'General', true)): Promise<ProjectList[]> {
+  const lists: ProjectList[] = [general]
+  const linked = await worktrees(repo)
+  const head = await git(repo, 'rev-parse', '--verify', 'HEAD').catch(() => '')
+  const records = head ? (await git(repo, 'for-each-ref', '--no-merged=HEAD', '--sort=-committerdate', '--format=%(refname)%09%(objectname)%09%(symref)%09%(upstream)', 'refs/heads', 'refs/remotes')).split('\n').filter(Boolean) : []
+  const refs = records.map((line) => line.split('\t'))
+  for (const entry of linked) {
+    const ref = `refs/heads/${entry.branch}`
+    if (entry.branch && !refs.some(([name]) => name === ref)) refs.push([ref, '', '', ''])
+  }
+  const tips = new Map(refs.map(([ref, tip]) => [ref, tip]))
+  const duplicates = new Set(refs.flatMap(([ref, tip, , upstream]) => ref.startsWith('refs/heads/') && upstream && tips.get(upstream) === tip ? [upstream] : []))
+  // shortcut: inspect the newest 64 refs and display eight lanes, raise the scan cap if older branches matter.
+  for (const [ref, , symref] of refs.slice(0, 64)) {
+    if (lists.length > 8) break
+    if (!ref.startsWith('refs/heads/') && !ref.startsWith('refs/remotes/')) continue
+    if (symref || duplicates.has(ref)) continue
+    const name = ref.replace(/^refs\/(heads|remotes)\//, '')
+    const worktree = ref.startsWith('refs/heads/') ? linked.find((entry) => entry.branch === name) : undefined
+    let branchText = ''
+    if (worktree) {
+      try {
+        const linkedPath = safe(worktree.path, 'TODO.md')
+        branchText = existsSync(linkedPath) ? readFileSync(linkedPath, 'utf8') : ''
+      } catch { continue }
+    } else branchText = await git(repo, 'show', `${ref}:TODO.md`).catch(() => '')
+    if (branchText.length > MAX_TODO) continue
+    const candidate = projectList(branchText, ref, name, Boolean(worktree))
+    const itemKey = (list: ProjectList, item: ProjectItem) => JSON.stringify([list.sections.find((section) => section.line === item.section)?.title ?? '', item.text, item.done])
+    const remaining = new Map<string, number>()
+    for (const item of general.items) {
+      const key = itemKey(general, item)
+      remaining.set(key, (remaining.get(key) ?? 0) + 1)
+    }
+    candidate.items = candidate.items.filter((item) => {
+      const key = itemKey(candidate, item)
+      const count = remaining.get(key) ?? 0
+      if (count) remaining.set(key, count - 1)
+      return !count
+    })
+    if (!candidate.items.length) continue
+    lists.push(candidate)
+  }
+  return lists
+}
+
 export async function project(repo: string, snapshot = false) {
   const profile = snapshot ? '' : safe(repo, PROFILE)
   const exists = snapshot ? false : existsSync(profile)
@@ -88,50 +142,7 @@ export async function project(repo: string, snapshot = false) {
   if (todoText.length > MAX_TODO) throw new Error('TODO.md is too large.')
   const files = (snapshot ? await git(repo, 'ls-tree', '-r', '--name-only', '-z', 'HEAD').catch(() => '') : await git(repo, 'ls-files', '-z')).split('\0').filter(Boolean)
   const general = projectList(todoText, '', 'General', !snapshot)
-  const lists: ProjectList[] = [general]
-  if (!snapshot) {
-    const linked = await worktrees(repo)
-    const head = await git(repo, 'rev-parse', '--verify', 'HEAD').catch(() => '')
-    const records = head ? (await git(repo, 'for-each-ref', '--no-merged=HEAD', '--sort=-committerdate', '--format=%(refname)%09%(objectname)%09%(symref)%09%(upstream)', 'refs/heads', 'refs/remotes')).split('\n').filter(Boolean) : []
-    const refs = records.map((line) => line.split('\t'))
-    for (const entry of linked) {
-      const ref = `refs/heads/${entry.branch}`
-      if (entry.branch && !refs.some(([name]) => name === ref)) refs.push([ref, '', '', ''])
-    }
-    const tips = new Map(refs.map(([ref, tip]) => [ref, tip]))
-    const duplicates = new Set(refs.flatMap(([ref, tip, , upstream]) => ref.startsWith('refs/heads/') && upstream && tips.get(upstream) === tip ? [upstream] : []))
-    // shortcut: inspect the newest 64 refs and display eight lanes, raise the scan cap if older branches matter.
-    for (const [ref, , symref] of refs.slice(0, 64)) {
-      if (lists.length > 8) break
-      if (!ref.startsWith('refs/heads/') && !ref.startsWith('refs/remotes/')) continue
-      if (symref || duplicates.has(ref)) continue
-      const name = ref.replace(/^refs\/(heads|remotes)\//, '')
-      const worktree = ref.startsWith('refs/heads/') ? linked.find((entry) => entry.branch === name) : undefined
-      let branchText = ''
-      if (worktree) {
-        try {
-          const linkedPath = safe(worktree.path, 'TODO.md')
-          branchText = existsSync(linkedPath) ? readFileSync(linkedPath, 'utf8') : ''
-        } catch { continue }
-      } else branchText = await git(repo, 'show', `${ref}:TODO.md`).catch(() => '')
-      if (branchText.length > MAX_TODO) continue
-      const candidate = projectList(branchText, ref, name, Boolean(worktree))
-      const itemKey = (list: ProjectList, item: ProjectItem) => JSON.stringify([list.sections.find((section) => section.line === item.section)?.title ?? '', item.text, item.done])
-      const remaining = new Map<string, number>()
-      for (const item of general.items) {
-        const key = itemKey(general, item)
-        remaining.set(key, (remaining.get(key) ?? 0) + 1)
-      }
-      candidate.items = candidate.items.filter((item) => {
-        const key = itemKey(candidate, item)
-        const count = remaining.get(key) ?? 0
-        if (count) remaining.set(key, count - 1)
-        return !count
-      })
-      if (!candidate.items.length) continue
-      lists.push(candidate)
-    }
-  }
+  const lists = snapshot ? [general] : await todoLists(repo, general)
   const { fields, sections } = profileParts(text)
   const section = (name: string) => sections.find((part) => part.name === name)?.content ?? ''
   return {

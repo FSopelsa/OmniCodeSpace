@@ -290,7 +290,7 @@ npm test
 npm run check
 ```
 
-GitHub Actions runs both on Windows for each push and pull request ([`.github/workflows/test.yml`](.github/workflows/test.yml)).
+GitHub Actions runs both on Windows and Linux for each push and pull request ([`.github/workflows/test.yml`](.github/workflows/test.yml)).
 
 ## Layout
 

@@ -8,8 +8,12 @@ permissions:
 
 jobs:
   test:
-    # Windows, since that is the owner's PC and some tests expect Windows paths.
-    runs-on: windows-latest
+    # Windows is the owner's PC. Linux runs the macOS and Linux code paths, and skips the tests that use Windows paths.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     env:
       # The tests commit in temporary repos with their own HOME, so git needs a name from here.
       GIT_AUTHOR_NAME: CI

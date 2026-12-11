@@ -527,7 +527,8 @@ export function stopRun(id: unknown) {
     return live.run
   }
   const pid = live.child?.pid
-  if (!pid || live.child?.exitCode !== null) return live.run
+  // A child ended by a signal keeps exitCode null and sets signalCode instead.
+  if (!pid || live.child?.exitCode !== null || live.child.signalCode !== null) return live.run
   live.stopping = true
   // The agent starts its own processes, so the whole tree goes.
   if (process.platform === 'win32') execFile('taskkill', ['/pid', String(pid), '/T', '/F'], () => {})

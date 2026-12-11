@@ -17,7 +17,7 @@ import { createAgent, deleteAgent, findAgent, installAgent, listAgents, markDefa
 import { candidates, readBench, refresh, type Bench, type SourceData } from './benchmarks.ts'
 import { defaultWeights, rank, readWeights, saveWeights, type WeightsEntry } from './suggest.ts'
 import { defaults, readJson, setup } from './setup.ts'
-import { draftProfile, editProjectTodo, project, saveProject, shareProject } from './project.ts'
+import { draftProfile, editProjectTodo, project, saveProject, shareProject, todoLists } from './project.ts'
 import { remotes, stack } from './stack.ts'
 import { editTodo, shareTodo, todo } from './todo.ts'
 import { listFlows, readFlow } from './flows.ts'
@@ -208,8 +208,11 @@ export async function route(url: URL) {
       const [built, linked] = await Promise.all([stack(repo), remotes(repo)])
       return { stack: built, remotes: linked }
     }
-    case '/todo':
-      return todo(await knownRepo(path))
+    case '/todo': {
+      const repo = await knownRepo(path)
+      const [list, lists] = await Promise.all([todo(repo), todoLists(repo)])
+      return { ...list, lists }
+    }
     case '/project':
       return project(await knownRepo(path))
     case '/agents': {
