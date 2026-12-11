@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Compared, Worktree } from '../server/git.ts'
+import type { Overlap } from '../server/overlaps.ts'
 import type { Session } from '../server/sessions.ts'
 import type { Setup } from '../server/setup.ts'
 import { standing } from './lanes.ts'
 import { AgentInfo, Names, SessionList, agentRows, usedHere } from './parts.tsx'
-import { HALO, ago, isLive, modelName, useJson } from './ui.tsx'
+import { HALO, ago, isLive, modelName, sessionName, useJson } from './ui.tsx'
 
 type Repo = { name: string; path: string; branch: string; changed: number; sessions: Session[]; worktrees: Worktree[]; instructions: string[]; compared?: Compared }
 type MapData = {
@@ -61,7 +62,29 @@ function counted(sessions: Session[]) {
   return [...by].sort((a, b) => b[1] - a[1])
 }
 
-function Panel({ id, repo, setup, map, onSelect }: { id: string; repo: Repo; setup?: Setup; map?: MapData; onSelect: (id: string) => void }) {
+// Files changed in two places at once. Shown here only: file names stay out of desktop notifications, which can show on the lock screen.
+function SameFiles({ overlaps, sessions, tree }: { overlaps?: Overlap[]; sessions: Session[]; tree?: string }) {
+  const shown = (overlaps ?? []).filter((o) => !tree || o.places.some((p) => p.path === tree))
+  if (!shown.length) return null
+  const chat = (id: string) => {
+    const s = sessions.find((x) => x.id === id)
+    return s ? `${sessionName(s)} (${s.tool})` : `Chat ${id.slice(0, 8)}`
+  }
+  return (
+    <section aria-label="Files changed in more than one place" className="mt-3 rounded-lg border-2 border-wait p-3">
+      <h3 className="font-semibold">Changed in more than one place</h3>
+      <p className="text-sm text-ink-2">These can conflict when the work meets. A chat is named when its log shows it editing the file there.</p>
+      <ul className="mt-2 space-y-2 text-sm">{shown.map((o) => (
+        <li key={o.file}>
+          <span className="font-mono text-code [overflow-wrap:anywhere]">{o.file}</span>
+          <ul className="text-ink-2">{o.places.map((p) => <li key={p.path} className="[overflow-wrap:anywhere]">{p.branch || 'detached'}{p.chats.length > 0 && `: ${p.chats.map(chat).join(', ')}`}</li>)}</ul>
+        </li>
+      ))}</ul>
+    </section>
+  )
+}
+
+function Panel({ id, repo, setup, map, overlaps, onSelect }: { id: string; repo: Repo; setup?: Setup; map?: MapData; overlaps?: Overlap[]; onSelect: (id: string) => void }) {
   const top = repo.sessions.filter((s) => !s.parent)
   const rows = setup ? agentRows(setup.agents, repo.sessions) : []
 
@@ -127,6 +150,7 @@ function Panel({ id, repo, setup, map, onSelect }: { id: string; repo: Repo; set
         <h2 className="break-words text-xl font-semibold">{selected ? selected.branch || 'Detached worktree' : 'Worktrees'}</h2>
         {selected && standing(repo.compared, selected.branch) && <p className="mt-1">{standing(repo.compared, selected.branch)}</p>}
         {selected ? <p className="mt-1 text-sm text-ink-2 [overflow-wrap:anywhere]">{selected.path}</p> : id.startsWith('wt:') && <p className="text-sm text-ink-2">This worktree is no longer listed.</p>}
+        <SameFiles overlaps={overlaps} sessions={repo.sessions} tree={selected?.path} />
         <ul className="mt-3 max-h-36 overflow-y-auto text-sm lg:max-h-none">{repo.worktrees.map((w) => (
           <li key={w.path} className="border-t border-rule py-2 [overflow-wrap:anywhere]">
             <button onClick={() => onSelect(`wt:${w.path}`)} aria-current={w === selected} className="max-w-full text-left font-semibold underline underline-offset-2">{w.branch || 'detached'}</button>
@@ -161,6 +185,7 @@ function Panel({ id, repo, setup, map, onSelect }: { id: string; repo: Repo; set
     <>
       <h2 className="text-xl font-semibold">{repo.name}</h2>
       <p className="text-ink-2">{repo.branch || 'detached'}{repo.changed > 0 && `, ${repo.changed} uncommitted ${repo.changed === 1 ? 'file' : 'files'}`}</p>
+      <SameFiles overlaps={overlaps} sessions={repo.sessions} />
       <h3 className="mt-3 font-semibold">Built with</h3>
       {!map && <p className="text-ink-2">Reading the project</p>}
       {map && map.stack.languages.length === 0 && <p className="text-ink-2">No source files recognised.</p>}
@@ -182,6 +207,7 @@ export function MapView({ path, initialWorktree }: { path: string; initialWorktr
   const { data: repo, error } = useJson<Repo>(`/api/repo?path=${q}`, 5000)
   const { data: setup } = useJson<Setup>(`/api/setup?path=${q}`)
   const { data: map } = useJson<MapData>(`/api/map?path=${q}`)
+  const { data: overlaps } = useJson<Overlap[]>(`/api/overlaps?path=${q}`, 30000)
   const [selected, setSelected] = useState(initialWorktree ? `wt:${initialWorktree}` : 'repo')
   const details = useRef<HTMLElement>(null)
   const loaded = Boolean(repo)
@@ -206,7 +232,7 @@ export function MapView({ path, initialWorktree }: { path: string; initialWorktr
     <div className="grid min-h-0 min-w-0 content-start grid-cols-[minmax(0,1fr)] gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_minmax(250px,320px)] lg:content-stretch lg:gap-4 lg:p-4">
       <h1 className="sr-only">Map of {repo.name}</h1>
       <aside ref={details} tabIndex={-1} aria-label="Map details" className="overview-surface min-w-0 break-words p-4 lg:col-start-2 lg:row-start-1 lg:overflow-y-auto lg:p-5" aria-live="polite">
-        <Panel id={selected} repo={repo} setup={setup} map={map} onSelect={setSelected} />
+        <Panel id={selected} repo={repo} setup={setup} map={map} overlaps={overlaps} onSelect={setSelected} />
       </aside>
       <section className="overview-surface map-canvas flex min-w-0 flex-col overflow-auto lg:col-start-1 lg:row-start-1" aria-label={`Map of ${repo.name}`}>
         <svg viewBox="0 0 1000 660" className="my-auto block w-full min-w-[760px] shrink-0" role="group" aria-label="The project in the middle, with each place that works on it around it. Select a node for details.">

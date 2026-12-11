@@ -360,14 +360,15 @@ test('hook setup, detection and removal use CLAUDE_CONFIG_DIR', async (t) => {
   process.env.CLAUDE_CONFIG_DIR = config
   assert.ok((await install('FSopelsa', home)).changed.includes(settings))
   assert.equal(installedOwner(home), 'FSopelsa')
-  assert.deepEqual((await installEvents(home)).changed, [settings])
+  assert.deepEqual((await installEvents(home)).changed, [settings, '~/.codex/hooks.json'])
   assert.equal(eventsOn(home), true)
-  assert.deepEqual((await removeEvents(home)).changed, [settings])
+  assert.deepEqual((await removeEvents(home)).changed, [settings, '~/.codex/hooks.json'])
   assert.equal(eventsOn(home), false)
   assert.throws(() => readFileSync(join(home, '.claude', 'settings.json')), { code: 'ENOENT' })
 })
 
 const settingsIn = (home: string) => JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'))
+const codexHooksIn = (home: string) => JSON.parse(readFileSync(join(home, '.codex', 'hooks.json'), 'utf8'))
 const commandsOf = (groups: any[] = []): string[] => groups.flatMap((group) => group.hooks.map((hook: any) => hook.command))
 
 test('events switch adds its hook entries once and keeps the rest', async () => {
@@ -375,8 +376,9 @@ test('events switch adds its hook entries once and keeps the rest', async () => 
   mkdirSync(join(home, '.claude'), { recursive: true })
   writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ theme: 'dark', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'mine' }] }] } }))
   await install('FSopelsa', home)
+  writeFileSync(join(home, '.codex', 'hooks.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'mine', timeout: 10 }] }] } }))
   assert.equal(eventsOn(home), false)
-  assert.equal((await installEvents(home)).changed.length, 1)
+  assert.equal((await installEvents(home)).changed.length, 2)
   assert.deepEqual((await installEvents(home)).changed, [])
 
   const config = settingsIn(home)
@@ -390,12 +392,19 @@ test('events switch adds its hook entries once and keeps the rest', async () => 
   assert.equal(config.theme, 'dark')
   assert.equal(installedOwner(home), 'FSopelsa')
   assert.equal(eventsOn(home), true)
+
+  // Codex gets only the events it has, with the fields its own hooks use, after the hooks already there.
+  const codex = codexHooksIn(home)
+  assert.deepEqual(Object.keys(codex.hooks).sort(), ['PermissionRequest', 'Stop', 'UserPromptSubmit'])
+  assert.deepEqual(commandsOf(codex.hooks.Stop), ['mine', EVENT_COMMAND])
+  assert.deepEqual(codex.hooks.PermissionRequest, [{ hooks: [{ type: 'command', command: EVENT_COMMAND, timeout: 10 }] }])
 })
 
 test('events switch off removes only its entries', async () => {
   const home = join(work, 'home-events')
-  assert.equal((await removeEvents(home)).changed.length, 1)
+  assert.equal((await removeEvents(home)).changed.length, 2)
   assert.deepEqual((await removeEvents(home)).changed, [])
+  assert.deepEqual(codexHooksIn(home), { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'mine', timeout: 10 }] }] } })
   const config = settingsIn(home)
   assert.deepEqual(commandsOf(config.hooks.Stop), ['mine'])
   for (const event of ['UserPromptSubmit', 'PermissionRequest', 'Notification', 'StopFailure']) assert.ok(!(event in config.hooks), event)
@@ -411,4 +420,11 @@ test('events switch leaves a settings file that is not valid JSON alone', async 
   await assert.rejects(removeEvents(home), /isn't valid JSON, so it was left alone/)
   assert.equal(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'), '{ "theme": ')
   assert.equal(eventsOn(home), false)
+
+  // A broken Codex file stops the switch before it writes Claude Code's settings either.
+  writeFileSync(join(home, '.claude', 'settings.json'), '{}')
+  mkdirSync(join(home, '.codex'), { recursive: true })
+  writeFileSync(join(home, '.codex', 'hooks.json'), '{ "hooks": ')
+  await assert.rejects(installEvents(home), /hooks\.json isn't valid JSON, so it was left alone/)
+  assert.equal(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'), '{}')
 })

@@ -24,8 +24,8 @@
 20. [x] Review: show non-ASCII conflict file names unescaped (core.quotePath=false)
 21. [x] Tests: cover removing an order run's folder, and the merge check in an empty checkout. The test found that a checkout on a branch with no commits showed as merging cleanly; fixed
 22. [x] Lamps: a Claude chat that ends in a local slash command shows Working until it goes quiet
-23. [ ] Event log: add a PostToolUse hook that logs the files each chat changes, once the view of worktrees touching the same files is built (PLAN.md data step 4)
-24. [ ] Event log: Codex events through the notify setting in ~/.codex/config.toml
+23. [x] Event log: add a PostToolUse hook that logs the files each chat changes, once the view of worktrees touching the same files is built (PLAN.md data step 4). Done 2026-12-12 without a hook: Claude Code and Codex logs already list the files each chat edits. The Map warns about files changed in two places, or by two chats since the last commit
+24. [x] Event log: Codex events through the notify setting in ~/.codex/config.toml. Done 2026-12-12 through Codex's own hooks in ~/.codex/hooks.json instead, so notify stays as it is
 25. [x] Notifications: select the Claude Code chat in Roster when its notification is clicked
 26. [ ] Notifications: verify a Windows desktop toast after granting browser permission
 27. [x] Runs: append each new line to a .jsonl record instead of rewriting the whole <id>.json every 2 seconds, if long runs make saving slow. Not needed: measured 2026-12-11, a save takes about 1 ms at 1,000 lines, 6 ms at 10,000 and 33 ms at 50,000, at most once every 2 seconds
@@ -49,6 +49,7 @@
 45. [x] Tests: npm test failed 4 to 8 tests at random, as git or node exited with code 1. The #40 fix's kill() after exit made node-pty end the program's old PID 5 s later, which Windows had often given to another process (.projectmem issue 0021)
 46. [x] To-do tab: lists from merged worktrees repeated tasks done here as open. A branch list now shows only what the branch changed since it forked (.projectmem issue 0023)
 47. [x] Terminal: start an interactive run with node-pty missing and check the page shows terminal.ts's "Interactive runs need node-pty" message. Tested in test/terminal.test.ts: the run is refused with that message before any folder is made. That the Start dialog shows it is read from src/Runs.tsx, not clicked
+48. [ ] Event log: turn the hooks switch on again, approve its three Codex hooks with /hooks in Codex, then check a Codex permission prompt turns that chat's lamp amber, and that the hook's session id matches the Codex log
 
 ## Suggested
 

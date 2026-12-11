@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
-import { allSessions, applyEvent, claudeLimits, codexLimits, lastScan, projectOf, readClaude, readCodex, readEvents, sessionsIn, worktreeFor, type Session } from '../server/sessions.ts'
+import { allSessions, applyEvent, claudeLimits, codexLimits, editedFiles, lastScan, projectOf, readClaude, readCodex, readEvents, sessionsIn, worktreeFor, type Session } from '../server/sessions.ts'
 import type { Event } from '../server/event.ts'
 import { git } from '../server/git.ts'
 
@@ -241,7 +241,7 @@ test('readEvents keeps the newest event per session and survives a cut first lin
   assert.equal((await readEvents(join(home, 'events', 'missing.jsonl'))).size, 0)
 })
 
-test('allSessions applies events to recent Claude chats only, not subagents', async () => {
+test('allSessions applies events to recent chats, not subagents', async () => {
   const me = join(home, 'events-home')
   const repo = join(home, 'events-repo')
   mkdirSync(repo, { recursive: true })
@@ -280,4 +280,53 @@ test('hook output logged after a prompt does not count as the chat moving on', a
   const s = await readClaude(file)
   assert.equal(s.last, '2026-11-30T10:00:10.000Z')
   assert.equal(applyEvent(s, at('PermissionRequest', '2026-11-30T10:00:05.000Z')).asking, true)
+})
+
+test('a Codex chat waiting on approval is asking until the tool result is logged', async () => {
+  const me = join(home, 'codex-events-home')
+  const repo = join(home, 'codex-events-repo')
+  mkdirSync(repo, { recursive: true })
+  await git(repo, 'init', '-b', 'main')
+  const day = join(me, '.codex', 'sessions', '2026', '12', '12')
+  mkdirSync(day, { recursive: true })
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+  const log = join(day, 'rollout-cx.jsonl')
+  writeFileSync(log, jsonl([
+    { type: 'session_meta', timestamp: ago(60_000), payload: { id: 'cx', cwd: repo, source: 'cli' } },
+    { type: 'event_msg', timestamp: ago(59_000), payload: { type: 'task_started' } },
+    { type: 'response_item', timestamp: ago(50_000), payload: { type: 'function_call', name: 'exec' } },
+    // Token counts go on being logged while the prompt waits.
+    { type: 'event_msg', timestamp: ago(20_000), payload: { type: 'token_count' } },
+  ]))
+  mkdirSync(join(repo, '.git', 'omni'), { recursive: true })
+  writeFileSync(join(repo, '.git', 'omni', 'events.jsonl'), jsonl([{ time: ago(40_000), session: 'cx', event: 'PermissionRequest' }]))
+  const waiting = (await allSessions(me)).find((s) => s.id === 'cx')
+  assert.equal(waiting?.asking, true)
+  assert.equal(waiting?.turnOver, true)
+
+  appendFileSync(log, jsonl([{ type: 'response_item', timestamp: ago(10_000), payload: { type: 'function_call_output' } }]))
+  const working = (await allSessions(me)).find((s) => s.id === 'cx')
+  assert.ok(!working?.asking)
+  assert.equal(working?.turnOver, false)
+})
+
+test('logs say which files a chat edited, and codex exec is headless like claude -p', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'omni-edits-'))
+  after(() => rmSync(dir, { recursive: true, force: true }))
+  const codex = join(dir, 'codex.jsonl')
+  writeFileSync(codex, jsonl([
+    { type: 'session_meta', timestamp: '2026-12-12T10:00:00Z', payload: { id: 'e', cwd: 'C:/Work', source: 'exec' } },
+    { type: 'event_msg', timestamp: '2026-12-12T10:00:01Z', payload: { type: 'item_completed', item: { type: 'FileChange', changes: { 'C:\\Work\\a.ts': { type: 'update' }, 'C:\\Work\\b.ts': { type: 'add' } } } } },
+    { type: 'event_msg', timestamp: '2026-12-12T10:00:02Z', payload: { type: 'item_completed', item: { type: 'CommandExecution' } } },
+  ]))
+  const c = await readCodex(codex)
+  assert.equal(c.headless, true)
+  assert.deepEqual([...editedFiles(c).keys()], ['C:\\Work\\a.ts', 'C:\\Work\\b.ts'])
+
+  const claude = join(dir, 'claude.jsonl')
+  const tools = [{ type: 'tool_use', name: 'Edit', input: { file_path: 'C:/Work/a.ts' } }, { type: 'tool_use', name: 'Read', input: { file_path: 'C:/Work/r.ts' } }, { type: 'tool_use', name: 'NotebookEdit', input: { notebook_path: 'C:/Work/n.ipynb' } }]
+  writeFileSync(claude, jsonl([{ type: 'assistant', sessionId: 's', cwd: 'C:/Work', timestamp: '2026-12-12T10:00:00Z', message: { id: 'm', content: tools } }]))
+  const cl = await readClaude(claude)
+  assert.ok(!cl.headless)
+  assert.deepEqual([...editedFiles(cl).keys()], ['C:/Work/a.ts', 'C:/Work/n.ipynb'])
 })

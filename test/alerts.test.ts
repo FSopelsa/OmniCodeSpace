@@ -34,14 +34,17 @@ test('notifies only what changed since the last poll, and nothing on the first',
   assert.deepEqual(keys(fresh(new Set(['b']), [a, b])), ['a'])
 })
 
-test('an amber Claude Code chat notifies, but not a working one, a Codex chat, or a headless run', () => {
+test('an amber Claude Code or Codex chat notifies, but not a working one or a headless run', () => {
   const alerts = chatAlerts([
     chat({}),
     chat({ log: 'working.jsonl', turnOver: false }),
     chat({ log: 'codex.jsonl', tool: 'Codex' }),
     chat({ log: 'run.jsonl', headless: true }),
   ])
-  assert.deepEqual(alerts, [{ key: 'chat:c1.jsonl', title: 'Shop', body: 'Claude Code is waiting for you', open: { view: 'roster', chat: 'c1.jsonl' } }])
+  assert.deepEqual(alerts, [
+    { key: 'chat:c1.jsonl', title: 'Shop', body: 'Claude Code is waiting for you', open: { view: 'roster', chat: 'c1.jsonl' } },
+    { key: 'chat:codex.jsonl', title: 'Shop', body: 'Codex is waiting for you', open: { view: 'roster', chat: 'codex.jsonl' } },
+  ])
   assert.equal(chatAlerts([chat({ agent: 'builder' })])[0].body, 'builder is waiting for you')
 })
 

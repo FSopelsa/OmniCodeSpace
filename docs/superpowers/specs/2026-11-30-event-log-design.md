@@ -14,8 +14,8 @@ Lamps for chats you started yourself are guessed from the Claude Code log. The l
 
 ## Non-goals
 
-- `PostToolUse` and the files each chat changes. It waits until the view of worktrees touching the same files exists (in `TODO.md`).
-- Codex events through `notify` in `~/.codex/config.toml` (in `TODO.md`).
+- `PostToolUse` and the files each chat changes. It waits until the view of worktrees touching the same files exists (in `TODO.md`). Later: the view was built without it, from the files each chat's log says it edited.
+- Codex events through `notify` in `~/.codex/config.toml` (in `TODO.md`). Later: Codex 0.177 has hooks in this same format, in `~/.codex/hooks.json`, so the switch writes those and leaves `notify` alone.
 - Saving runs as `.jsonl` instead of rewriting `<id>.json` (in `TODO.md`).
 - Lamps for runs started from the app. Those already have their own status.
 

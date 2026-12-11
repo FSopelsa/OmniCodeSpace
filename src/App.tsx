@@ -253,7 +253,7 @@ function EventSwitch({ on }: { on: boolean }) {
   const flip = () => post(`/api/everywhere/events/${state ? 'off' : 'on'}`, {}).then(() => (setState(!state), setError('')), (e) => setError(e.message))
   return (
     <div className="mt-2 text-sm">
-      <p className="text-ink-2">Lamps from Claude Code hooks are {state ? 'on' : 'off'}. With them on, a chat waiting on a permission prompt shows amber. The switch edits ~/.claude/settings.json.</p>
+      <p className="text-ink-2">Lamps from Claude Code and Codex hooks are {state ? 'on' : 'off'}. With them on, a chat waiting on a permission prompt shows amber. The switch edits ~/.claude/settings.json and ~/.codex/hooks.json. Codex runs a new hook only after you approve it with /hooks in Codex.</p>
       <button onClick={flip} className={`${button} mt-2`}>{state ? 'Turn off' : 'Turn on'}</button>
       {error && <p className="mt-2" role="alert">{error}</p>}
     </div>

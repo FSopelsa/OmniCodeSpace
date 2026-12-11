@@ -27,7 +27,7 @@ export type Session = {
   turnOver: boolean
   // True when a hook event says the chat waits on a permission prompt or a question, which the log can't show.
   asking?: boolean
-  // Started with claude -p, as Omni's runs are. The run says when it needs you, not the chat.
+  // Started with claude -p or codex exec, as Omni's runs are. The run says when it needs you, not the chat.
   headless?: boolean
   // The newest user or assistant entry. Hook output and system notes are logged too, but they don't mean the chat moved on.
   said?: string
@@ -68,11 +68,18 @@ function track(s: Session, time: string) {
   else if (time > span[1]) span[1] = time
 }
 
+// The files each chat's log says it edited, with the time of the last edit, by log file. Kept off Session, since the Roster sends every session to the page.
+const edits = new Map<string, Map<string, string>>()
+export const editedFiles = (s: Session) => edits.get(s.log) ?? new Map<string, string>()
+const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+
 const firstText = (content: unknown) => (typeof content === 'string' ? content : Array.isArray(content) ? (content.find((c) => c?.type === 'text')?.text ?? '') : '')
 
 export async function readClaude(file: string): Promise<Session> {
   const s: Session = { tool: 'Claude Code', id: '', log: file, title: '', model: '', effort: '', cwd: '', branch: '', last: '', spans: [], tokens: { input: 0, cached: 0, output: 0 }, agent: '', parent: '', turnOver: false }
   const counted = new Set<string>()
+  const files = new Map<string, string>()
+  edits.set(file, files)
   await eachLine(file, (e) => {
     s.id ||= e.sessionId ?? ''
     // Written when a session starts with --agent.
@@ -90,6 +97,7 @@ export async function readClaude(file: string): Promise<Session> {
     // Esc logs a user entry, so an interrupted chat waits for you too.
     if (e.type === 'user') s.turnOver = String(firstText(e.message?.content)).startsWith('[Request interrupted')
     if (e.type === 'assistant') {
+      for (const c of Array.isArray(e.message?.content) ? e.message.content : []) if (c?.type === 'tool_use' && EDIT_TOOLS.has(c.name) && (c.input?.file_path || c.input?.notebook_path)) files.set(c.input.file_path ?? c.input.notebook_path, e.timestamp ?? '')
       s.turnOver = e.message?.stop_reason === 'end_turn'
       if (typeof e.effort === 'string') s.effort = e.effort
     }
@@ -115,13 +123,19 @@ async function readClaudeSubagent(file: string): Promise<Session> {
 
 export async function readCodex(file: string, titles: Map<string, string> = new Map()): Promise<Session> {
   const s: Session = { tool: 'Codex', id: '', log: file, title: '', model: '', effort: '', cwd: '', branch: '', last: '', spans: [], tokens: { input: 0, cached: 0, output: 0 }, agent: '', parent: '', turnOver: false }
+  const files = new Map<string, string>()
+  edits.set(file, files)
   await eachLine(file, (e) => {
     if (e.timestamp) track(s, e.timestamp)
     const p = e.payload
+    // Messages, tool calls and their results. Token counts and settings are logged too, but they don't mean the chat moved on.
+    if (e.type === 'response_item' && e.timestamp > (s.said ?? '')) s.said = e.timestamp
+    if (e.type === 'event_msg' && p?.type === 'item_completed' && p.item?.type === 'FileChange') for (const f of Object.keys(p.item.changes ?? {})) files.set(f, e.timestamp ?? '')
     if (e.type === 'session_meta') {
       s.id = p.id ?? ''
       s.cwd = p.cwd ?? ''
       s.branch = p.git?.branch ?? ''
+      if (p.source === 'exec') s.headless = true
       // A spawned thread names its custom agent as its role, and a null role means Codex's default agent.
       const sub = p.source?.subagent
       if (sub) s.agent = sub.thread_spawn ? (sub.thread_spawn.agent_role ?? 'default') : String(sub.other ?? 'subagent')
@@ -245,7 +259,7 @@ async function withEvents(sessions: Session[], home: string) {
   const byId = new Map(sessions.map((s) => [s.id, s]))
   return Promise.all(
     sessions.map(async (s) => {
-      if (s.tool !== 'Claude Code' || s.parent || Date.parse(s.last) < since) return s
+      if (s.parent || Date.parse(s.last) < since) return s
       let file: string
       try {
         file = eventsFile(s.cwd, home)

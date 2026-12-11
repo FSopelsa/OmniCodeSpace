@@ -11,10 +11,9 @@ export type Alert = { key: string; title: string; body: string; open: { view: 'r
 // The alerts that weren't there at the last poll. The first poll only records what's there, so a reload doesn't notify again.
 export const fresh = (before: Set<string> | undefined, now: Alert[]) => (before ? now.filter((a) => !before.has(a.key)) : [])
 
-// shortcut: Codex chats only notify through their runs, add them once Codex's notify events give their lamps a real amber.
 export const chatAlerts = (sessions: RosterSession[]): Alert[] =>
   sessions
-    .filter((s) => s.tool === 'Claude Code' && !s.headless && sessionLamp(s) === 'wait')
+    .filter((s) => !s.headless && sessionLamp(s) === 'wait')
     .map((s) => ({ key: `chat:${s.log}`, title: s.project, body: `${s.agent || s.tool} is waiting for you`, open: { view: 'roster', chat: s.log } }))
 
 const RUN = { waiting: 'waits for Allow push', finished: 'finished', failed: 'failed' } as const

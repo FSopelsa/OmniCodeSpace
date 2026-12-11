@@ -124,9 +124,14 @@ export function installedOwner(home = homedir()): string {
   }
 }
 
-function readSettings(home: string): { settings: string; label: string; config: any } {
+type HookFile = { settings: string; label: string; config: any }
+
+function readSettings(home: string): HookFile {
   const settings = join(claudeDir(home), 'settings.json')
-  const label = settings === join(home, '.claude', 'settings.json') ? '~/.claude/settings.json' : settings
+  return readHooks(settings, settings === join(home, '.claude', 'settings.json') ? '~/.claude/settings.json' : settings)
+}
+
+function readHooks(settings: string, label: string): HookFile {
   if (!existsSync(settings)) return { settings, label, config: {} }
   try {
     return { settings, label, config: JSON.parse(readFileSync(settings, 'utf8')) }
@@ -148,46 +153,65 @@ const NOTIFY = 'permission_prompt|elicitation_dialog|elicitation_url_dialog'
 const isEventHook = (hook: any) => typeof hook?.command === 'string' && hook.command.includes('server/event.ts')
 const eventHooks = (config: any, event: string): any[] => (config.hooks?.[event] ?? []).flatMap((group: any) => group.hooks ?? []).filter(isEventHook)
 
+// Codex reads the same hook format from ~/.codex/hooks.json, but has no Notification or StopFailure event.
+// Codex 0.177 refuses a hook event it doesn't know, so Codex gets only events and fields its own hook files use.
+const CODEX_EVENTS = ['UserPromptSubmit', 'PermissionRequest', 'Stop']
+const hookFiles = (home: string) => [
+  { read: () => readSettings(home), events: EVENTS, hook: { type: 'command', command: EVENT_COMMAND, async: true } },
+  ...(existsSync(join(home, '.codex')) ? [{ read: () => readHooks(join(home, '.codex', 'hooks.json'), '~/.codex/hooks.json'), events: CODEX_EVENTS, hook: { type: 'command', command: EVENT_COMMAND, timeout: 10 } }] : []),
+]
+
 export function eventsOn(home = homedir()) {
   try {
-    const { config } = readSettings(home)
-    return EVENTS.some((event) => eventHooks(config, event).length > 0)
+    return hookFiles(home).every(({ read, events }) => events.some((event) => eventHooks(read().config, event).length > 0))
   } catch {
     return false
   }
 }
 
+// Every file is read before any is written, so a broken one leaves the other unchanged too.
 export async function installEvents(home = homedir()): Promise<{ changed: string[] }> {
-  const { settings, label, config } = readSettings(home)
-  let changed = false
-  for (const event of EVENTS) {
-    const old = eventHooks(config, event)
-    // An entry from a checkout in another folder points at the old script.
-    for (const hook of old.filter((hook) => hook.command !== EVENT_COMMAND)) {
-      hook.command = EVENT_COMMAND
-      changed = true
+  const files = hookFiles(home).map((file) => ({ ...file, ...file.read() }))
+  const changed: string[] = []
+  for (const { settings, label, config, events, hook } of files) {
+    let edited = false
+    for (const event of events) {
+      const old = eventHooks(config, event)
+      // An entry from a checkout in another folder points at the old script.
+      for (const entry of old.filter((entry) => entry.command !== EVENT_COMMAND)) {
+        entry.command = EVENT_COMMAND
+        edited = true
+      }
+      if (old.length) continue
+      // Added last, since Codex remembers which hooks you trusted by their place in the file.
+      ;((config.hooks ??= {})[event] ??= []).push({ ...(event === 'Notification' ? { matcher: NOTIFY } : {}), hooks: [{ ...hook }] })
+      edited = true
     }
-    if (old.length) continue
-    ;((config.hooks ??= {})[event] ??= []).push({ ...(event === 'Notification' ? { matcher: NOTIFY } : {}), hooks: [{ type: 'command', command: EVENT_COMMAND, async: true }] })
-    changed = true
+    if (!edited) continue
+    writeSettings(settings, config)
+    changed.push(label)
   }
-  if (changed) writeSettings(settings, config)
-  return { changed: changed ? [label] : [] }
+  return { changed }
 }
 
 export async function removeEvents(home = homedir()): Promise<{ changed: string[] }> {
-  const { settings, label, config } = readSettings(home)
-  let changed = false
-  for (const event of EVENTS) {
-    const groups: any[] | undefined = config.hooks?.[event]
-    if (!Array.isArray(groups) || !groups.some((group) => group.hooks?.some(isEventHook))) continue
-    const kept = groups.map((group) => ({ ...group, hooks: (group.hooks ?? []).filter((hook: any) => !isEventHook(hook)) })).filter((group) => group.hooks.length)
-    if (kept.length) config.hooks[event] = kept
-    else delete config.hooks[event]
-    changed = true
+  const files = hookFiles(home).map((file) => ({ ...file, ...file.read() }))
+  const changed: string[] = []
+  for (const { settings, label, config, events } of files) {
+    let edited = false
+    for (const event of events) {
+      const groups: any[] | undefined = config.hooks?.[event]
+      if (!Array.isArray(groups) || !groups.some((group) => group.hooks?.some(isEventHook))) continue
+      const kept = groups.map((group) => ({ ...group, hooks: (group.hooks ?? []).filter((hook: any) => !isEventHook(hook)) })).filter((group) => group.hooks.length)
+      if (kept.length) config.hooks[event] = kept
+      else delete config.hooks[event]
+      edited = true
+    }
+    if (!edited) continue
+    writeSettings(settings, config)
+    changed.push(label)
   }
-  if (changed) writeSettings(settings, config)
-  return { changed: changed ? [label] : [] }
+  return { changed }
 }
 
 // Once per PC: a user-wide Claude Code hook and a Codex note that run omni auto at every session start. Both are the owner's own files, so everything else in them stays.

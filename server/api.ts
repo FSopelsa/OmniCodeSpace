@@ -8,6 +8,7 @@ import { catchup, findRepos, history, repoDetail, repoSummary, worktrees } from 
 import { ORDER_BRANCH, checkOrders, dismissOrder, runOrder, sendOrder } from './orders.ts'
 import { eventsOn, guessLogin, install, installEvents, installedOwner, readState, removeEvents, skip, turnOff, turnOn } from './everywhere.ts'
 import { schedules } from './schedules.ts'
+import { overlaps } from './overlaps.ts'
 import { allSessions, claudeLimits, codexLimits, lastScan, projectPathOf, sessionsIn, worktreeFor } from './sessions.ts'
 import { readBand } from './band.ts'
 import { cards } from './cards.ts'
@@ -203,6 +204,11 @@ export async function route(url: URL) {
     }
     case '/plan':
       return { codex: codexLimits(await allSessions()), claude: await claudeLimits() }
+    case '/overlaps': {
+      const repo = await knownRepo(path)
+      const folders = (await worktrees(repo)).map((w) => w.path).concat(repo)
+      return overlaps(repo, sessionsIn(await allSessions(), folders))
+    }
     case '/map': {
       const repo = await knownRepo(path)
       const [built, linked] = await Promise.all([stack(repo), remotes(repo)])
