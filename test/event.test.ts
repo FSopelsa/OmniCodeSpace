@@ -7,8 +7,8 @@ import { after, before, test } from 'node:test'
 import { EVENT_SCRIPT, eventsFile } from '../server/event.ts'
 import { git } from '../server/git.ts'
 
-// realpath, because git reports the long form of a shortened Windows temp path.
-const work = realpathSync(mkdtempSync(join(tmpdir(), 'omni-event-')))
+// The native realpath, because git reports the long form of a shortened Windows temp path, which only it expands.
+const work = realpathSync.native(mkdtempSync(join(tmpdir(), 'omni-event-')))
 const repo = join(work, 'shop')
 const home = join(work, 'home')
 
