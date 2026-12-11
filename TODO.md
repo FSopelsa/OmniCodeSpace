@@ -59,4 +59,4 @@
 5. [x] Remotes: strip the whole login from a URL whose password contains an unencoded @ (server/stack.ts, audit 2026-11-06)
 6. [x] Runs: pressing Stop a second time on macOS or Linux should not return an error (audit 2026-11-06)
 7. [x] On everywhere: repos turned on before omni.createdclaudemd existed keep their CLAUDE.md on Turn off, since nothing says enable made it. Turn off now also checks that Turn on's own commit added it
-8. [ ] Pages: the Pages workflow fails on every push to main, because the repo has no Pages site (GitHub API 404). Turn Pages on in the repo settings, or remove .github/workflows/pages.yml
+8. [x] Pages: the Pages workflow fails on every push to main, because the repo has no Pages site (GitHub API 404). Turn Pages on in the repo settings, or remove .github/workflows/pages.yml. Done 2026-12-11: the owner set the Pages source to GitHub Actions, and the run started by hand published the site
