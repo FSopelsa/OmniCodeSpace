@@ -7,7 +7,7 @@
 
 A local workspace for coding agents and the people running them, with git as the shared memory. It shows your projects as track diagrams, shows which Claude Code and Codex sessions have worked on them, tells a returning agent what changed since it last looked, and starts agents in their own branches with your approval before they push.
 
-**`127.0.0.1`** listens only on this computer · **0** accounts, telemetry or cloud service · **6 views** Tracks, Roster, Agents, Map, To-do, Data
+**`127.0.0.1`** listens only on this computer · **0** accounts, telemetry or cloud service · **8 views** Tracks, Roster, Agents, Map, To-do, Data, Projects, Explain
 
 ### Four lines into one hub
 
@@ -39,6 +39,8 @@ A local workspace for coding agents and the people running them, with git as the
 - **Orders:** takes tasks that agents elsewhere push as git branches, runs them after your click, and sends a report back on the same branch. Read-only questions about another project start by themselves.
 - **To-do:** one shared list per project in `TODO.md`, for people and agents alike, plus the `TODO` and `FIXME` comments in its code. After an edit, it reminds you to commit and push the list.
 - **Data:** charts of one project's work, from git and the tools' logs: uncached tokens per day by tool, agent-minutes by hour of the week, and commits per week by who made them. If you use the [ponytail](https://github.com/DietrichGebert/ponytail) plugin, it also shows each task's cost, turns, agent time, tokens, reuse and test result from ponytail's band file. Pick a range from 7 days to all time, and open any chart as a table of the same numbers.
+- **Projects:** one project's profile from `.omni/project.md` (title, status, summary and what sets it apart), with its to-do items, and start an agent on a task. Edits save back to the repo.
+- **Explain:** follows one named value through the code with two or three small examples, marking where each example leaves the shown path. The explainer agent writes the examples; the code is read from the checkout each time.
 - **Plan left:** the header shows how much of the Codex and Claude Code subscription windows is left, with reset times on hover. Codex readings come from its own logs. Claude readings come from the snapshot that [TokenUsageTracker](https://github.com/FSopelsa/TokenUsageTracker)'s status-line bridge writes to `~/.claude/usage-widget/usage.json`, so Claude shows "no reading" until that bridge is set up. A reading older than an hour shows its age.
 
 ## Requirements
@@ -300,8 +302,10 @@ npm run check
 - `server/runs.ts`: starts, streams, stops and reviews agent runs. `server/gate.ts` is the hook that holds a push for your approval.
 - `server/orders.ts`: fetches, lists, runs and sends back orders and questions from other agents.
 - `server/todo.ts`: reads and edits `TODO.md`, finds to-do comments in the code, and commits and pushes the list.
+- `server/project.ts`: reads and saves a project's `.omni/project.md` profile and its to-do list, and refuses links and paths outside the repo.
+- `server/flows.ts`: reads the Explain examples, and reads the code they point to from the checkout each time.
 - `server/api.ts`: the local API.
 - `server/cli.ts`: the command line.
 - `server/enable.ts`: turns on automatic catch-up for a repo.
-- `src/`: the React interface, with the Tracks, Roster, Agents, Map, To-do and Data views. `lanes.ts` places commits on tracks, `roster.ts` lays out the day, `datasets.ts` turns sessions and commits into chart rows, and `Chart.tsx` draws a Vega-Lite spec with a table beside it.
+- `src/`: the React interface, with the Tracks, Roster, Agents, Map, To-do, Data, Projects and Explain views. `lanes.ts` places commits on tracks, `roster.ts` lays out the day, `datasets.ts` turns sessions and commits into chart rows, and `Chart.tsx` draws a Vega-Lite spec with a table beside it. `Projects.tsx` and `Explain.tsx` draw their views, and `explain.ts` builds the step keys that mark where examples diverge.
 - `docs/PLAN.md`: research, decisions and next steps.
