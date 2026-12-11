@@ -6,6 +6,8 @@ import { git } from './git.ts'
 export const CLI = join(import.meta.dirname, 'cli.ts').replaceAll('\\', '/')
 const CLAUDE_FILE = '.claude/settings.local.json'
 const CREATED = 'omni.createdclaudemd'
+// The trailer on the notes commit Turn on and Turn off make.
+export const NOTES_AGENT = 'Agent: OmniCodeSpace'
 const CLAUDE_COMMAND = 'git omni hook --agent claude-code'
 const CODEX_COMMAND = 'git omni arrive --agent codex'
 const TRAILERS = `When you commit, end the message with these two trailer lines, together in its last paragraph, so the next agent knows who changed what and why:
@@ -154,7 +156,9 @@ export async function disable(folder: string) {
     }
   }
 
+  // Repos turned on before the git config existed: the commit that added CLAUDE.md is Turn on's own. A whole line, since order reports add "(run ...)".
   const created = (await git(repo, 'config', '--local', '--get', CREATED).catch(() => '')) === 'true'
+    || (await git(repo, 'log', '-1', '--diff-filter=A', '--format=%B', '--', 'CLAUDE.md').catch(() => '')).split(/\r?\n/).includes(NOTES_AGENT)
   for (const name of ['AGENTS.md', 'CLAUDE.md']) if (removeNotes(repo, name, kept, created)) changed.push(name)
 
   for (const key of ['alias.omni', 'omni.orders', CREATED]) {

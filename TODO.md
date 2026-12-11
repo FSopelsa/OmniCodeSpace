@@ -46,6 +46,7 @@
 43. [x] Ignore .playwright-mcp/ in .gitignore and untrack its 35 committed screenshots and logs
 44. [x] Terminal: node-pty's console-list agent prints 'Error: AttachConsole failed' to the server's stderr each time an interactive run ends on Windows, since the post-exit kill() now runs. Harmless, but noisy. Gone with #45's fix, which skips the console list after exit
 45. [x] Tests: npm test failed 4 to 8 tests at random, as git or node exited with code 1. The #40 fix's kill() after exit made node-pty end the program's old PID 5 s later, which Windows had often given to another process (.projectmem issue 0021)
+46. [x] To-do tab: lists from merged worktrees repeated tasks done here as open. A branch list now shows only what the branch changed since it forked (.projectmem issue 0023)
 
 ## Suggested
 
@@ -55,4 +56,4 @@
 4. [x] Repo: untrack .superpowers/brainstorm, including its .last-token file, and add it to .gitignore
 5. [x] Remotes: strip the whole login from a URL whose password contains an unencoded @ (server/stack.ts, audit 2026-11-06)
 6. [x] Runs: pressing Stop a second time on macOS or Linux should not return an error (audit 2026-11-06)
-7. [ ] On everywhere: repos turned on before omni.createdclaudemd existed keep their CLAUDE.md on Turn off, since nothing says enable made it
+7. [x] On everywhere: repos turned on before omni.createdclaudemd existed keep their CLAUDE.md on Turn off, since nothing says enable made it. Turn off now also checks that Turn on's own commit added it

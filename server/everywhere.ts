@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { CLI, disable, enable } from './enable.ts'
+import { CLI, NOTES_AGENT, disable, enable } from './enable.ts'
 import { EVENT_SCRIPT } from './event.ts'
 import { NO_HOOKS, failure, git } from './git.ts'
 import { claudeDir } from './sessions.ts'
@@ -55,7 +55,7 @@ async function commitNotes(repo: string, changed: string[], blocked: string, sub
   try {
     await git(repo, 'add', '-A', '--', ...files)
     // Not git(): a signing prompt must not hold this up for its 2 minutes. No hooks, like the app's other commits; signing stays as the repo has it.
-    await run('git', [...NO_HOOKS, '-C', repo, 'commit', '-m', subject, '-m', `Agent: OmniCodeSpace\nWhy: ${why}`, '--', ...files], { timeout })
+    await run('git', [...NO_HOOKS, '-C', repo, 'commit', '-m', subject, '-m', `${NOTES_AGENT}\nWhy: ${why}`, '--', ...files], { timeout })
     return { repo, committed: true, reason: '' }
   } catch (e: any) {
     // The kill can leave git's lock file behind on Windows, and this never deletes it.

@@ -216,6 +216,9 @@ test('disable undoes enable and leaves your own hooks and text', async () => {
 test('disable keeps a CLAUDE.md you wrote that holds only the import', async () => {
   const dir = await freshRepo('own-import')
   writeFileSync(join(dir, 'CLAUDE.md'), '@AGENTS.md\n')
+  // Committed by you, so git history doesn't say enable made it either.
+  await git(dir, 'add', 'CLAUDE.md')
+  await git(dir, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'Import the agent notes')
   await enable(dir)
   await disable(dir)
   assert.equal(readFileSync(join(dir, 'CLAUDE.md'), 'utf8'), '@AGENTS.md\n')

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -162,6 +162,15 @@ test('turn off commits the removal and is remembered as skipped', async () => {
   assert.deepEqual((await git(dir, 'log', '-1', '--name-only', '--format=')).split('\n').sort(), ['AGENTS.md', 'CLAUDE.md'])
   assert.equal(await git(dir, 'status', '--porcelain'), '')
   assert.deepEqual(await readState(dir), { state: 'skipped', own: true })
+})
+
+test('turn off removes a CLAUDE.md an older turn on committed, before git config remembered it', async () => {
+  const dir = join(work, 'off-legacy')
+  await makeRepo(dir)
+  await turnOn(dir)
+  await git(dir, 'config', '--local', '--unset', 'omni.createdclaudemd')
+  assert.equal((await turnOff(dir)).committed, true)
+  assert.equal(existsSync(join(dir, 'CLAUDE.md')), false)
 })
 
 test('turn on clears a skip', async () => {

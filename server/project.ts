@@ -85,7 +85,14 @@ function readTodo(repo: string) {
   return text
 }
 
-// The checkout's TODO.md first, then the TODO.md of each branch not merged here, with the items it shares with the first left out.
+const itemKey = (list: ProjectList, item: ProjectItem) => JSON.stringify([list.sections.find((section) => section.line === item.section)?.title ?? '', item.text, item.done])
+const itemCounts = (list: ProjectList) => {
+  const counts = new Map<string, number>()
+  for (const item of list.items) counts.set(itemKey(list, item), (counts.get(itemKey(list, item)) ?? 0) + 1)
+  return counts
+}
+
+// The checkout's TODO.md first, then each other branch's: only the items it added or changed since it forked from here, less those this checkout has too.
 export async function todoLists(repo: string, general = projectList(readTodo(repo), '', 'General', true)): Promise<ProjectList[]> {
   const lists: ProjectList[] = [general]
   const linked = await worktrees(repo)
@@ -98,6 +105,7 @@ export async function todoLists(repo: string, general = projectList(readTodo(rep
   }
   const tips = new Map(refs.map(([ref, tip]) => [ref, tip]))
   const duplicates = new Set(refs.flatMap(([ref, tip, , upstream]) => ref.startsWith('refs/heads/') && upstream && tips.get(upstream) === tip ? [upstream] : []))
+  const generalCounts = itemCounts(general)
   // shortcut: inspect the newest 64 refs and display eight lanes, raise the scan cap if older branches matter.
   for (const [ref, , symref] of refs.slice(0, 64)) {
     if (lists.length > 8) break
@@ -114,12 +122,11 @@ export async function todoLists(repo: string, general = projectList(readTodo(rep
     } else branchText = await git(repo, 'show', `${ref}:TODO.md`).catch(() => '')
     if (branchText.length > MAX_TODO) continue
     const candidate = projectList(branchText, ref, name, Boolean(worktree))
-    const itemKey = (list: ProjectList, item: ProjectItem) => JSON.stringify([list.sections.find((section) => section.line === item.section)?.title ?? '', item.text, item.done])
-    const remaining = new Map<string, number>()
-    for (const item of general.items) {
-      const key = itemKey(general, item)
-      remaining.set(key, (remaining.get(key) ?? 0) + 1)
-    }
+    // A branch's copy of an item this checkout has since ticked or reworded is stale, not news. A merged branch's base is its tip.
+    const base = await git(repo, 'merge-base', 'HEAD', ref).catch(() => '')
+    const before = itemCounts(projectList(base ? await git(repo, 'show', `${base}:TODO.md`).catch(() => '') : '', ref, name, false))
+    const remaining = new Map(generalCounts)
+    for (const [key, count] of before) remaining.set(key, Math.max(count, remaining.get(key) ?? 0))
     candidate.items = candidate.items.filter((item) => {
       const key = itemKey(candidate, item)
       const count = remaining.get(key) ?? 0
