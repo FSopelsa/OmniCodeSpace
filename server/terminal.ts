@@ -43,6 +43,20 @@ export async function openTerminal(bin: string, args: string[], opts: { cwd: str
   // node-pty's Windows search ignores PATHEXT, so a bare name like `claude` isn't found but `claude.exe` is.
   if (process.platform === 'win32' && !extname(bin)) bin += '.exe'
   const pty = loaded!.spawn(bin, args, { name: 'xterm-256color', cols, rows, cwd: opts.cwd, env })
+  if (process.platform === 'win32') {
+    // node-pty holds a resize until the program first prints, which can come as it is torn down: the held resize then throws where nothing can catch it.
+    // shortcut: wraps node-pty 1.1's private _agent.resize, recheck when upgrading node-pty.
+    const agent = (pty as unknown as { _agent?: { resize?: (c: number, r: number) => void } })._agent
+    const resize = agent?.resize?.bind(agent)
+    if (agent && resize)
+      agent.resize = (c, r) => {
+        try {
+          resize(c, r)
+        } catch (e) {
+          if (!/already exited/.test((e as Error).message)) throw e
+        }
+      }
+  }
   const screen = new Terminal({ cols, rows, scrollback: 2000, allowProposedApi: true })
   const serializer = new SerializeAddon()
   screen.loadAddon(serializer)
@@ -61,10 +75,8 @@ export async function openTerminal(bin: string, args: string[], opts: { cwd: str
     if (process.platform === 'win32') {
       // node-pty queues kill() until the program first prints, so one that never printed would keep its worker and pipes forever.
       // After exit, kill()'s console list always fails, and node-pty then kills the program's old PID 5 s later, which Windows may have given to another process. So the list is skipped.
-      // A resize or write queued before the first print would run on a later print and throw "Cannot resize a pty that has already exited", so the queue goes.
-      // shortcut: sets node-pty 1.1's private _isReady, _deferreds and _agent._getConsoleProcessList, recheck all three when upgrading node-pty.
-      const inside = pty as unknown as { _isReady?: boolean; _deferreds?: unknown[]; _agent?: { _getConsoleProcessList?: () => Promise<number[]> } }
-      if ('_deferreds' in inside) inside._deferreds = []
+      // shortcut: sets node-pty 1.1's private _isReady and _agent._getConsoleProcessList, recheck both when upgrading node-pty.
+      const inside = pty as unknown as { _isReady?: boolean; _agent?: { _getConsoleProcessList?: () => Promise<number[]> } }
       if ('_isReady' in inside) inside._isReady = true
       if (inside._agent?._getConsoleProcessList) inside._agent._getConsoleProcessList = async () => []
       pty.kill()
