@@ -5,6 +5,7 @@ import { git } from './git.ts'
 
 export const CLI = join(import.meta.dirname, 'cli.ts').replaceAll('\\', '/')
 const CLAUDE_FILE = '.claude/settings.local.json'
+const CREATED = 'omni.createdclaudemd'
 const CLAUDE_COMMAND = 'git omni hook --agent claude-code'
 const CODEX_COMMAND = 'git omni arrive --agent codex'
 const TRAILERS = `When you commit, end the message with these two trailer lines, together in its last paragraph, so the next agent knows who changed what and why:
@@ -77,7 +78,14 @@ export async function enable(folder: string, opts: { orders?: boolean } = {}) {
   // Claude Code's own AGENTS.md fallback didn't load reliably in testing, while an import from CLAUDE.md did.
   const claudeMd = join(repo, 'CLAUDE.md')
   // One that imports AGENTS.md already has the rules, as it does from an earlier run.
-  if (existsSync(claudeMd) ? !readFileSync(claudeMd, 'utf8').includes('@AGENTS.md') && addNote(claudeMd, CLAUDE_NOTE, 'Agent: <your tool') : addNote(claudeMd, '@AGENTS.md\n', '@AGENTS.md')) changed.push('CLAUDE.md')
+  if (existsSync(claudeMd)) {
+    if (!readFileSync(claudeMd, 'utf8').includes('@AGENTS.md') && addNote(claudeMd, CLAUDE_NOTE, 'Agent: <your tool')) changed.push('CLAUDE.md')
+  } else {
+    addNote(claudeMd, '@AGENTS.md\n', '@AGENTS.md')
+    changed.push('CLAUDE.md')
+    // So disable deletes only a CLAUDE.md this made, never one you wrote that holds just the import.
+    await git(repo, 'config', '--local', CREATED, 'true')
+  }
   // Its own marker, so repos enabled before the to-do list existed get it on the next run.
   if (addNote(join(repo, 'AGENTS.md'), TODO_NOTE, TODO_MARK) && !changed.includes('AGENTS.md')) changed.push('AGENTS.md')
   if (!readFileSync(claudeMd, 'utf8').includes('@AGENTS.md') && addNote(claudeMd, TODO_NOTE, TODO_MARK) && !changed.includes('CLAUDE.md')) changed.push('CLAUDE.md')
@@ -99,7 +107,7 @@ const NOTES = [AGENTS_NOTE, CLAUDE_NOTE, TODO_NOTE, ORDERS_NOTE]
 const tidy = (text: string) => text.replace(/\r\n/g, '\n').split('\n').map((l) => l.trimEnd()).join('\n').trim()
 
 // Removes the sections enable wrote, where they still read as written. An edited one stays and is named in kept.
-function removeNotes(repo: string, name: string, kept: string[]) {
+function removeNotes(repo: string, name: string, kept: string[], created: boolean) {
   const file = join(repo, name)
   if (!existsSync(file)) return false
   const original = readFileSync(file, 'utf8')
@@ -114,7 +122,7 @@ function removeNotes(repo: string, name: string, kept: string[]) {
   })
   const text = left.join('').trimEnd()
   // enable creates a CLAUDE.md holding just the import, and an AGENTS.md holding just its notes.
-  if (!text || (name === 'CLAUDE.md' && text === '@AGENTS.md')) rmSync(file)
+  if (!text || (name === 'CLAUDE.md' && created && text === '@AGENTS.md')) rmSync(file)
   else if (left.length < parts.length) writeFileSync(file, `${text}\n`.replace(/\n/g, original.includes('\r\n') ? '\r\n' : '\n'))
   else return false
   return true
@@ -146,9 +154,10 @@ export async function disable(folder: string) {
     }
   }
 
-  for (const name of ['AGENTS.md', 'CLAUDE.md']) if (removeNotes(repo, name, kept)) changed.push(name)
+  const created = (await git(repo, 'config', '--local', '--get', CREATED).catch(() => '')) === 'true'
+  for (const name of ['AGENTS.md', 'CLAUDE.md']) if (removeNotes(repo, name, kept, created)) changed.push(name)
 
-  for (const key of ['alias.omni', 'omni.orders']) {
+  for (const key of ['alias.omni', 'omni.orders', CREATED]) {
     if (await git(repo, 'config', '--local', '--unset', key).then(() => true, () => false)) changed.push(`git config ${key}`)
   }
 

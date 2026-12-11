@@ -391,6 +391,8 @@ export function App() {
   const [view, setView] = useState<keyof typeof VIEWS>('tracks')
   const [mapWorktree, setMapWorktree] = useState<string>()
   const [run, setRun] = useState<string>()
+  // The chat a notification was clicked for, marked in Roster.
+  const [chat, setChat] = useState<string>()
   const [starting, onStart] = useState<StartRequest>()
   const [theme, setTheme] = useState(savedTheme)
   // What this page just turned on, off or skipped, so the list needn't wait for its next read.
@@ -412,6 +414,7 @@ export function App() {
       setMapWorktree(undefined)
       setView(alert.open.view)
       if (alert.open.run) setRun(alert.open.run)
+      setChat(alert.open.chat)
     },
   )
   const repos = (data?.repos ?? []).map((r) => ({ ...r, state: turned[r.path] ?? r.state })).sort((a, b) => b.last.localeCompare(a.last))
@@ -483,7 +486,7 @@ export function App() {
         />
       )}
       <main className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)]">
-      {view === 'roster' ? <Roster selected={run} onSelect={setRun} onWorktree={(repo, worktree) => {
+      {view === 'roster' ? <Roster selected={run} onSelect={setRun} chat={chat} onWorktree={(repo, worktree) => {
         setPath(repo)
         setMapWorktree(worktree)
         setView('map')

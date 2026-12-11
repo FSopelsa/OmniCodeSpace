@@ -47,7 +47,9 @@ async function blocker(folder: string) {
 
 // Commits only the notes enable or disable changed, deletions included, so nothing else you staged or edited goes in.
 async function commitNotes(repo: string, changed: string[], blocked: string, subject: string, why: string, timeout = 15_000): Promise<Done> {
-  const files = NOTES.filter((name) => changed.includes(name))
+  // A gitignored note can't be added, and would fail the commit after staging the other one.
+  const ignored = (await git(repo, 'check-ignore', '--', ...NOTES).catch(() => '')).split('\n')
+  const files = NOTES.filter((name) => changed.includes(name) && !ignored.includes(name))
   if (!files.length) return { repo, committed: false, reason: '' }
   if (blocked) return { repo, committed: false, reason: blocked }
   try {

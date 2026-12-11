@@ -75,6 +75,16 @@ test('turn on commits only the notes, including new files, in a repo with no com
   assert.equal((await readState(dir)).state, 'on')
 })
 
+test('turn on commits AGENTS.md and leaves out a gitignored CLAUDE.md', async () => {
+  const dir = join(work, 'ignored')
+  await makeRepo(dir)
+  writeFileSync(join(dir, '.gitignore'), 'CLAUDE.md\n')
+  const done = await turnOn(dir)
+  assert.equal(done.committed, true)
+  assert.equal(await git(dir, 'log', '-1', '--name-only', '--format='), 'AGENTS.md')
+  assert.equal(await git(dir, 'status', '--porcelain'), '?? .gitignore')
+})
+
 test('turn on leaves the notes uncommitted when you had edits in them', async () => {
   const dir = join(work, 'edited')
   await makeRepo(dir)

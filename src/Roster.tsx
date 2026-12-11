@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { useEffect, type CSSProperties } from 'react'
 import type { Schedule } from '../server/schedules.ts'
 import { dayRows, type RosterSession, type Row } from './roster.ts'
 import { describe, nextTime } from './rrule.ts'
@@ -66,7 +66,7 @@ function Timetable({ rows, day }: { rows: Row[]; day: Date }) {
   )
 }
 
-function Card({ row }: { row: Row }) {
+function Card({ row, chat }: { row: Row; chat?: string }) {
   const latest = row.sessions[0]
   const models = [...new Set(row.sessions.map(modelName).filter(Boolean))]
   return (
@@ -78,7 +78,7 @@ function Card({ row }: { row: Row }) {
         {row.sessions.slice(0, 3).map((s) => {
           const status = sessionLamp(s)
           return (
-            <li key={s.log} className="flex items-start gap-2">
+            <li key={s.log} data-chat={s.log} aria-current={s.log === chat || undefined} className={`flex items-start gap-2 ${s.log === chat ? MARKED : ''}`}>
               <span className="mt-1 flex [&>i]:shadow-none" aria-hidden="true"><Lamp state={status} /></span>
               <span className="min-w-0 break-words">
                 {sessionName(s)}
@@ -92,9 +92,17 @@ function Card({ row }: { row: Row }) {
   )
 }
 
-export function Roster({ selected, onSelect, onWorktree, orders }: { selected?: string; onSelect: (id?: string) => void; onWorktree: (repo: string, worktree: string) => void; orders: ReturnType<typeof useOrders> }) {
+// A chat whose notification you clicked.
+const MARKED = 'rounded-md outline-2 outline-offset-2 outline-wait'
+
+export function Roster({ selected, onSelect, onWorktree, orders, chat }: { selected?: string; onSelect: (id?: string) => void; onWorktree: (repo: string, worktree: string) => void; orders: ReturnType<typeof useOrders>; chat?: string }) {
   const [panelWidth, setPanelWidth] = usePanelWidth()
   const { data, error } = useJson<RosterData>('/api/roster', 5000)
+  const loaded = Boolean(data)
+  // Once per click and once the list is there, so the 5 s poll doesn't keep scrolling.
+  useEffect(() => {
+    if (chat && loaded) document.querySelector(`[data-chat="${CSS.escape(chat)}"]`)?.scrollIntoView({ block: 'center' })
+  }, [chat, loaded])
   const now = new Date()
   const day = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   if (error) return <p className="p-5">{error}</p>
@@ -119,7 +127,7 @@ export function Roster({ selected, onSelect, onWorktree, orders }: { selected?: 
           </div>
           <ul className="mt-2">
             {asking.map(({ worktree, ...s }) => (
-              <li key={s.log} className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-rule py-3">
+              <li key={s.log} data-chat={s.log} aria-current={s.log === chat || undefined} className={`flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-rule py-3 ${s.log === chat ? MARKED : ''}`}>
                 <div className="min-w-0 break-words">
                   <b>{sessionName(s)}</b>
                   <p className="text-sm text-ink-2">
@@ -139,7 +147,7 @@ export function Roster({ selected, onSelect, onWorktree, orders }: { selected?: 
         <h2 className="text-lg font-semibold">This PC <span className="text-sm font-normal text-ink-2">{data.host}, {working.length === 1 ? '1 agent' : `${working.length} agents`} at work today</span></h2>
         {working.length === 0 && <p className="mt-1 text-ink-2">Nothing has run on this PC today yet.</p>}
         {data.logs.unread > 0 && <p className="mt-1 text-ink-2">{data.logs.unread} of {data.logs.files} session logs couldn't be read. Claude Code or Codex may have changed their log format, so some chats may be missing.</p>}
-        <ul className="mt-2 grid gap-x-8 sm:grid-cols-2 xl:grid-cols-3">{working.map((r) => <Card key={r.key} row={r} />)}</ul>
+        <ul className="mt-2 grid gap-x-8 sm:grid-cols-2 xl:grid-cols-3">{working.map((r) => <Card key={r.key} row={r} chat={chat} />)}</ul>
       </section>
 
       <RunList selected={selected} onSelect={onSelect} />

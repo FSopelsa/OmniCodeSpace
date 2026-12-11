@@ -21,16 +21,16 @@
 18. [x] Runs: check new run ids against saved ones, now that records are kept
 19. [x] Runs: save the last lines before a hard restart (saves are throttled to every 2 seconds)
 20. [x] Review: show non-ASCII conflict file names unescaped (core.quotePath=false)
-21. [ ] Tests: cover removing an order run's folder, and the merge check in an empty checkout
+21. [x] Tests: cover removing an order run's folder, and the merge check in an empty checkout. The test found that a checkout on a branch with no commits showed as merging cleanly; fixed
 22. [x] Lamps: a Claude chat that ends in a local slash command shows Working until it goes quiet
 23. [ ] Event log: add a PostToolUse hook that logs the files each chat changes, once the view of worktrees touching the same files is built (PLAN.md data step 4)
 24. [ ] Event log: Codex events through the notify setting in ~/.codex/config.toml
-25. [ ] Notifications: select the Claude Code chat in Roster when its notification is clicked
+25. [x] Notifications: select the Claude Code chat in Roster when its notification is clicked
 26. [ ] Notifications: verify a Windows desktop toast after granting browser permission
 27. [ ] Runs: append each new line to a .jsonl record instead of rewriting the whole <id>.json every 2 seconds, if long runs make saving slow
 28. [ ] Codex: turn repos on from Codex sessions too, if its sandbox ever allows .git writes
-29. [ ] On everywhere: skip a gitignored AGENTS.md or CLAUDE.md in the notes commit instead of failing and leaving the other note staged
-30. [ ] On everywhere: Turn off deletes and commits a CLAUDE.md that holds only @AGENTS.md even when you wrote it; remember in git config that enable created it
+29. [x] On everywhere: skip a gitignored AGENTS.md or CLAUDE.md in the notes commit instead of failing and leaving the other note staged
+30. [x] On everywhere: Turn off deletes and commits a CLAUDE.md that holds only @AGENTS.md even when you wrote it; remember in git config that enable created it
 31. [ ] Agents: click through Install on a built-in in the browser (the route is checked, the form is not)
 32. [x] Reports: /api/runs/cards runs several git commands per card on every poll, so many old run records slow it down
 33. [x] Agents: a Codex agent whose effort is outside low..max (such as minimal) can't be started from the app
@@ -49,9 +49,10 @@
 
 ## Suggested
 
-1. [ ] README: add explainer, planner and researcher to the list of built-in agents
-2. [ ] CI: run npm test and npm run check on each push and pull request, since the only workflow publishes Pages
-3. [ ] Add a LICENSE file, or say in the README that none is granted
-4. [ ] Repo: untrack .superpowers/brainstorm, including its .last-token file, and add it to .gitignore
-5. [ ] Remotes: strip the whole login from a URL whose password contains an unencoded @ (server/stack.ts, audit 2026-11-06)
-6. [ ] Runs: pressing Stop a second time on macOS or Linux should not return an error (audit 2026-11-06)
+1. [x] README: add explainer, planner and researcher to the list of built-in agents
+2. [x] CI: run npm test and npm run check on each push and pull request, since the only workflow publishes Pages
+3. [x] Add a LICENSE file, or say in the README that none is granted (README says none is granted; add a LICENSE if you pick one)
+4. [x] Repo: untrack .superpowers/brainstorm, including its .last-token file, and add it to .gitignore
+5. [x] Remotes: strip the whole login from a URL whose password contains an unencoded @ (server/stack.ts, audit 2026-11-06)
+6. [x] Runs: pressing Stop a second time on macOS or Linux should not return an error (audit 2026-11-06)
+7. [ ] On everywhere: repos turned on before omni.createdclaudemd existed keep their CLAUDE.md on Turn off, since nothing says enable made it
