@@ -49,9 +49,9 @@
 
 ## Suggested
 
-1. [ ] README: add explainer, planner and researcher to the list of built-in agents
-2. [ ] CI: run npm test and npm run check on each push and pull request, since the only workflow publishes Pages
+1. [x] README: add explainer, planner and researcher to the list of built-in agents
+2. [x] CI: run npm test and npm run check on each push and pull request, since the only workflow publishes Pages. Added as .github/workflows/checks.yml; not yet run on GitHub
 3. [ ] Add a LICENSE file, or say in the README that none is granted
-4. [ ] Repo: untrack .superpowers/brainstorm, including its .last-token file, and add it to .gitignore
-5. [ ] Remotes: strip the whole login from a URL whose password contains an unencoded @ (server/stack.ts, audit 2026-11-06)
-6. [ ] Runs: pressing Stop a second time on macOS or Linux should not return an error (audit 2026-11-06)
+4. [x] Repo: untrack .superpowers/brainstorm, including its .last-token file, and add it to .gitignore
+5. [x] Remotes: strip the whole login from a URL whose password contains an unencoded @ (server/stack.ts, audit 2026-11-06)
+6. [x] Runs: pressing Stop a second time on macOS or Linux should not return an error (audit 2026-11-06)

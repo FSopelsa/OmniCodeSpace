@@ -428,6 +428,25 @@ test('a refused push is denied, and stop ends the whole run', async () => {
   assert.equal((await until(hung.id, (r) => r.status !== 'running')).status, 'stopped')
 })
 
+test('on macOS and Linux, Stop on a run whose processes are already gone is not an error', async () => {
+  const hung = await startRun(repo, { tool: 'Claude Code', task: 'Wait forever' }, address(), fake('hang'))
+  await until(hung.id, (r) => r.lines.length > 0)
+  const { kill } = process
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  // The group ended before Node saw the exit: kill() then finds no such process.
+  Object.defineProperty(process, 'platform', { value: 'linux' })
+  process.kill = () => { throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' }) }
+  try {
+    assert.doesNotThrow(() => stopRun(hung.id))
+    assert.doesNotThrow(() => stopRun(hung.id))
+  } finally {
+    process.kill = kill
+    Object.defineProperty(process, 'platform', platform)
+  }
+  stopRun(hung.id)
+  await until(hung.id, (r) => r.status !== 'running')
+})
+
 test('the gate has no opinion on other commands, and refuses when the app is unreachable', () => {
   const gate = (command: string, env = {}) => spawnSync(process.execPath, [GATE], { input: JSON.stringify({ tool_input: { command } }), encoding: 'utf8', env: { ...process.env, ...env } })
   assert.equal(gate('npm test').stdout, '')

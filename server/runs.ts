@@ -531,7 +531,14 @@ export function stopRun(id: unknown) {
   live.stopping = true
   // The agent starts its own processes, so the whole tree goes.
   if (process.platform === 'win32') execFile('taskkill', ['/pid', String(pid), '/T', '/F'], () => {})
-  else process.kill(-pid, 'SIGTERM')
+  else {
+    try {
+      process.kill(-pid, 'SIGTERM')
+    } catch (e) {
+      // The group already ended, as after an earlier Stop, before Node saw the exit.
+      if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e
+    }
+  }
   return live.run
 }
 

@@ -169,7 +169,7 @@ These are the tools' own agent files, so an agent you make here also works in yo
 - **Project agents** stay uncommitted. Commit `.claude/agents` and `.codex/agents` to share them.
 - **Plugin agents** can be edited, but updating the plugin replaces the file and your changes. **Clone** makes your own copy under the plain name, which a plugin update leaves alone. A clone can't reach files inside the plugin that its instructions point at.
 - **Delete** removes one version's file after you confirm.
-- **Built-in agents** are Omni's own, in [`agents/`](agents): `implementer`, `bug-fixer`, `reviewer`, `test-writer` and `docs-writer`. They don't appear in your chats until you **Install** one, for one tool or both, as yours or in a project. Edit the installed copy.
+- **Built-in agents** are Omni's own, in [`agents/`](agents): `implementer`, `bug-fixer`, `reviewer`, `test-writer`, `docs-writer`, `planner` (turns an idea into a plan and suggested tasks), `researcher` (answers a question with evidence, changing no files) and `explainer` (writes the examples the Explain tab shows). They don't appear in your chats until you **Install** one, for one tool or both, as yours or in a project. Edit the installed copy.
 
 **Running as an agent.** **Start a run** on an agent, or pick one under **Agent** in the Start dialog. Picking one sets the tool and fills its model, which you can still change.
 
