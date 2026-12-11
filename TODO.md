@@ -1,7 +1,7 @@
 # To-do
 
 1. [x] Research 3D map view - solar system. Options and a question for the owner in docs/research-2026-12-11-solar-system-map.md
-2. [ ] Try the font Cascadia Mono in the different themes
+2. [x] Try the font Cascadia Mono in the different themes. Done 2026-12-12: a Code font setting under Theme offers Overpass Mono and Cascadia Mono, both bundled, and the terminal follows it
   - Compared 2026-12-11 in all eight themes on the Tracks commit history. Waiting for the owner's pick. Adopting it means a font package, since Windows 10 doesn't ship it, and the terminal too: src/Terminal.tsx sets "Overpass Mono" itself instead of using --font-mono.
 3. [x] Terminal view in the page: an Interactive run you can type into from the Roster (PLAN.md, "Terminal view in the page"). Page built; still to check with a real Claude Code and Codex run, Allow push and a missing node-pty
   - Claude Code checked 2026-12-07. Codex 0.177 checked 2026-12-11: its screen, a typed follow-up, Esc interrupting a turn, Esc then Tab leaving the terminal, and Stop leaving no process. The missing node-pty case is now #47. Not checked: that interactive Codex really has no network (docs/PLAN.md).

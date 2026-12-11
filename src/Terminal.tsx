@@ -27,8 +27,9 @@ export function RunTerminal({ run }: { run: Run }) {
     const style = getComputedStyle(document.documentElement)
     const color = (name: string) => style.getPropertyValue(`--color-${name}`).trim()
     const ink = color('ink')
+    const mono = () => getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim()
     const t = new Terminal({
-      fontFamily: '"Overpass Mono", monospace', fontSize: 13, cursorBlink: true, disableStdin: !live.current,
+      fontFamily: mono(), fontSize: 13, cursorBlink: true, disableStdin: !live.current,
       scrollback: 2000,
       theme: {
         background: color('sheet'), foreground: ink, cursor: ink,
@@ -62,6 +63,16 @@ export function RunTerminal({ run }: { run: Run }) {
     const observer = new ResizeObserver(() => (clearTimeout(timer), (timer = setTimeout(resize, 150))))
     observer.observe(box.current!)
     fit.fit()
+    // The code font from the settings, set once it has loaded, so xterm measures its cells with it and not the fallback.
+    let closed = false
+    const setFont = () => document.fonts.load(`13px ${mono()}`).then(() => {
+      if (closed) return
+      t.options.fontFamily = mono()
+      resize()
+    }, () => {})
+    setFont()
+    const fontWatch = new MutationObserver(setFont)
+    fontWatch.observe(document.documentElement, { attributeFilter: ['data-font'] })
     // shortcut: two open tabs both answer the agent's terminal queries (DA/CPR), so replies are typed twice, and each tab resizes the shared pty to its own size. Let one tab answer if that bites.
     const source = new EventSource(`/api/runs/terminal?id=${id}`)
     let got = false
@@ -77,6 +88,8 @@ export function RunTerminal({ run }: { run: Run }) {
     return () => {
       source.close()
       observer.disconnect()
+      fontWatch.disconnect()
+      closed = true
       clearTimeout(timer)
       t.dispose()
     }

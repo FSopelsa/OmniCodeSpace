@@ -24,6 +24,11 @@
   --text-code: 0.8125rem;
 }
 
+/* The monospace font picked in the settings. Overpass Mono needs no rule. */
+[data-font="cascadia"] {
+  --font-mono: "Cascadia Mono", monospace;
+}
+
 /* Chart colours, checked with the dataviz palette validator against each theme's sheet colour.
    Series 1 to 3 tell things apart, "other" is the rest, and low to high is a one-hue scale for amounts. */
 :root {

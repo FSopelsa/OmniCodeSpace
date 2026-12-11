@@ -21,7 +21,7 @@ import { StartDialog, type StartRequest } from './Runs.tsx'
 import { TodoView } from './Todo.tsx'
 import { Tracks } from './Tracks.tsx'
 import { AgentInfo, Names, agentRows, usedHere } from './parts.tsx'
-import { LAMP_LABEL, Lamp, THEMES, ago, applyTheme, busiest, button, count, modelName, post, primary, savedTheme, sessionLamp, sessionName, STATIC, useJson, type Theme } from './ui.tsx'
+import { FONTS, LAMP_LABEL, Lamp, THEMES, ago, applyFont, applyTheme, busiest, button, count, modelName, post, primary, savedFont, savedTheme, sessionLamp, sessionName, STATIC, useJson, type Font, type Theme } from './ui.tsx'
 
 type Summary = { name: string; path: string; branch: string; last: string; changed: number; state: State }
 type Detail = Summary & {
@@ -395,6 +395,7 @@ export function App() {
   const [focus, setFocus] = useState<Focus>()
   const [starting, onStart] = useState<StartRequest>()
   const [theme, setTheme] = useState(savedTheme)
+  const [font, setFont] = useState(savedFont)
   // What this page just turned on, off or skipped, so the list needn't wait for its next read.
   // shortcut: the clicked state overrides the polled one until a reload, so a change made outside the page meanwhile isn't shown. Drop a repo's entry once a read returns its state if that matters.
   const [turned, setTurned] = useState<Record<string, State>>({})
@@ -465,6 +466,21 @@ export function App() {
               className="workspace-input font-normal"
             >
               {Object.entries(THEMES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </div>
+          <div className="flex items-center justify-between gap-3 text-sm font-medium">
+            <label htmlFor="workspace-font">Code font</label>
+            <select
+              id="workspace-font"
+              value={font}
+              onChange={(e) => {
+                const picked = e.target.value as Font
+                setFont(picked)
+                applyFont(picked, true)
+              }}
+              className="workspace-input font-normal"
+            >
+              {Object.entries(FONTS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select>
           </div>
         </div>

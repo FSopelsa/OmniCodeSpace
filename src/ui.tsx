@@ -87,6 +87,24 @@ export function applyTheme(theme: Theme, save = false) {
   if (save) try { localStorage.setItem(THEME_KEY, theme) } catch {}
 }
 
+// The monospace font for code, hashes and the terminal. Each is bundled, so it looks the same on any PC.
+export const FONTS = { overpass: 'Overpass Mono', cascadia: 'Cascadia Mono' } as const
+export type Font = keyof typeof FONTS
+const FONT_KEY = 'omni-font'
+
+export function savedFont(): Font {
+  try {
+    const saved = localStorage.getItem(FONT_KEY)
+    if (saved && Object.hasOwn(FONTS, saved)) return saved as Font
+  } catch {}
+  return 'overpass'
+}
+
+export function applyFont(font: Font, save = false) {
+  document.documentElement.dataset.font = font
+  if (save) try { localStorage.setItem(FONT_KEY, font) } catch {}
+}
+
 // An outline in the page colour, so a label stays readable where a line crosses it.
 export const HALO = { stroke: 'var(--color-sheet)', strokeWidth: 4, paintOrder: 'stroke', strokeLinejoin: 'round' } as const
 
