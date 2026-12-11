@@ -2,8 +2,9 @@
 
 1. [ ] Research 3D map view - solar system
 2. [ ] Try the font Cascadia Mono in the different themes
-3. [ ] Terminal view in the page: an Interactive run you can type into from the Roster (PLAN.md, "Terminal view in the page"). Page built; still to check with a real Claude Code and Codex run, Allow push and a missing node-pty
-  - Claude Code checked 2026-12-07. Still to check: Codex interactive, and Esc then Tab in a real run.
+  - Compared 2026-12-11 in all eight themes on the Tracks commit history (screenshots for the owner). Waiting for the owner's pick; adopting it means a font package such as @fontsource/cascadia-mono, since Windows 10 doesn't ship it.
+3. [x] Terminal view in the page: an Interactive run you can type into from the Roster (PLAN.md, "Terminal view in the page"). Page built; still to check with a real Claude Code and Codex run, Allow push and a missing node-pty
+  - Claude Code checked 2026-12-07. Codex 0.177 checked 2026-12-11: its screen, a typed follow-up, Esc interrupting a turn, Esc then Tab leaving the terminal, and Stop leaving no process. The missing node-pty case is now #47.
 4. [x] Desktop notifications when a chat or run needs you, a run ends, or an order or report arrives, while an Omni tab is open (PLAN.md, "Desktop notifications")
 5. [x] Push gate: also catch GitHub MCP push tools, not just shell commands (docs/audit-2026-11-06.md #1)
 6. [x] Say in README and runs.ts that local programs can read the page token (audit #2)
@@ -31,7 +32,7 @@
 28. [ ] Codex: turn repos on from Codex sessions too, if its sandbox ever allows .git writes
 29. [x] On everywhere: skip a gitignored AGENTS.md or CLAUDE.md in the notes commit instead of failing and leaving the other note staged
 30. [x] On everywhere: Turn off deletes and commits a CLAUDE.md that holds only @AGENTS.md even when you wrote it; remember in git config that enable created it
-31. [ ] Agents: click through Install on a built-in in the browser (the route is checked, the form is not)
+31. [x] Agents: click through Install on a built-in in the browser (the route is checked, the form is not). Checked 2026-12-11: Install made both files and opened the copy, and a second Install showed "Codex already has an agent named researcher there."
 32. [x] Reports: /api/runs/cards runs several git commands per card on every poll, so many old run records slow it down
 33. [x] Agents: a Codex agent whose effort is outside low..max (such as minimal) can't be started from the app
 34. [x] Agents and On everywhere: use CLAUDE_CONFIG_DIR for user settings.json in agents.ts and everywhere.ts
@@ -47,6 +48,7 @@
 44. [x] Terminal: node-pty's console-list agent prints 'Error: AttachConsole failed' to the server's stderr each time an interactive run ends on Windows, since the post-exit kill() now runs. Harmless, but noisy. Gone with #45's fix, which skips the console list after exit
 45. [x] Tests: npm test failed 4 to 8 tests at random, as git or node exited with code 1. The #40 fix's kill() after exit made node-pty end the program's old PID 5 s later, which Windows had often given to another process (.projectmem issue 0021)
 46. [x] To-do tab: lists from merged worktrees repeated tasks done here as open. A branch list now shows only what the branch changed since it forked (.projectmem issue 0023)
+47. [ ] Terminal: start an interactive run with node-pty missing and check the page shows terminal.ts's "Interactive runs need node-pty" message
 
 ## Suggested
 
@@ -57,3 +59,4 @@
 5. [x] Remotes: strip the whole login from a URL whose password contains an unencoded @ (server/stack.ts, audit 2026-11-06)
 6. [x] Runs: pressing Stop a second time on macOS or Linux should not return an error (audit 2026-11-06)
 7. [x] On everywhere: repos turned on before omni.createdclaudemd existed keep their CLAUDE.md on Turn off, since nothing says enable made it. Turn off now also checks that Turn on's own commit added it
+8. [ ] Pages: the Pages workflow fails on every push to main, because the repo has no Pages site (GitHub API 404). Turn Pages on in the repo settings, or remove .github/workflows/pages.yml
