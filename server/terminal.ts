@@ -61,8 +61,10 @@ export async function openTerminal(bin: string, args: string[], opts: { cwd: str
     if (process.platform === 'win32') {
       // node-pty queues kill() until the program first prints, so one that never printed would keep its worker and pipes forever.
       // After exit, kill()'s console list always fails, and node-pty then kills the program's old PID 5 s later, which Windows may have given to another process. So the list is skipped.
-      // shortcut: sets node-pty 1.1's private _isReady and _agent._getConsoleProcessList, recheck both when upgrading node-pty.
-      const inside = pty as unknown as { _isReady?: boolean; _agent?: { _getConsoleProcessList?: () => Promise<number[]> } }
+      // A resize or write queued before the first print would run on a later print and throw "Cannot resize a pty that has already exited", so the queue goes.
+      // shortcut: sets node-pty 1.1's private _isReady, _deferreds and _agent._getConsoleProcessList, recheck all three when upgrading node-pty.
+      const inside = pty as unknown as { _isReady?: boolean; _deferreds?: unknown[]; _agent?: { _getConsoleProcessList?: () => Promise<number[]> } }
+      if ('_deferreds' in inside) inside._deferreds = []
       if ('_isReady' in inside) inside._isReady = true
       if (inside._agent?._getConsoleProcessList) inside._agent._getConsoleProcessList = async () => []
       pty.kill()
