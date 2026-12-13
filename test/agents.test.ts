@@ -248,6 +248,9 @@ test('stats match runs by key and chats by the agent that wins in their folder',
   const agents = [mine, local]
   assert.equal(winner(agents, 'rev', '/w/shop'), local)
   assert.equal(winner(agents, 'rev', '/w/other'), mine)
+  const codexOnly = { scope: 'project', repo: '/w/shop', name: 'rev', codex: {} } as Agent
+  const claudeMine = { scope: 'user', name: 'rev', claude: {} } as Agent
+  assert.equal(winner([codexOnly, claudeMine], 'rev', '/w/shop', 'Claude Code'), claudeMine, 'a Claude chat skips a Codex-only agent')
 
   const hour = (h: number) => new Date(Date.UTC(2026, 0, 1, h)).toISOString()
   const run = (id: string, agent: string, repo: string, status: Run['status'], from: number, to: number, input = 0) =>

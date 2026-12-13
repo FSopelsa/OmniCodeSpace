@@ -191,9 +191,16 @@ function Install({ agent, repos, onDone }: { agent: Agent; repos: Repo[]; onDone
 const minutes = (ms: number) => (ms < 60_000 ? 'under a minute' : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`)
 const tokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : count(n))
 
+function Line({ onClick, children }: { onClick?: () => void; children: React.ReactNode }) {
+  const style = 'flex w-full flex-wrap gap-x-3 py-1.5 text-left text-sm'
+  return onClick ? <button onClick={onClick} className={style}>{children}</button> : <div className={style}>{children}</div>
+}
+
 function HowItWent({ stats, onOpenRun, onOpenChat }: { stats: Stats; onOpenRun: (id: string) => void; onOpenChat: (log: string) => void }) {
   const [all, setAll] = useState(false)
   const { runs, chats, ended, median, stars, last, history, live } = stats
+  // Roster shows today's chats only, so an older chat has nowhere to open.
+  const canOpen = (a: Activity) => a.kind === 'run' || new Date(a.at).toDateString() === new Date().toDateString()
   const open = (a: Activity) => (a.kind === 'run' ? onOpenRun(a.run.id) : onOpenChat(a.chat.log))
   const where = (a: Activity) => (a.kind === 'run'
     ? `a run in ${a.run.project}${a.run.status === 'waiting' ? ' (waiting for you)' : ''}`
@@ -220,7 +227,7 @@ function HowItWent({ stats, onOpenRun, onOpenChat }: { stats: Stats; onOpenRun: 
           <ul>
             {(all ? history : history.slice(0, 20)).map((a) => (
               <li key={a.kind === 'run' ? a.run.id : a.chat.log} className="border-t border-rule">
-                <button onClick={() => open(a)} className="flex w-full flex-wrap gap-x-3 py-1.5 text-left text-sm">
+                <Line onClick={canOpen(a) ? () => open(a) : undefined}>
                   <span className="text-ink-2">{new Date(a.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span>
                   <span className="font-semibold">{a.kind === 'run' ? a.run.project : a.chat.project}</span>
                   {a.kind === 'run' ? (
@@ -236,7 +243,7 @@ function HowItWent({ stats, onOpenRun, onOpenChat }: { stats: Stats; onOpenRun: 
                       <span>{tokens(a.chat.tokens.input + a.chat.tokens.output)} tokens</span>
                     </>
                   )}
-                </button>
+                </Line>
               </li>
             ))}
           </ul>

@@ -30,8 +30,8 @@ export function agentKey(run: Pick<Run, 'agent' | 'repo'>): string {
 }
 
 // A chat names only its agent's name, so it belongs to the one that wins in its folder: a project agent in its own project, else yours, else a built-in.
-export function winner(agents: Agent[], name: string, repo?: string) {
-  const named = agents.filter((a) => fullName(a) === name)
+export function winner(agents: Agent[], name: string, repo?: string, tool?: Tool) {
+  const named = agents.filter((a) => fullName(a) === name && (!tool || versionOf(a, tool)))
   return named.find((a) => a.scope === 'project' && a.repo === repo) ?? named.find((a) => a.scope === 'user')
     ?? named.find((a) => a.scope === 'built-in') ?? named.find((a) => a.scope === 'plugin')
 }
@@ -61,8 +61,8 @@ const lampOf = (a: Activity) => (a.kind === 'run' ? runLamp(a.run) : sessionLamp
 export function statsOf(agent: Agent, agents: Agent[], runs: RunRow[], ratings: Record<string, Rating>, sessions: AgentChat[]): Stats {
   const key = weightsKeyOf(agent)
   const mine = runs.filter((r) => agentKey(r) === key)
-  // The server leaves out Omni's own headless runs, since their run records already count them.
-  const chats = sessions.filter((s) => winner(agents, s.agent, s.repo) === agent)
+  // The server leaves out app runs' own chats, since their run records already count them.
+  const chats = sessions.filter((s) => winner(agents, s.agent, s.repo, s.tool) === agent)
   const ended = { finished: 0, failed: 0, stopped: 0 }
   for (const r of mine) if (r.status in ended) ended[r.status as keyof typeof ended]++
   const lengths = mine.filter((r) => r.ended).map((r) => Date.parse(r.ended) - Date.parse(r.started)).sort((a, b) => a - b)

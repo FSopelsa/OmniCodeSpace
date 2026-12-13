@@ -17,6 +17,10 @@ function matchingSession(run: UsageRun, sessions: Session[]) {
   return matches.length === 1 ? matches[0] : undefined
 }
 
+// The chats that are app runs' own sessions, so a stat doesn't count a run twice. A run still going matches up to now.
+export const runSessions = (runs: UsageRun[], sessions: Session[]) =>
+  new Set(runs.map((run) => matchingSession({ ...run, ended: run.ended || new Date().toISOString() }, sessions)).filter(Boolean))
+
 export function findUsed(run: UsageRun, sessions: Session[]): Used {
   const session = matchingSession(run, sessions)
   if (session) return { model: session.model, effort: session.effort, tokens: session.tokens, from: 'log' }
