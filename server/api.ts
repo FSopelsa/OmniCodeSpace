@@ -12,6 +12,7 @@ import { allSessions, claudeLimits, codexLimits, lastScan, projectPathOf, sessio
 import { readBand } from './band.ts'
 import { cards } from './cards.ts'
 import { answerRun, askRun, checkRun, commitAndPush, getRun, getTerm, listRuns, loadRuns, removeRun, reviewRun, runPlanUsage, runReport, seeRun, startRun, stopRun, watchRun } from './runs.ts'
+import { runSessions } from './used.ts'
 import { rateRun, readRatings } from './ratings.ts'
 import { createAgent, deleteAgent, findAgent, installAgent, listAgents, markDefaults, saveAgent, setDefault, type Where } from './agents.ts'
 import { candidates, readBench, refresh, type Bench, type SourceData } from './benchmarks.ts'
@@ -218,6 +219,17 @@ export async function route(url: URL) {
     case '/agents': {
       const repos = await findRepos(roots())
       return markDefaults(await listAgents(repos), repos)
+    }
+    case '/agents/chats': {
+      // Every chat that worked as an agent, all time. allSessions() caches each log, and spans are dropped to keep this small.
+      const [repos, sessions] = await Promise.all([findRepos(roots()), allSessions()])
+      await loadRuns(repos)
+      // An app run's own chat, headless or interactive, is counted by its run record.
+      const own = runSessions(listRuns(), sessions)
+      return sessions.filter((s) => s.agent && !s.headless && !own.has(s)).map((s) => {
+        const repo = projectPathOf(s.cwd, repos)
+        return { ...s, spans: [], project: basename(repo ?? s.cwd), ...(repo && { repo }) }
+      })
     }
     case '/models':
       return models()
