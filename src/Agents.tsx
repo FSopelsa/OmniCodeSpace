@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { Agent, Version, Where } from '../server/agents.ts'
-import type { Tool } from '../server/runs.ts'
-import type { RosterSession } from './roster.ts'
-import { SCOPE, TOOLS, fullName, keyOf, pluginWarning, standaloneTools, toolOf, versionOf, whereOf } from './agents.ts'
+import type { Rating } from '../server/ratings.ts'
+import type { Run, Tool } from '../server/runs.ts'
+import { SCOPE, TOOLS, fullName, keyOf, pluginWarning, standaloneTools, statsOf, toolOf, versionOf, whereOf, type Activity, type AgentChat, type Stats } from './agents.ts'
 import { Reports } from './Reports.tsx'
 import { Suggestions } from './Suggestions.tsx'
-import { LAMP_LABEL, Lamp, busiest, button, post, primary, useJson } from './ui.tsx'
+import { LAMP_LABEL, Lamp, ago, button, count, modelName, post, primary, sessionName, useJson } from './ui.tsx'
 
 type Repo = { name: string; path: string }
 type Models = Record<Tool, string[]>
@@ -188,17 +188,86 @@ function Install({ agent, repos, onDone }: { agent: Agent; repos: Repo[]; onDone
   )
 }
 
-function Detail({ agent, repos, models, mark, hasEdits, notice, onChange, onStart, onClone, onInstalled }: {
+const minutes = (ms: number) => (ms < 60_000 ? 'under a minute' : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`)
+const tokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : count(n))
+
+function Line({ onClick, children }: { onClick?: () => void; children: React.ReactNode }) {
+  const style = 'flex w-full flex-wrap gap-x-3 py-1.5 text-left text-sm'
+  return onClick ? <button onClick={onClick} className={style}>{children}</button> : <div className={style}>{children}</div>
+}
+
+function HowItWent({ stats, onOpenRun, onOpenChat }: { stats: Stats; onOpenRun: (id: string) => void; onOpenChat: (log: string) => void }) {
+  const [all, setAll] = useState(false)
+  const { runs, chats, ended, median, stars, last, history, live } = stats
+  // Roster shows only today's top-level chats, so an older chat or a subagent has nowhere to open.
+  const canOpen = (a: Activity) => a.kind === 'run' || (!a.chat.parent && new Date(a.at).toDateString() === new Date().toDateString())
+  const open = (a: Activity) => (a.kind === 'run' ? onOpenRun(a.run.id) : onOpenChat(a.chat.log))
+  const where = (a: Activity) => (a.kind === 'run'
+    ? `a run in ${a.run.project}${a.run.status === 'waiting' ? ' (waiting for you)' : ''}`
+    : `a chat in ${a.chat.project}`)
+  const summary = [
+    `${runs.length} app ${runs.length === 1 ? 'run' : 'runs'}${runs.length ? `: ${Object.entries(ended).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(', ') || 'none ended yet'}` : ''}.`,
+    `${chats.length} ${chats.length === 1 ? 'chat' : 'chats'}.`,
+    `${tokens(stats.tokens)} new tokens.`,
+    median !== undefined && `Usually ${minutes(median)}.`,
+    stars && `${stars.average.toFixed(1)} stars from ${stars.count} ${stars.count === 1 ? 'rating' : 'ratings'}.`,
+    last && `Last worked ${ago(last)}.`,
+  ].filter(Boolean).join(' ')
+  return (
+    <section aria-label="How it went" className="grid gap-2 border-t border-rule pt-3">
+      <h3 className="text-lg font-semibold">How it went</h3>
+      {live.length > 0 && (
+        <p className="font-semibold">Working now: {live.map((a, i) => (
+          <span key={i}>{i > 0 && ', '}{canOpen(a) ? <button onClick={() => open(a)} className="underline">{where(a)}</button> : where(a)}</span>
+        ))}.</p>
+      )}
+      {!history.length ? <p className="text-ink-2">No runs or chats yet.</p> : (
+        <>
+          <p>{summary}</p>
+          <ul>
+            {(all ? history : history.slice(0, 20)).map((a) => (
+              <li key={a.kind === 'run' ? a.run.id : a.chat.log} className="border-t border-rule">
+                <Line onClick={canOpen(a) ? () => open(a) : undefined}>
+                  <span className="text-ink-2">{new Date(a.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                  <span className="font-semibold">{a.kind === 'run' ? a.run.project : a.chat.project}</span>
+                  {a.kind === 'run' ? (
+                    <>
+                      <span>{modelName({ model: a.run.used?.model || a.run.model, effort: a.run.used?.effort || a.run.effort || '' })}</span>
+                      <span>{a.run.status}</span>
+                      {a.run.used?.tokens && <span>{tokens(a.run.used.tokens.input + a.run.used.tokens.output)} tokens</span>}
+                      {a.stars && <span>{'★'.repeat(a.stars)}</span>}
+                    </>
+                  ) : (
+                    <>
+                      <span>chat: {sessionName(a.chat)}</span>
+                      <span>{tokens(a.chat.tokens.input + a.chat.tokens.output)} tokens</span>
+                    </>
+                  )}
+                </Line>
+              </li>
+            ))}
+          </ul>
+          {!all && history.length > 20 && <div><button onClick={() => setAll(true)} className={button}>Show older</button></div>}
+        </>
+      )}
+    </section>
+  )
+}
+
+function Detail({ agent, repos, models, mark, hasEdits, notice, stats, onChange, onStart, onClone, onInstalled, onOpenRun, onOpenChat }: {
   agent: Agent
   repos: Repo[]
   models: Models
   mark: Mark
   hasEdits: (tool: Tool) => boolean
   notice: string
+  stats: Stats
   onChange: (notice?: string) => void
   onStart: (a: Where) => void
   onClone: (a: Agent) => void
   onInstalled: (made: Agent) => void
+  onOpenRun: (id: string) => void
+  onOpenChat: (log: string) => void
 }) {
   const [adding, setAdding] = useState<Tool>()
   const [suggestionsRevision, setSuggestionsRevision] = useState(0)
@@ -253,6 +322,7 @@ function Detail({ agent, repos, models, mark, hasEdits, notice, onChange, onStar
           <button onClick={() => makeDefault(false, repo)} className={button}>Stop</button>
         </p>
       ))}
+      <HowItWent stats={stats} onOpenRun={onOpenRun} onOpenChat={onOpenChat} />
       {TOOLS.map((t) => {
         const version = versionOf(agent, t)
         if (!version) return adding === t ? <VersionForm key={`add-${t}`} agent={agent} tool={t} seed={seedFrom(source)} models={models[t] ?? []} mark={mark} onChange={(n) => (setAdding(undefined), onChange(n))} /> : null
@@ -371,11 +441,13 @@ function NewAgent({ repos, agents, models, from, mark, onCreated }: { repos: Rep
   )
 }
 
-export function AgentsView({ repos, onStart, waiting }: { repos: Repo[]; onStart: (agent: Where) => void; waiting: number }) {
+export function AgentsView({ repos, onStart, waiting, onOpenRun, onOpenChat }: { repos: Repo[]; onStart: (agent: Where) => void; waiting: number; onOpenRun: (id: string) => void; onOpenChat: (log: string) => void }) {
   const [version, setVersion] = useState(0)
   const { data, error } = useJson<Agent[]>(`/api/agents?v=${version}`)
   const { data: models } = useJson<Models>('/api/models')
-  const { data: roster } = useJson<{ sessions: RosterSession[] }>('/api/roster', 10_000)
+  const { data: chats } = useJson<AgentChat[]>('/api/agents/chats', 10_000)
+  const { data: runs } = useJson<Run[]>('/api/runs', 15_000)
+  const { data: ratings } = useJson<Record<string, Rating>>('/api/ratings', 15_000)
   const [filter, setFilter] = useState('')
   const [selected, setSelected] = useState('')
   const [from, setFrom] = useState<Agent>()
@@ -405,7 +477,8 @@ export function AgentsView({ repos, onStart, waiting }: { repos: Repo[]; onStart
     ['Plugins', shown.filter((a) => a.scope === 'plugin')],
   ]
   const current = agents.find((a) => keyOf(a) === selected)
-  const lamp = (a: Agent) => busiest((roster?.sessions ?? []).filter((s) => s.agent === fullName(a)))
+  const stats = (a: Agent) => statsOf(a, agents, runs ?? [], ratings ?? {}, chats ?? [])
+  const lamp = (a: Agent) => stats(a).lamp
 
   return (
     <div className="grid min-h-0 grid-cols-1 lg:grid-cols-[380px_1fr]">
@@ -458,7 +531,7 @@ export function AgentsView({ repos, onStart, waiting }: { repos: Repo[]; onStart
               setNotice(message)
             }} />
         ) : current ? (
-          <Detail key={keyOf(current)} agent={current} repos={repos} models={models ?? { 'Claude Code': [], Codex: [] }} mark={mark} hasEdits={(tool) => dirty.current.has(tool)} notice={notice} onChange={changed} onStart={onStart}
+          <Detail key={keyOf(current)} agent={current} repos={repos} models={models ?? { 'Claude Code': [], Codex: [] }} mark={mark} hasEdits={(tool) => dirty.current.has(tool)} notice={notice} stats={stats(current)} onChange={changed} onStart={onStart} onOpenRun={onOpenRun} onOpenChat={onOpenChat}
             onClone={(a) => go('new', a)} onInstalled={(made) => (setVersion((v) => v + 1), setSelected(keyOf(made)), setNotice(made.scope === 'project' ? COPY.project : 'Installed.'))} />
         ) : (
           <p className="text-ink-2">Pick an agent to see or edit it, or make a new one.</p>

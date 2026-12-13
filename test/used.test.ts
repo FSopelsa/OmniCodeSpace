@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { claudeStreamLimits, type Limits, type Session } from '../server/sessions.ts'
-import { claudePlanUsage, codexPlanUsage, findUsed } from '../server/used.ts'
+import { claudePlanUsage, codexPlanUsage, findUsed, runSessions } from '../server/used.ts'
 
 const run: Parameters<typeof findUsed>[0] = {
   tool: 'Claude Code', model: 'sonnet', effort: 'medium', repo: 'C:/Work/Shop', worktree: 'C:/Work/Shop.worktrees/task',
@@ -100,4 +100,10 @@ test('Claude headless quota events can provide both windows without the widget',
   const singleWeek = event({ rateLimitType: 'seven_day', utilization: 0.12, resetsAt: first.windows[1].resets }, last.at)
   assert.deepEqual(claudePlanUsage(run, null, null, [first, singleWeek]), { week: 2 })
   assert.equal(claudeStreamLimits('{"type":"rate_limit_event","rate_limit_info":{"rateLimitType":"overage","utilization":0.2}}', first.at), null)
+})
+
+test("runSessions finds a run's own chat, also while the run is still going", () => {
+  const other = { ...session, cwd: '/elsewhere' }
+  assert.deepEqual([...runSessions([run], [session, other])], [session])
+  assert.deepEqual([...runSessions([{ ...run, ended: '' }], [session, other])], [session])
 })

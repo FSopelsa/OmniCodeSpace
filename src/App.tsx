@@ -506,7 +506,8 @@ export function App() {
         setPath(repo)
         setMapWorktree(worktree)
         setView('map')
-      }} orders={orders} /> : view === 'agents' ? <AgentsView repos={repos} waiting={reports} onStart={(agent) => onStart({ agent })} /> : (
+      }} orders={orders} /> : view === 'agents' ? <AgentsView repos={repos} waiting={reports} onStart={(agent) => onStart({ agent })}
+        onOpenRun={(id) => (setRun(id), setView('roster'))} onOpenChat={(chat) => (setFocus({ chat, at: Date.now() }), setView('roster'))} /> : (
       <div className="grid min-h-0 min-w-0 grid-cols-1 content-start lg:grid-cols-[12.5rem_minmax(0,1fr)] lg:content-stretch xl:grid-cols-[13.5rem_minmax(0,1fr)]">
         <nav aria-label="Projects" className="workspace-rail min-w-0 border-b border-rule px-4 py-3 lg:overflow-y-auto lg:border-r lg:border-b-0 lg:py-5">
           <h2 className="mb-3 hidden text-sm font-semibold lg:block">Projects on this PC</h2>

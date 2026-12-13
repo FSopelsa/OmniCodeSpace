@@ -44,7 +44,6 @@ export function TodoView({ path }: { path: string }) {
   const list = data ?? last.current
   const [text, setText] = useState('')
   const [listRef, setListRef] = useState('')
-  const [section, setSection] = useState(-1)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
 
@@ -91,6 +90,7 @@ export function TodoView({ path }: { path: string }) {
       <form
         onSubmit={async (e) => {
           e.preventDefault()
+          const section = Number(new FormData(e.currentTarget).get('section') ?? -1)
           if (await change(target, { op: 'add', text, section })) setText('')
         }}
         className="mt-4 flex max-w-2xl flex-wrap gap-2"
@@ -98,12 +98,12 @@ export function TodoView({ path }: { path: string }) {
         <label htmlFor="new-todo" className="sr-only">New to-do</label>
         <input id="new-todo" value={text} maxLength={300} placeholder="What needs doing?" onChange={(e) => setText(e.target.value)} className="workspace-input min-w-0 flex-1" />
         {list.lists.length > 1 && (
-          <select value={target.ref} onChange={(e) => { setListRef(e.target.value); setSection(-1) }} aria-label="List" className="workspace-input min-w-0">
+          <select value={target.ref} onChange={(e) => setListRef(e.target.value)} aria-label="List" className="workspace-input min-w-0">
             {list.lists.map((l) => <option key={l.ref} value={l.ref}>{l.ref ? l.label : 'This checkout'}</option>)}
           </select>
         )}
         {headed.length > 0 && (
-          <select value={section} onChange={(e) => setSection(Number(e.target.value))} aria-label="Section" className="workspace-input min-w-0">
+          <select key={`${target.ref}:${target.revision}`} name="section" defaultValue={-1} aria-label="Section" className="workspace-input min-w-0">
             <option value={-1}>Top of the list</option>
             {headed.map((s) => <option key={s.line} value={s.line}>{s.title}</option>)}
           </select>

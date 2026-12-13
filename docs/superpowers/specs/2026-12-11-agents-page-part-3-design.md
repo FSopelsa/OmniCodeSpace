@@ -1,6 +1,6 @@
 # Agents page, part 3: stats and history, live status, try it and checks
 
-Status: a draft for Felix to approve or change. Nothing is built.
+Status: stats, history and live status built 2026-12-13 (chats counted over all time, from a new `/api/agents/chats` route). Try it and Checks are not built.
 
 Part 1's spec named eight extras for part 3: stats, live status, where available, what it can touch, try it, copy across, history and checks. On 2026-12-11 Felix picked three groups to design first: **stats and history**, **live status**, and **try it and checks**. This spec covers those three groups.
 
