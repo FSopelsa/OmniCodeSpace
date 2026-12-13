@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { agentKey } from '../src/agents.ts'
 import { EFFORTS } from './agents.ts'
 import type { Run } from './runs.ts'
 import { allSessions, type Session } from './sessions.ts'
@@ -42,12 +43,7 @@ export async function readRatings(file = ratingsFile()): Promise<Record<string, 
   throw new Error(`The ratings file couldn't be read, so left alone: ${file}`)
 }
 
-export function agentKey(run: Run): string {
-  const agent = run.agent ?? ''
-  if (agent.startsWith('project/')) return `project/${run.repo}/${agent.slice('project/'.length)}`
-  if (agent.startsWith('plugin/')) return agent.replace(':', '/')
-  return agent
-}
+export { agentKey }
 
 // Keep overlapping requests from reading the same ratings before either has saved.
 let lastWrite = Promise.resolve()

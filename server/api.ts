@@ -187,7 +187,7 @@ export async function route(url: URL) {
         host: hostname(),
         sessions: located.map(({ session, repo }) => {
           const worktree = session.asking && repo ? worktreeFor(session.cwd, trees.get(repo) ?? []) : undefined
-          return { ...session, project: basename(repo ?? session.cwd), ...(repo && worktree && { worktree: { ...worktree, repo } }) }
+          return { ...session, project: basename(repo ?? session.cwd), ...(repo && { repo }), ...(repo && worktree && { worktree: { ...worktree, repo } }) }
         }),
         schedules: await schedules(),
         logs: lastScan,
