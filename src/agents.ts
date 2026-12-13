@@ -1,7 +1,7 @@
 import type { Agent, Where } from '../server/agents.ts'
 import type { Rating } from '../server/ratings.ts'
 import type { Run, Tool } from '../server/runs.ts'
-import type { RosterSession } from './roster.ts'
+import type { Session } from '../server/sessions.ts'
 import { sessionLamp } from './lamp.ts'
 
 export const TOOLS: Tool[] = ['Claude Code', 'Codex']
@@ -36,12 +36,14 @@ export function winner(agents: Agent[], name: string, repo?: string) {
     ?? named.find((a) => a.scope === 'built-in') ?? named.find((a) => a.scope === 'plugin')
 }
 
+// A chat from /api/agents/chats: every chat that worked as an agent, with the project it ran in.
+export type AgentChat = Session & { project: string; repo?: string }
 type Lamp = 'run' | 'wait' | 'off'
 type RunRow = Omit<Run, 'lines'>
-export type Activity = { kind: 'run'; at: string; run: RunRow; stars?: number } | { kind: 'chat'; at: string; chat: RosterSession }
+export type Activity = { kind: 'run'; at: string; run: RunRow; stars?: number } | { kind: 'chat'; at: string; chat: AgentChat }
 export type Stats = {
   runs: RunRow[]
-  chats: RosterSession[]
+  chats: AgentChat[]
   ended: Record<'finished' | 'failed' | 'stopped', number>
   tokens: number
   median?: number
@@ -56,11 +58,11 @@ const newTokens = (t?: { input: number; output: number } | null) => (t ? t.input
 const runLamp = (r: RunRow): Lamp => (r.status === 'running' ? 'run' : r.status === 'waiting' ? 'wait' : 'off')
 const lampOf = (a: Activity) => (a.kind === 'run' ? runLamp(a.run) : sessionLamp(a.chat))
 
-export function statsOf(agent: Agent, agents: Agent[], runs: RunRow[], ratings: Record<string, Rating>, sessions: RosterSession[]): Stats {
+export function statsOf(agent: Agent, agents: Agent[], runs: RunRow[], ratings: Record<string, Rating>, sessions: AgentChat[]): Stats {
   const key = weightsKeyOf(agent)
   const mine = runs.filter((r) => agentKey(r) === key)
-  // Omni's own Claude Code runs log as headless chats, and the run record already counts them.
-  const chats = sessions.filter((s) => s.agent && !s.headless && winner(agents, s.agent, s.repo) === agent)
+  // The server leaves out Omni's own headless runs, since their run records already count them.
+  const chats = sessions.filter((s) => winner(agents, s.agent, s.repo) === agent)
   const ended = { finished: 0, failed: 0, stopped: 0 }
   for (const r of mine) if (r.status in ended) ended[r.status as keyof typeof ended]++
   const lengths = mine.filter((r) => r.ended).map((r) => Date.parse(r.ended) - Date.parse(r.started)).sort((a, b) => a - b)

@@ -2,8 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { Agent, Version, Where } from '../server/agents.ts'
 import type { Rating } from '../server/ratings.ts'
 import type { Run, Tool } from '../server/runs.ts'
-import type { RosterSession } from './roster.ts'
-import { SCOPE, TOOLS, fullName, keyOf, pluginWarning, standaloneTools, statsOf, toolOf, versionOf, whereOf, type Activity, type Stats } from './agents.ts'
+import { SCOPE, TOOLS, fullName, keyOf, pluginWarning, standaloneTools, statsOf, toolOf, versionOf, whereOf, type Activity, type AgentChat, type Stats } from './agents.ts'
 import { Reports } from './Reports.tsx'
 import { Suggestions } from './Suggestions.tsx'
 import { LAMP_LABEL, Lamp, ago, button, count, modelName, post, primary, sessionName, useJson } from './ui.tsx'
@@ -201,7 +200,7 @@ function HowItWent({ stats, onOpenRun, onOpenChat }: { stats: Stats; onOpenRun: 
     : `a chat in ${a.chat.project}`)
   const summary = [
     `${runs.length} app ${runs.length === 1 ? 'run' : 'runs'}${runs.length ? `: ${Object.entries(ended).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(', ') || 'none ended yet'}` : ''}.`,
-    `${chats.length} ${chats.length === 1 ? 'chat' : 'chats'} in the last 2 days.`,
+    `${chats.length} ${chats.length === 1 ? 'chat' : 'chats'}.`,
     `${tokens(stats.tokens)} new tokens.`,
     median !== undefined && `Usually ${minutes(median)}.`,
     stars && `${stars.average.toFixed(1)} stars from ${stars.count} ${stars.count === 1 ? 'rating' : 'ratings'}.`,
@@ -439,7 +438,7 @@ export function AgentsView({ repos, onStart, waiting, onOpenRun, onOpenChat }: {
   const [version, setVersion] = useState(0)
   const { data, error } = useJson<Agent[]>(`/api/agents?v=${version}`)
   const { data: models } = useJson<Models>('/api/models')
-  const { data: roster } = useJson<{ sessions: RosterSession[] }>('/api/roster', 10_000)
+  const { data: chats } = useJson<AgentChat[]>('/api/agents/chats', 10_000)
   const { data: runs } = useJson<Run[]>('/api/runs', 15_000)
   const { data: ratings } = useJson<Record<string, Rating>>('/api/ratings', 15_000)
   const [filter, setFilter] = useState('')
@@ -471,7 +470,7 @@ export function AgentsView({ repos, onStart, waiting, onOpenRun, onOpenChat }: {
     ['Plugins', shown.filter((a) => a.scope === 'plugin')],
   ]
   const current = agents.find((a) => keyOf(a) === selected)
-  const stats = (a: Agent) => statsOf(a, agents, runs ?? [], ratings ?? {}, roster?.sessions ?? [])
+  const stats = (a: Agent) => statsOf(a, agents, runs ?? [], ratings ?? {}, chats ?? [])
   const lamp = (a: Agent) => stats(a).lamp
 
   return (

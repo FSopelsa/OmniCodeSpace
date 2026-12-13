@@ -4,9 +4,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { createAgent, deleteAgent, findAgent, installAgent, listAgents, markDefaults, saveAgent, setDefault } from '../server/agents.ts'
-import { standaloneTools, statsOf, winner } from '../src/agents.ts'
+import { standaloneTools, statsOf, winner, type AgentChat } from '../src/agents.ts'
 import type { Agent } from '../server/agents.ts'
-import type { RosterSession } from '../src/roster.ts'
 import type { Run } from '../server/runs.ts'
 
 const work = mkdtempSync(join(tmpdir(), 'omni-agents-'))
@@ -260,13 +259,13 @@ test('stats match runs by key and chats by the agent that wins in their folder',
     run('d', 'user/rev', '/w/other', 'running', 8, 0),
   ]
   const chat = (log: string, repo: string, extra = {}) =>
-    ({ log, repo, project: repo, agent: 'rev', last: hour(5), tokens: { input: 10, cached: 0, output: 0 }, spans: [], turnOver: true, ...extra }) as unknown as RosterSession
-  const sessions = [chat('x', '/w/other'), chat('y', '/w/shop'), chat('z', '/w/other', { headless: true })]
+    ({ log, repo, project: repo, agent: 'rev', last: hour(5), tokens: { input: 10, cached: 0, output: 0 }, spans: [], turnOver: true, ...extra }) as unknown as AgentChat
+  const sessions = [chat('x', '/w/other'), chat('y', '/w/shop')]
   const ratings = { a: { stars: 4 }, b: { stars: 2 }, c: { stars: 5 } } as never
 
   const s = statsOf(mine, agents, runs, ratings, sessions)
   assert.deepEqual(s.runs.map((r) => r.id), ['a', 'b', 'd'])
-  assert.deepEqual(s.chats.map((c) => c.log), ['x'], 'the shop chat goes to the project agent, and a headless one is a run')
+  assert.deepEqual(s.chats.map((c) => c.log), ['x'], 'the shop chat goes to the project agent')
   assert.deepEqual(s.ended, { finished: 1, failed: 1, stopped: 0 })
   assert.equal(s.median, 2.5 * 3_600_000)
   assert.deepEqual(s.stars, { average: 3, count: 2 })

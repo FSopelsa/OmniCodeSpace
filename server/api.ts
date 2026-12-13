@@ -187,7 +187,7 @@ export async function route(url: URL) {
         host: hostname(),
         sessions: located.map(({ session, repo }) => {
           const worktree = session.asking && repo ? worktreeFor(session.cwd, trees.get(repo) ?? []) : undefined
-          return { ...session, project: basename(repo ?? session.cwd), ...(repo && { repo }), ...(repo && worktree && { worktree: { ...worktree, repo } }) }
+          return { ...session, project: basename(repo ?? session.cwd), ...(repo && worktree && { worktree: { ...worktree, repo } }) }
         }),
         schedules: await schedules(),
         logs: lastScan,
@@ -218,6 +218,14 @@ export async function route(url: URL) {
     case '/agents': {
       const repos = await findRepos(roots())
       return markDefaults(await listAgents(repos), repos)
+    }
+    case '/agents/chats': {
+      // Every chat that worked as an agent, all time. allSessions() caches each log, and spans are dropped to keep this small.
+      const [repos, sessions] = await Promise.all([findRepos(roots()), allSessions()])
+      return sessions.filter((s) => s.agent && !s.headless).map((s) => {
+        const repo = projectPathOf(s.cwd, repos)
+        return { ...s, spans: [], project: basename(repo ?? s.cwd), ...(repo && { repo }) }
+      })
     }
     case '/models':
       return models()
