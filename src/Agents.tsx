@@ -199,8 +199,8 @@ function Line({ onClick, children }: { onClick?: () => void; children: React.Rea
 function HowItWent({ stats, onOpenRun, onOpenChat }: { stats: Stats; onOpenRun: (id: string) => void; onOpenChat: (log: string) => void }) {
   const [all, setAll] = useState(false)
   const { runs, chats, ended, median, stars, last, history, live } = stats
-  // Roster shows today's chats only, so an older chat has nowhere to open.
-  const canOpen = (a: Activity) => a.kind === 'run' || new Date(a.at).toDateString() === new Date().toDateString()
+  // Roster shows only today's top-level chats, so an older chat or a subagent has nowhere to open.
+  const canOpen = (a: Activity) => a.kind === 'run' || (!a.chat.parent && new Date(a.at).toDateString() === new Date().toDateString())
   const open = (a: Activity) => (a.kind === 'run' ? onOpenRun(a.run.id) : onOpenChat(a.chat.log))
   const where = (a: Activity) => (a.kind === 'run'
     ? `a run in ${a.run.project}${a.run.status === 'waiting' ? ' (waiting for you)' : ''}`
@@ -218,7 +218,7 @@ function HowItWent({ stats, onOpenRun, onOpenChat }: { stats: Stats; onOpenRun: 
       <h3 className="text-lg font-semibold">How it went</h3>
       {live.length > 0 && (
         <p className="font-semibold">Working now: {live.map((a, i) => (
-          <span key={i}>{i > 0 && ', '}<button onClick={() => open(a)} className="underline">{where(a)}</button></span>
+          <span key={i}>{i > 0 && ', '}{canOpen(a) ? <button onClick={() => open(a)} className="underline">{where(a)}</button> : where(a)}</span>
         ))}.</p>
       )}
       {!history.length ? <p className="text-ink-2">No runs or chats yet.</p> : (
