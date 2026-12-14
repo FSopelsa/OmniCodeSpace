@@ -3,13 +3,13 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { UNSAFE, readClaude, readCodex, writeClaude, writeCodex } from './agentfile.ts'
+import { UNSAFE, editIssue, readClaude, readCodex, writeClaude, writeCodex } from './agentfile.ts'
 import type { Tool } from './runs.ts'
 import { claudePlugins, frontmatter, list, readJson } from './setup.ts'
 import { claudeDir } from './sessions.ts'
 
 export type Scope = 'built-in' | 'user' | 'project' | 'plugin'
-export type Version = { tool: Tool; file: string; stamp: string; readable: boolean; description: string; model: string; effort: string; tools: string[]; instructions: string; launchHint?: string }
+export type Version = { tool: Tool; file: string; stamp: string; readable: boolean; description: string; model: string; effort: string; tools: string[]; instructions: string; launchHint?: string; editIssue?: string }
 // tool is a built-in's default tool.
 // defaultIn is filled in by the list route only: where Claude Code starts sessions as this agent, '' for every project or a repo's path.
 export type Agent = { name: string; scope: Scope; repo?: string; plugin?: string; tool?: Tool; claude?: Version; codex?: Version; defaultIn?: string[] }
@@ -55,13 +55,13 @@ function launchHint(description: string, plugin?: string, name?: string) {
 async function readVersion(tool: Tool, file: string): Promise<{ name: string; version: Version }> {
   // Stamped before reading, so a change in between makes the stamp stale, never fresh.
   const stamp = await stampOf(file)
-  const text = await readFile(file, 'utf8').catch(() => '')
+  const text = await readFile(file, 'utf8').catch(() => null)
   const fallback = basename(file, ext(tool))
-  const parsed = tool === 'Claude Code' ? readClaude(text) : readCodex(text)
-  if (!parsed) return { name: fallback, version: { tool, file, stamp, readable: false, description: '', model: '', effort: '', tools: [], instructions: '' } }
+  const parsed = text === null ? null : tool === 'Claude Code' ? readClaude(text) : readCodex(text)
+  if (!parsed || text === null) return { name: fallback, version: { tool, file, stamp, readable: false, description: '', model: '', effort: '', tools: [], instructions: '' } }
   const instructions = 'body' in parsed ? parsed.body : parsed.instructions
   const tools = 'tools' in parsed ? parsed.tools : []
-  return { name: parsed.name || fallback, version: { tool, file, stamp, readable: true, description: parsed.description, model: parsed.model, effort: parsed.effort, tools, instructions, launchHint: launchHint(parsed.description) } }
+  return { name: parsed.name || fallback, version: { tool, file, stamp, readable: true, description: parsed.description, model: parsed.model, effort: parsed.effort, tools, instructions, launchHint: launchHint(parsed.description), editIssue: editIssue(text, tool) } }
 }
 
 async function versionsIn(dir: string, tool: Tool) {

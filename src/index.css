@@ -468,6 +468,7 @@ body {
 
 .map-node {
   cursor: pointer;
+  pointer-events: bounding-box;
   outline: none;
 }
 

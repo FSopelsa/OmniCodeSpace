@@ -30,7 +30,8 @@ test('names languages and dependencies, and remotes without their logins', async
   await git(repo, 'remote', 'add', 'origin', 'https://felix:secret-token@github.com/felix/shop.git')
   await git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
   await git(repo, 'update-ref', 'refs/remotes/origin/claude/cloud-plan', 'HEAD')
-  assert.deepEqual(await remotes(repo), [{ name: 'origin', url: 'https://github.com/felix/shop.git', only: ['claude/cloud-plan'] }])
+  const head = await git(repo, 'rev-parse', 'HEAD')
+  assert.deepEqual(await remotes(repo), [{ name: 'origin', url: 'https://github.com/felix/shop.git', only: ['claude/cloud-plan'], tips: { main: head, 'claude/cloud-plan': head } }])
 })
 
 test('strips a whole login whose password holds an unencoded @', async () => {

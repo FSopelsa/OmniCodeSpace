@@ -18,7 +18,7 @@ export type Commit = {
   why: string
 }
 
-export type Worktree = { path: string; branch: string }
+export type Worktree = { path: string; branch: string; head?: string }
 
 // Each local branch's commits ahead of and behind base, the repo's main or master branch.
 export type Compared = { base: string; branches: Record<string, { ahead: number; behind: number }> }
@@ -102,6 +102,7 @@ export async function worktrees(path: string): Promise<Worktree[]> {
   return out.split('\n\n').map((block) => ({
     path: /^worktree (.+)$/m.exec(block)?.[1] ?? '',
     branch: /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] ?? '',
+    head: /^HEAD ([a-f0-9]+)$/m.exec(block)?.[1].replace(/^0+$/, ''),
   }))
 }
 

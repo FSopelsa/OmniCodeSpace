@@ -2,13 +2,13 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { Agent, Version, Where } from '../server/agents.ts'
 import type { Rating } from '../server/ratings.ts'
 import type { Run, Tool } from '../server/runs.ts'
-import { SCOPE, TOOLS, fullName, keyOf, pluginWarning, standaloneTools, statsOf, toolOf, versionOf, whereOf, type Activity, type AgentChat, type Stats } from './agents.ts'
+import { SCOPE, TOOLS, checksFor, fullName, keyOf, pluginWarning, standaloneTools, statsOf, toolOf, versionOf, whereOf, type Activity, type AgentChat, type Stats } from './agents.ts'
 import { Reports } from './Reports.tsx'
 import { Suggestions } from './Suggestions.tsx'
 import { LAMP_LABEL, Lamp, ago, button, count, modelName, post, primary, sessionName, useJson } from './ui.tsx'
 
 type Repo = { name: string; path: string }
-type Models = Record<Tool, string[]>
+type Models = Record<Tool, string[]> & { seen?: Record<Tool, string[]> }
 // Tools is the comma text the form shows. Only Claude Code uses it.
 type Draft = { description: string; model: string; effort: string; tools: string; instructions: string }
 // Marks a form as holding edits that aren't saved, so leaving the agent can ask first.
@@ -254,8 +254,9 @@ function HowItWent({ stats, onOpenRun, onOpenChat }: { stats: Stats; onOpenRun: 
   )
 }
 
-function Detail({ agent, repos, models, mark, hasEdits, notice, stats, onChange, onStart, onClone, onInstalled, onOpenRun, onOpenChat }: {
+function Detail({ agent, agents, repos, models, mark, hasEdits, notice, stats, onChange, onStart, onClone, onInstalled, onOpenRun, onOpenChat }: {
   agent: Agent
+  agents: Agent[]
   repos: Repo[]
   models: Models
   mark: Mark
@@ -279,6 +280,7 @@ function Detail({ agent, repos, models, mark, hasEdits, notice, stats, onChange,
   const launchHint = agent.claude?.launchHint ?? agent.codex?.launchHint
   const [project, setProject] = useState('')
   const defaultIn = agent.defaultIn ?? []
+  const checks = checksFor(agent, agents, stats.runs, models.seen)
   // '' is every project. A project agent's only place is its own project.
   const placeName = (repo: string) => (repo ? `in ${repos.find((r) => r.path === repo)?.name ?? repo}` : 'in every project')
   const makeDefault = async (on: boolean, repo = agent.scope === 'project' ? agent.repo! : '') => {
@@ -322,6 +324,14 @@ function Detail({ agent, repos, models, mark, hasEdits, notice, stats, onChange,
           <button onClick={() => makeDefault(false, repo)} className={button}>Stop</button>
         </p>
       ))}
+      {checks.length > 0 && (
+        <section aria-label="Checks" className="grid gap-2 border-l-4 border-wait pl-3">
+          <h3 className="text-lg font-semibold">Checks</h3>
+          <ul className="grid list-disc gap-1 pl-5 text-sm wrap-anywhere">
+            {checks.map((check) => <li key={check}>{check}</li>)}
+          </ul>
+        </section>
+      )}
       <HowItWent stats={stats} onOpenRun={onOpenRun} onOpenChat={onOpenChat} />
       {TOOLS.map((t) => {
         const version = versionOf(agent, t)
@@ -531,7 +541,7 @@ export function AgentsView({ repos, onStart, waiting, onOpenRun, onOpenChat }: {
               setNotice(message)
             }} />
         ) : current ? (
-          <Detail key={keyOf(current)} agent={current} repos={repos} models={models ?? { 'Claude Code': [], Codex: [] }} mark={mark} hasEdits={(tool) => dirty.current.has(tool)} notice={notice} stats={stats(current)} onChange={changed} onStart={onStart} onOpenRun={onOpenRun} onOpenChat={onOpenChat}
+          <Detail key={keyOf(current)} agent={current} agents={agents} repos={repos} models={models ?? { 'Claude Code': [], Codex: [] }} mark={mark} hasEdits={(tool) => dirty.current.has(tool)} notice={notice} stats={stats(current)} onChange={changed} onStart={onStart} onOpenRun={onOpenRun} onOpenChat={onOpenChat}
             onClone={(a) => go('new', a)} onInstalled={(made) => (setVersion((v) => v + 1), setSelected(keyOf(made)), setNotice(made.scope === 'project' ? COPY.project : 'Installed.'))} />
         ) : (
           <p className="text-ink-2">Pick an agent to see or edit it, or make a new one.</p>

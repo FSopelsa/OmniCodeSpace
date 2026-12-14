@@ -48,7 +48,7 @@ export async function remotes(repo: string) {
   const [list, local, remote] = await Promise.all([
     git(repo, 'remote', '-v').catch(() => ''),
     git(repo, 'for-each-ref', 'refs/heads', '--format=%(refname:short)').catch(() => ''),
-    git(repo, 'for-each-ref', 'refs/remotes', '--format=%(refname:short)').catch(() => ''),
+    git(repo, 'for-each-ref', 'refs/remotes', '--format=%(refname:lstrip=2)%09%(objectname)').catch(() => ''),
   ])
   const urls = new Map<string, string>()
   for (const line of list.split('\n').filter(Boolean)) {
@@ -56,6 +56,10 @@ export async function remotes(repo: string) {
     urls.set(name, url.replace(/\/\/[^/]*@/, '//'))
   }
   const mine = new Set(local.split('\n'))
-  const only = remote.split('\n').filter((r) => r && !r.endsWith('/HEAD') && !mine.has(r.slice(r.indexOf('/') + 1)))
-  return [...urls].map(([name, url]) => ({ name, url, only: only.filter((r) => r.startsWith(`${name}/`)).map((r) => r.slice(name.length + 1)) }))
+  const refs = remote.split('\n').map((line) => line.split('\t'))
+  return [...urls].map(([name, url]) => {
+    const tips = Object.fromEntries(refs.filter(([ref]) => ref.startsWith(`${name}/`) && !ref.endsWith('/HEAD'))
+      .map(([ref, sha]) => [ref.slice(name.length + 1), sha]))
+    return { name, url, only: Object.keys(tips).filter((branch) => !mine.has(branch)), tips }
+  })
 }

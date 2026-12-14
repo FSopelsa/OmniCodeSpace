@@ -40,6 +40,48 @@ export function winner(agents: Agent[], name: string, repo?: string, tool?: Tool
 export type AgentChat = Session & { project: string; repo?: string }
 type Lamp = 'run' | 'wait' | 'off'
 type RunRow = Omit<Run, 'lines'>
+
+// Only user and project files compete for a chat name. Omni runs select a scope explicitly.
+function scopeChecks(agent: Agent, agents: Agent[], tool: Tool) {
+  if (agent.scope !== 'user' && agent.scope !== 'project') return []
+  const personal = agent.scope === 'user'
+  const otherScope = personal ? 'project' : 'user'
+  const priority = personal ? 'the project agent takes priority over this one' : 'this agent takes priority over your user agent'
+  return agents
+    .filter((other) => other.scope === otherScope && other.name === agent.name && versionOf(other, tool)?.readable)
+    .map((other) => `In ${agent.repo ?? other.repo}, ${priority} for ${tool} chats. Give one a different name to use both.`)
+}
+
+export function checksFor(agent: Agent, agents: Agent[], runs: Pick<Run, 'status'>[], seen?: Record<Tool, string[]>) {
+  const checks: string[] = []
+  for (const tool of TOOLS) {
+    const version = versionOf(agent, tool)
+    if (!version) continue
+    if (!version.readable) {
+      checks.push(`Omni can’t read the ${tool} file. Open ${version.file} and check its format and permissions.`)
+      continue
+    }
+    checks.push(...scopeChecks(agent, agents, tool))
+    if (version.editIssue) {
+      checks.push(`Omni can’t safely edit the ${tool} file. Open ${version.file} and fix the ${version.editIssue}.`)
+      continue
+    }
+    if (!version.description.trim()) checks.push(`Add a ${tool} description explaining when to use this agent.`)
+    const model = version.model
+    const used = seen?.[tool]
+    if (model && used && !used.includes(model)) {
+      if (tool === 'Claude Code' && model === 'inherit') continue
+      if (tool === 'Claude Code' && /^(opus|sonnet|haiku|fable)$/.test(model) && used.some((id) => id.startsWith(`claude-${model}-`))) continue
+      checks.push(`${tool} hasn’t used “${model}” on this PC yet. Check the model name before running.`)
+    }
+  }
+  // listRuns supplies newest starts first, even when older runs finish later.
+  const recent = runs.slice(0, 5)
+  const failed = recent.filter((run) => run.status === 'failed').length
+  if (failed >= 3) checks.push(`${failed} of the last ${recent.length} runs failed. Open a failed run under How it went to see why.`)
+  return checks
+}
+
 export type Activity = { kind: 'run'; at: string; run: RunRow; stars?: number } | { kind: 'chat'; at: string; chat: AgentChat }
 export type Stats = {
   runs: RunRow[]

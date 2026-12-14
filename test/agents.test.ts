@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { createAgent, deleteAgent, findAgent, installAgent, listAgents, markDefaults, saveAgent, setDefault } from '../server/agents.ts'
-import { standaloneTools, statsOf, winner, type AgentChat } from '../src/agents.ts'
+import { checksFor, standaloneTools, statsOf, winner, type AgentChat } from '../src/agents.ts'
 import type { Agent } from '../server/agents.ts'
 import type { Run } from '../server/runs.ts'
 
@@ -130,6 +130,7 @@ test('an unreadable file lists read-only with its path', async () => {
   const broken = (await listAgents([], home)).find((a) => a.name === 'broken')
   assert.equal(broken?.claude?.readable, false)
   assert.equal(broken?.claude?.file, join(home, '.claude', 'agents', 'broken.md'))
+  assert.deepEqual(checksFor(broken!, [], []), [`Omni can’t read the Claude Code file. Open ${broken!.claude!.file} and check its format and permissions.`])
   await assert.rejects(saveAgent({ scope: 'user', name: 'broken' }, 'Claude Code', fields, { stamp: broken!.claude!.stamp }, home), /couldn't be read/)
 })
 
@@ -174,6 +175,7 @@ test('saving refuses quoted TOML keys and leaves the agent file intact', async (
     const original = 'name = "quoted-model"\ndescription = "Teaches"\ndeveloper_instructions = "Teach."\n' + key + ' = "gpt-old"\n'
     put(file, original)
     const listed = await findAgent(where, home)
+    assert.match(checksFor(listed, [], [])[0], /quoted top-level keys/)
     await assert.rejects(saveAgent(where, 'Codex', { ...fields, model: 'gpt-new' }, { stamp: listed.codex!.stamp }, home), /can't safely edit/)
     assert.equal(readFileSync(file, 'utf8'), original)
   }
@@ -240,6 +242,39 @@ test('a plugin agent can be saved', async () => {
 test('a bad effort or model is refused', async () => {
   await assert.rejects(saveAgent({ scope: 'user', name: 'odd' }, 'Claude Code', { ...fields, effort: 'ultra' }, { create: true }, home), /Effort/)
   await assert.rejects(saveAgent({ scope: 'user', name: 'odd' }, 'Claude Code', { ...fields, model: '--x' }, { create: true }, home), /model name/)
+})
+
+test('checks distinguish shared chat names, saved models and descriptions by tool', async () => {
+  const root = join(work, 'checks')
+  const file = join(root, '.claude', 'agents', 'helper.md')
+  put(file, '---\nname: helper\nmodel: haiku\ndescription: Helps\n---\nExample:\nmodel: another\n')
+  put(join(root, '.codex', 'agents', 'helper.toml'), 'name = "helper"\nmodel = "new"\ndeveloper_instructions = "Help"\n')
+  put(join(repo, '.claude', 'agents', 'helper.md'), '---\nname: helper\ndescription: Helps locally\n---\nHelp.\n')
+  const agents = await listAgents([repo], root)
+  const mine = agents.find((a) => a.scope === 'user')!
+  const project = agents.find((a) => a.scope === 'project' && a.name === 'helper')!
+  const seen = { 'Claude Code': ['claude-haiku-4-5', 'new'], Codex: [] }
+  const messages = checksFor(mine, agents, [], seen)
+  assert.equal(messages.length, 3)
+  assert.ok(messages[0].includes(repo))
+  assert.match(messages[0], /project agent takes priority.*Claude Code/)
+  assert.match(messages[1], /Codex description/)
+  assert.match(messages[2], /Codex.*“new”/)
+  assert.match(checksFor(project, agents, [])[0], /priority over your user agent/)
+  const corrected = { ...mine, codex: { ...mine.codex!, description: 'Helps' } }
+  assert.deepEqual(checksFor(corrected, [corrected], []), [], 'model history still loading')
+  assert.deepEqual(checksFor(corrected, [corrected], [], { ...seen, Codex: ['new'] }), [])
+  put(file, '---\nname: helper\nmodel: a\nmodel: b\n---\nHelp.\n')
+  assert.match(checksFor(await findAgent(mine, root), [], [])[0], /duplicate frontmatter keys/)
+})
+
+test('checks flag at least three failures in the latest five app runs', () => {
+  const agent: Agent = { scope: 'user', name: 'reviewer' }
+  const failed = { status: 'failed' } as const
+  const finished = { status: 'finished' } as const
+  const runs = [failed, finished, failed, finished, failed]
+  assert.match(checksFor(agent, [], runs)[0], /3 of the last 5 runs failed/)
+  assert.deepEqual(checksFor(agent, [], [finished, ...runs]), [])
 })
 
 test('stats match runs by key and chats by the agent that wins in their folder', () => {

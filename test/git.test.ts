@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { after, before, test } from 'node:test'
-import { catchup, compareBranches, findRepos, git, markSeen, repoDetail } from '../server/git.ts'
+import { catchup, compareBranches, findRepos, git, markSeen, repoDetail, worktrees } from '../server/git.ts'
 
 let repo: string
 
@@ -23,6 +23,7 @@ test('a repo with no commits gives a brief, not an error', async () => {
   const brief = await catchup(repo, 'builder')
   assert.match(brief.text, /no commits yet/)
   assert.deepEqual((await repoDetail(repo)).commits, [])
+  assert.equal((await worktrees(repo))[0].head, '')
   await assert.rejects(markSeen(repo, 'builder'), /no commits/)
 })
 
@@ -132,6 +133,11 @@ test('each branch is counted ahead of and behind main in one call', async () => 
     await git(dir, 'switch', '-q', 'feature')
     for (const m of ['A', 'B']) await git(dir, ...ident, 'commit', '-q', '--allow-empty', '-m', m)
     assert.deepEqual(await compareBranches(dir), { base: 'main', branches: { feature: { ahead: 2, behind: 1 }, same: { ahead: 0, behind: 1 } } })
+    await git(dir, 'worktree', 'add', '-q', '--detach', join(dir, 'linked'), 'main')
+    const [current, detached] = await worktrees(dir)
+    assert.equal(current.head, await git(dir, 'rev-parse', 'feature'))
+    assert.equal(detached.branch, '')
+    assert.equal(detached.head, await git(dir, 'rev-parse', 'main'))
     await git(dir, 'branch', '-m', 'main', 'trunk')
     assert.deepEqual(await compareBranches(dir), { base: '', branches: {} })
   } finally {

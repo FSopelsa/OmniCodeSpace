@@ -135,6 +135,9 @@ test('GET /suggestions falls back to default weights by name', async (t) => {
   const route = `/suggestions?${new URLSearchParams({ agent, tool: 'Claude Code' })}`
   const result = await call(route)
   assert.equal(result.status, 200)
+  const models = (await call('/models')).body
+  assert.ok(models['Claude Code'].includes('sonnet'))
+  assert.deepEqual(models.seen, { 'Claude Code': [model], Codex: [] })
   assert.deepEqual(result.body.weights, { quality: 8, cost: 5, speed: 2, focus: ['general', 'engineering', 'tooluse'] })
   assert.equal(result.body.isDefault, true)
   assert.deepEqual(result.body.rows.map(({ model, effort, stars, usedHere }: any) => ({ model, effort, stars, usedHere })), [

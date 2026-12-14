@@ -13,7 +13,7 @@ import { allSessions, claudeLimits, codexLimits, lastScan, projectPathOf, sessio
 import { readBand } from './band.ts'
 import { cards } from './cards.ts'
 import { answerRun, askRun, checkRun, commitAndPush, getRun, getTerm, listRuns, loadRuns, removeRun, reviewRun, runPlanUsage, runReport, seeRun, startRun, stopRun, watchRun } from './runs.ts'
-import { runSessions } from './used.ts'
+import { mapActivity, runSessions } from './used.ts'
 import { rateRun, readRatings } from './ratings.ts'
 import { createAgent, deleteAgent, findAgent, installAgent, listAgents, markDefaults, saveAgent, setDefault, type Where } from './agents.ts'
 import { candidates, readBench, refresh, type Bench, type SourceData } from './benchmarks.ts'
@@ -124,9 +124,10 @@ async function codexSlugs() {
 // Suggestions only: the page still takes any model name the run check allows.
 async function models() {
   const [sessions, slugs] = await Promise.all([allSessions(), codexSlugs()])
-  const seen = (tool: string) => sessions.filter((s) => s.tool === tool && s.model).map((s) => s.model)
   const tidy = (names: string[]) => [...new Set(names)].sort()
-  return { 'Claude Code': tidy(['sonnet', 'opus', 'haiku', 'fable', ...seen('Claude Code')]), Codex: tidy([...slugs, ...seen('Codex')]) }
+  const used = (tool: string) => tidy(sessions.filter((s) => s.tool === tool && s.model).map((s) => s.model))
+  const seen = { 'Claude Code': used('Claude Code'), Codex: used('Codex') }
+  return { 'Claude Code': tidy(['sonnet', 'opus', 'haiku', 'fable', ...seen['Claude Code']]), Codex: tidy([...slugs, ...seen.Codex]), seen }
 }
 
 async function suggestions(key: string, tool: string | null) {
@@ -166,10 +167,14 @@ export async function route(url: URL) {
     case '/repo': {
       const repo = await knownRepo(path)
       const detail = await repoDetail(repo)
+      const sessions = sessionsIn(await allSessions(), detail.worktrees.map((w) => w.path).concat(repo))
+      const activity = url.searchParams.has('map')
+        ? mapActivity(detail.worktrees, sessions, listRuns().filter((r) => r.repo === repo))
+        : undefined
       return {
         ...detail,
         state: (await readState(repo)).state,
-        sessions: sessionsIn(await allSessions(), detail.worktrees.map((w) => w.path).concat(repo)),
+        sessions, activity,
         instructions: await instructions(repo),
       }
     }

@@ -81,9 +81,10 @@ export function writeClaude(text: string, fields: ClaudeFields, body: string): s
 // Where each top-level key's lines are, and where the first [table] starts. Null when a ''' or """ string never closes.
 function codexHead(lines: string[]) {
   const keys = new Map<string, [number, number]>()
+  let duplicate = false
   for (let i = 0; i < lines.length; i++) {
     const line = bare(lines[i])
-    if (/^\s*\[/.test(line)) return { keys, end: i }
+    if (/^\s*\[/.test(line)) return { keys, end: i, duplicate }
     const pair = /^\s*([^\s=#][^=]*?)\s*=\s*(.*)$/.exec(line)
     if (!pair) continue
     const value = pair[2].trim()
@@ -96,10 +97,27 @@ function codexHead(lines: string[]) {
         rest = bare(lines[end])
       }
     }
-    if (!keys.has(pair[1])) keys.set(pair[1], [i, end + 1])
+    if (keys.has(pair[1])) duplicate = true
+    else keys.set(pair[1], [i, end + 1])
     i = end
   }
-  return { keys, end: lines.length }
+  return { keys, end: lines.length, duplicate }
+}
+
+const quotedKeys = (keys: Map<string, [number, number]>) => [...keys.keys()].some((key) => /^["']/.test(key))
+
+// Check the editable header only. Example keys in instructions and nested tables are harmless.
+export function editIssue(text: string, tool: 'Claude Code' | 'Codex') {
+  const source = text.replace(BOM, '')
+  if (tool === 'Codex') {
+    const head = codexHead(linesOf(source))
+    if (head && quotedKeys(head.keys)) return 'quoted top-level keys'
+    if (head?.duplicate) return 'duplicate top-level keys'
+  } else {
+    const header = source.split(/\r?\n---/, 1)[0]
+    const keys = header.match(/^(?:name|description|model|effort|tools):/gm) ?? []
+    if (new Set(keys).size !== keys.length) return 'duplicate frontmatter keys'
+  }
 }
 
 export function readCodex(text: string): CodexFields | null {
@@ -133,7 +151,7 @@ export function writeCodex(text: string, fields: CodexFields): string {
   const lines = linesOf(text.replace(BOM, ''))
   const { keys, end } = codexHead(lines)!
   // The reader skips quoted keys, which can alias the bare keys we write.
-  if ([...keys.keys()].some((key) => /^["']/.test(key))) throw unsafe()
+  if (quotedKeys(keys)) throw unsafe()
   const head = lines.slice(0, end)
   for (const [field, key] of Object.entries(CODEX_KEYS) as [keyof CodexFields, string][]) {
     const value = values[field]

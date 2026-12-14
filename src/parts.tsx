@@ -15,21 +15,23 @@ export function SessionList({ runs }: { runs: Session[] }) {
   )
 }
 
-// Defined agents first, then built-in ones that have no file but have run here, each with its runs.
-export function agentRows(defs: AgentDef[], runs: Session[]) {
-  const known = new Set(defs.map((d) => d.name))
-  const builtIn = [...new Set(runs.map((r) => r.agent).filter((a) => a && !known.has(a)))]
-  return [
-    ...defs.map((def) => ({ name: def.name, key: `${def.tool}:${def.name}`, tool: def.tool, def, runs: runs.filter((r) => r.agent === def.name && r.tool === def.tool) })),
-    ...builtIn.map((name) => {
-      const mine = runs.filter((r) => r.agent === name)
-      return { name, key: `run:${name}`, tool: mine[0].tool, def: undefined, runs: mine }
-    }),
-  ]
+// Project definitions arrive first. A run can name an agent before its chat has a log.
+export function agentRows(defs: AgentDef[], runs: Session[], active: Pick<Session, 'tool' | 'agent'>[] = []) {
+  type Row = { key: string; tool: Session['tool']; name: string; def?: AgentDef; runs: Session[]; active: boolean }
+  const rows = new Map<string, Row>()
+  const row = (tool: Session['tool'], name: string) => {
+    const key = `${tool}:${name}`
+    if (!rows.has(key)) rows.set(key, { key, name, tool, runs: [], active: false })
+    return rows.get(key)!
+  }
+  for (const def of defs) row(def.tool, def.name).def ??= def
+  for (const s of runs) if (s.agent) row(s.tool, s.agent).runs.push(s)
+  for (const a of active) if (a.agent) row(a.tool, a.agent).active = true
+  return [...rows.values()]
 }
 
-// Agents from your user folder and plugins appear in every repo, so a project shows only its own and the ones that ran there.
-export const usedHere = (rows: ReturnType<typeof agentRows>) => rows.filter((r) => r.runs.length > 0 || r.def?.from === 'project')
+// Agents from user folders and plugins appear in every repo, so only show those used here.
+export const usedHere = (rows: ReturnType<typeof agentRows>) => rows.filter((r) => r.active || r.runs.length > 0 || r.def?.from === 'project')
 
 export function AgentInfo({ def, runs }: { def?: AgentDef; runs: Session[] }) {
   return (

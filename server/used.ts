@@ -1,5 +1,7 @@
 import type { Run } from './runs.ts'
-import { normal, type Limit, type Limits, type Session } from './sessions.ts'
+import { normal, worktreeFor, type Limit, type Limits, type Session } from './sessions.ts'
+import type { Worktree } from './git.ts'
+import { sessionLamp } from '../src/lamp.ts'
 
 export type Used = { model: string; effort: string; tokens: Session['tokens'] | null; from: 'log' | 'asked' | 'none' }
 export type PlanUsage = { fiveHour?: number; week?: number }
@@ -20,6 +22,31 @@ function matchingSession(run: UsageRun, sessions: Session[]) {
 // The chats that are app runs' own sessions, so a stat doesn't count a run twice. A run still going matches up to now.
 export const runSessions = (runs: UsageRun[], sessions: Session[]) =>
   new Set(runs.map((run) => matchingSession({ ...run, ended: run.ended || new Date().toISOString() }, sessions)).filter(Boolean))
+
+export type MapActivity = {
+  tool: Run['tool']; agent: string; model: string; effort: string; path?: string
+  key: string; state: 'run' | 'wait'; title: string; at: string
+}
+
+// Use the run's status even before its first log entry. A chat's logged branch can predate a checkout.
+export function mapActivity(trees: Worktree[], sessions: Session[], runs: Run[]) {
+  const active = runs.filter((r) => r.status === 'running' || r.status === 'waiting')
+  const own = runSessions(active, sessions)
+  const items: MapActivity[] = active.map((r) => ({
+    tool: r.tool, agent: r.agent?.replace(/^[^/]+\//, '') ?? '', model: r.model, effort: r.effort ?? '',
+    path: worktreeFor(r.check ? r.repo : r.worktree, trees)?.path,
+    key: r.id, state: r.status === 'running' ? 'run' : 'wait', title: r.task?.slice(0, 160) ?? '', at: r.started,
+  }))
+  for (const s of sessions) {
+    const state = sessionLamp(s)
+    if (state === 'off' || s.headless || own.has(s)) continue
+    items.push({
+      tool: s.tool, agent: s.agent, model: s.model, effort: s.effort, path: worktreeFor(s.cwd, trees)?.path,
+      key: s.log, state, title: s.title, at: s.last,
+    })
+  }
+  return items.sort((a, b) => a.state.localeCompare(b.state) || b.at.localeCompare(a.at))
+}
 
 export function findUsed(run: UsageRun, sessions: Session[]): Used {
   const session = matchingSession(run, sessions)

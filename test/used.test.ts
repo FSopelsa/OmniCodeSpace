@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { claudeStreamLimits, type Limits, type Session } from '../server/sessions.ts'
-import { claudePlanUsage, codexPlanUsage, findUsed, runSessions } from '../server/used.ts'
+import { claudePlanUsage, codexPlanUsage, findUsed, mapActivity, runSessions } from '../server/used.ts'
+import type { Run } from '../server/runs.ts'
 
 const run: Parameters<typeof findUsed>[0] = {
   tool: 'Claude Code', model: 'sonnet', effort: 'medium', repo: 'C:/Work/Shop', worktree: 'C:/Work/Shop.worktrees/task',
@@ -14,6 +15,22 @@ const session: Session = {
 }
 const logged = { model: session.model, effort: session.effort, tokens: session.tokens, from: 'log' }
 const asked = { model: run.model, effort: run.effort, tokens: null, from: 'asked' }
+
+test('Map activity uses the deepest checkout, current run status and one entry per live run', () => {
+  const trees = [{ path: run.repo, branch: 'main' }, { path: run.worktree, branch: 'side' }]
+  const now = new Date().toISOString()
+  const app = { ...run, id: 'app', agent: 'project/qa', task: 'Review', status: 'waiting', started: now, ended: '' } as Run
+  const chat: Session = { ...session, last: now, spans: [[now, now]], turnOver: false }
+  const sub = { ...chat, log: 'sub', parent: chat.id, agent: 'helper', cwd: run.repo + '/src', branch: 'old' }
+  const idle = { ...session, log: 'old', last: new Date(Date.now() - 3_600_000).toISOString() }
+  const items = mapActivity(trees, [chat, sub, idle, { ...sub, log: 'batch', headless: true }], [app])
+  assert.deepEqual(items.map((a) => [a.agent, a.state, a.path]), [
+    ['helper', 'run', run.repo], ['qa', 'wait', run.worktree],
+  ])
+  assert.equal(mapActivity(trees, [], [{ ...app, check: true }])[0].path, run.repo)
+  assert.equal(mapActivity(trees, [{ ...sub, cwd: run.repo + '.worktrees/removed' }], [])[0].path, undefined)
+  assert.deepEqual(mapActivity(trees, [], [{ ...app, status: 'finished' }]), [])
+})
 
 test('one matching session gives model, effort and tokens from the log', () => {
   assert.deepEqual(findUsed(run, [session]), logged)

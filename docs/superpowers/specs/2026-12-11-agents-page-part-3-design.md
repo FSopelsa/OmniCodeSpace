@@ -1,6 +1,6 @@
 # Agents page, part 3: stats and history, live status, try it and checks
 
-Status: stats, history and live status built 2026-12-13 (chats counted over all time, from a new `/api/agents/chats` route). Try it and Checks are not built.
+Stats, history, live status and Checks were built on 2026-12-13. Chat counts cover all time via `/api/agents/chats`. Try it is next.
 
 Part 1's spec named eight extras for part 3: stats, live status, where available, what it can touch, try it, copy across, history and checks. On 2026-12-11 Felix picked three groups to design first: **stats and history**, **live status**, and **try it and checks**. This spec covers those three groups.
 
@@ -102,7 +102,7 @@ These are worked out in the browser from data the page already has, and shown in
 - **Model not used on this PC:** the same "not used here yet" test as the suggestions, so a typo in a model name shows before a run fails on it.
 - **Recent failures:** 3 or more of the last 5 app runs failed **(call)**. The fix is to open the history.
 
-Checks for Codex follow the same rules, except "No description", which Codex doesn't use to pick agents **(call: to check against Codex's docs at build time)**.
+Both tools need descriptions. The [Codex custom agent schema](https://learn.chatgpt.com/docs/agent-configuration/subagents) requires a description to guide agent selection.
 
 ### API
 
