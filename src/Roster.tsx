@@ -6,7 +6,8 @@ import { NeedsYou, type useOrders } from './Orders.tsx'
 import { RunList, RunPanel } from './Runs.tsx'
 import { sessionLamp } from './lamp.ts'
 import { usePanelWidth } from './panel-width.ts'
-import { LAMP_LABEL, Lamp, ago, clock, modelName, sessionName, useJson } from './ui.tsx'
+import { HoverCard, useHover } from './parts.tsx'
+import { LAMP_LABEL, Lamp, ago, clock, count, modelName, sessionName, useJson } from './ui.tsx'
 
 type RosterData = { host: string; sessions: RosterSession[]; schedules: Schedule[]; logs: { files: number; unread: number } }
 
@@ -15,6 +16,11 @@ const LEFT = 240
 const TOP = 40
 const ROW = 34
 const TOOL_COLOR: Record<string, string> = { 'Claude Code': 'var(--color-claude)', Codex: 'var(--color-a3)' }
+// A bar of under a minute still shows as 1 min, since it marks some work.
+const length = (ms: number) => {
+  const m = Math.max(1, Math.round(ms / 60_000))
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`
+}
 const when = (d?: Date) => d?.toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 function Timetable({ rows, day }: { rows: Row[]; day: Date }) {
@@ -23,9 +29,52 @@ function Timetable({ rows, day }: { rows: Row[]; day: Date }) {
   const x = (t: number) => LEFT + ((t - start) / (end - start)) * (W - LEFT - 20)
   const height = TOP + rows.length * ROW + 12
   const now = Date.now()
+  const { target, show, hide } = useHover()
+  // Ids outlast the 5-second refresh, so an open card keeps its bar, or closes once the bar is gone.
+  const bars = new Map<string, Row['bars'][number]>(rows.flatMap((r) => r.bars.map((b) => [`bar:${b.session.log}:${b.from}`, b] as const)))
+  const plans = new Map<string, { row: Row; t: number }>(rows.flatMap((r) => r.planned.map((t) => [`plan:${r.key}:${t}`, { row: r, t }] as const)))
+  const card = (id: string) => {
+    const plan = plans.get(id)
+    if (plan) {
+      return (
+        <>
+          <p className="text-base font-semibold">{plan.row.name}</p>
+          <p className="text-ink-2">{plan.row.tool}{plan.row.rule && `, ${describe(plan.row.rule)}`}</p>
+          <p>{plan.t > now ? 'Due' : 'Was due'} at {clock(new Date(plan.t))}</p>
+        </>
+      )
+    }
+    const bar = bars.get(id)
+    if (!bar) return null
+    const s = bar.session
+    const lamp = sessionLamp(s)
+    const stretches = [...bars.values()].filter((b) => b.session.log === s.log)
+    const parent = s.parent && rows.flatMap((r) => r.sessions).find((p) => p.id === s.parent)
+    const branch = s.branch || s.worktree?.branch
+    const folder = s.worktree?.path || s.cwd
+    return (
+      <>
+        <p className="text-base font-semibold">{sessionName(s)}</p>
+        <p className="text-ink-2">{s.agent ? `${s.tool} as ${s.agent}` : s.tool} in {s.project}{branch && <> on <code className="font-mono">{branch}</code></>}</p>
+        <p>
+          {clock(new Date(bar.from))} to {clock(new Date(bar.to))}, {length(bar.to - bar.from)}
+          {stretches.length > 1 && <span className="text-ink-2">. {stretches.length} stretches today, {length(stretches.reduce((sum, b) => sum + b.to - b.from, 0))} in all</span>}
+        </p>
+        <div className="flex flex-wrap items-center gap-x-2">
+          <Lamp state={lamp} />
+          <span>{LAMP_LABEL[lamp] ?? `Last active ${ago(s.last)}`}</span>
+        </div>
+        <p className="text-ink-2">{modelName(s) || 'Model not recorded'} · {count(s.tokens.input + s.tokens.output)} new tokens in this chat</p>
+        {s.parent && <p className="text-ink-2">Subagent of {parent ? sessionName(parent) : 'another chat'}</p>}
+        {folder && <p className="font-mono text-xs text-ink-2">{folder}</p>}
+      </>
+    )
+  }
+  const content = target && card(target.id)
   return (
     <div className="overview-surface overflow-x-auto">
-      <svg viewBox={`0 0 ${W} ${height}`} className="block w-full min-w-[900px]" role="img" aria-label="Timetable of today. Filled bars are stretches of work, dashed boxes are scheduled runs.">
+      <svg viewBox={`0 0 ${W} ${height}`} className="block w-full min-w-[900px]" role="img" aria-label="Timetable of today. Filled bars are stretches of work, dashed boxes are scheduled runs."
+        onPointerOver={(e) => { if (e.pointerType !== 'touch') show(e.target) }} onPointerLeave={hide} onClick={hide}>
         {Array.from({ length: 25 }, (_, h) => {
           const at = x(new Date(day.getFullYear(), day.getMonth(), day.getDate(), h).getTime())
           return (
@@ -42,26 +91,32 @@ function Timetable({ rows, day }: { rows: Row[]; day: Date }) {
             <g key={row.key}>
               <text x={16} y={y + 20} fontSize="14" fontWeight="700" fill="var(--color-ink)">{row.name.length > 22 ? `${row.name.slice(0, 21)}…` : row.name}</text>
               <text x={LEFT - 12} y={y + 20} fontSize="12" textAnchor="end" fill="var(--color-ink-2)">{row.project.length > 14 ? `${row.project.slice(0, 13)}…` : row.project}</text>
-              {row.bars.map((b, j) => (
-                  <rect key={j} x={x(b.from)} y={y + 6} width={Math.max(x(b.to) - x(b.from), 3)} height={ROW - 12} rx="4" fill={color}>
-                  <title>{`${sessionName(b.session)}, ${clock(new Date(b.from))} to ${clock(new Date(b.to))}`}</title>
-                </rect>
-              ))}
+              {row.bars.map((b) => {
+                const w = Math.max(x(b.to) - x(b.from), 3)
+                const hit = Math.max(w, 12)
+                // The clear rect makes a few-minute bar wide enough to hover.
+                return (
+                  <g key={`${b.session.log}:${b.from}`} data-node={`bar:${b.session.log}:${b.from}`}>
+                    <rect x={x(b.from) + (w - hit) / 2} y={y + 6} width={hit} height={ROW - 12} fill="transparent" />
+                    <rect x={x(b.from)} y={y + 6} width={w} height={ROW - 12} rx="4" fill={color} />
+                  </g>
+                )
+              })}
               {row.planned.map((t) => (
-                <rect key={t} x={x(t)} y={y + 6} width={x(t + 30 * 60_000) - x(t)} height={ROW - 12} rx="4" fill="var(--color-sheet)" stroke="var(--color-ink)" strokeWidth="1.5" strokeDasharray="5 4">
-                  <title>{`${row.name}, scheduled at ${clock(new Date(t))}`}</title>
-                </rect>
+                <rect key={t} data-node={`plan:${row.key}:${t}`} x={x(t)} y={y + 6} width={x(t + 30 * 60_000) - x(t)} height={ROW - 12} rx="4" fill="var(--color-sheet)" stroke="var(--color-ink)" strokeWidth="1.5" strokeDasharray="5 4" />
               ))}
             </g>
           )
         })}
         {now >= start && now < end && (
-          <g>
+          // It runs through the live bars, so it lets the pointer through to them.
+          <g pointerEvents="none">
             <path d={`M${x(now)} ${TOP - 8}V${height}`} stroke="var(--color-stop)" strokeWidth="2.5" />
             <text x={x(now) + 6} y={TOP - 14} fontSize="13" fontWeight="800" fill="var(--color-stop)">Now</text>
           </g>
         )}
       </svg>
+      {content && target && <HoverCard id="roster-preview" node={target.node}>{content}</HoverCard>}
     </div>
   )
 }

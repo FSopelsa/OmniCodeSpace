@@ -4,7 +4,7 @@ import type { Worktree } from '../server/git.ts'
 import { timesOn } from './rrule.ts'
 
 export type RosterSession = Session & { project: string; worktree?: Worktree & { repo: string } }
-export type Row = { key: string; name: string; tool: string; project: string; sessions: RosterSession[]; bars: { from: number; to: number; session: RosterSession }[]; planned: number[] }
+export type Row = { key: string; name: string; tool: string; project: string; sessions: RosterSession[]; bars: { from: number; to: number; session: RosterSession }[]; planned: number[]; rule?: string }
 
 // One row per agent per project, or per tool when a chat ran as no particular agent. Times are clipped to the day.
 export function dayRows(sessions: RosterSession[], schedules: Schedule[], day: Date): Row[] {
@@ -27,7 +27,7 @@ export function dayRows(sessions: RosterSession[], schedules: Schedule[], day: D
   const busy = [...rows.values()].sort((a, b) => Math.max(...b.bars.map((x) => x.to)) - Math.max(...a.bars.map((x) => x.to)))
   const planned = schedules.filter((s) => s.active).flatMap((s) => {
     const times = timesOn(s.rule, day).map(Number)
-    return times.length ? [{ key: `schedule|${s.file}`, name: s.name, tool: s.tool, project: 'scheduled', sessions: [], bars: [], planned: times }] : []
+    return times.length ? [{ key: `schedule|${s.file}`, name: s.name, tool: s.tool, project: 'scheduled', sessions: [], bars: [], planned: times, rule: s.rule }] : []
   })
   return [...busy, ...planned]
 }
