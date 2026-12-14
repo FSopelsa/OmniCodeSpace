@@ -9,6 +9,7 @@ import { SCOPE, TOOLS, fullName, keyOf, standaloneTools, toolOf, versionOf, wher
 import { RunReportReader } from './ReportReader.tsx'
 import { PANEL_DEFAULT, PANEL_MIN, panelMax } from './panel-width.ts'
 import { confirmRunRemoval } from './run-actions.ts'
+import { DraftTasks } from './Projects.tsx'
 import { RunTerminal } from './Terminal.tsx'
 import { Lamp, ago, button, clock, modelName, post, primary, useJson } from './ui.tsx'
 
@@ -371,7 +372,8 @@ export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg
       {review && (
         <>
           <h3 className="mt-4 font-semibold">Review</h3>
-          <p className="text-sm text-ink-2">{review.commits.length === 1 ? '1 commit on the branch' : `${review.commits.length || 'No'} commits on the branch`}{review.uncommitted.length > 0 && `, ${review.uncommitted.length} files not committed`}. {run.order ? 'Send back pushes this branch to origin.' : "Merge or push it yourself once you're happy."}</p>
+          <p className="text-sm text-ink-2">{review.commits.length === 1 ? '1 commit on the branch' : `${review.commits.length || 'No'} commits on the branch`}{review.uncommitted.length > 0 && `, ${review.uncommitted.length} files not committed`}. {run.draftProfile ? 'Review the profile and keep any suggestions you want before removing this draft.' : run.order ? 'Send back pushes this branch to origin.' : "Merge or push it yourself once you're happy."}</p>
+          {run.draftProfile && run.status === 'finished' && <DraftTasks key={id} repo={run.repo} runId={id} />}
           {review.merge && (
             <p className={`mt-1 text-sm ${review.merge.conflicts.length ? 'font-semibold' : ''}`}>
               {review.merge.conflicts.length ? `Conflicts with ${review.merge.into} in: ${review.merge.conflicts.join(', ')}. Merge it yourself and decide each one.` : `Merges cleanly into ${review.merge.into}.`}
@@ -379,7 +381,11 @@ export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg
           )}
           <div className="mt-2 flex gap-2">
             {!run.order && review.findings &&<button onClick={() => setFixing(true)} className={primary}>Fix these findings</button>}
-            <button onClick={remove} className={button}>Remove folder</button>
+            {run.draftRevision ? <button className={button} onClick={() => {
+              if (window.confirm(`Delete reviewed draft ${run.branch}, its folder and run record?\n\nAny suggestions you haven't added will be discarded. The copied profile and tasks added to main will stay.`)) {
+                post('/api/runs/remove', { id, reviewedDraft: run.draftRevision }).then(onClose, (e) => setError(e.message))
+              }
+            }}>Delete reviewed draft</button> : <button onClick={remove} className={button}>Remove folder</button>}
           </div>
           {fixing && <StartDialog repos={[]} after={run} onClose={() => setFixing(false)} onStarted={(r) => (setFixing(false), onOpen?.(r.id))} />}
           {run.order && (

@@ -6,6 +6,13 @@ import { after, test } from 'node:test'
 import { catchup, git, markSeen } from '../server/git.ts'
 import { applyChange, codeTodos, editTodo, shareTodo, todo } from '../server/todo.ts'
 
+test('moving an existing task keeps its state, headings, numbering and line endings', () => {
+  const file = '## A\r\n1. [x] Done\r\n2. [ ] Next\r\n## B\r\n1. [ ] First\r\n'
+  const moved = applyChange(file, { op: 'relocate', line: 1, expect: 'Done', section: 3 })
+  assert.equal(moved, '## A\r\n1. [ ] Next\r\n## B\r\n1. [ ] First\r\n2. [x] Done\r\n')
+  assert.throws(() => applyChange(file, { op: 'add', newSection: 'Bad\n## Heading', text: 'Task' }), /single line/)
+})
+
 test('ordered section stays numbered through add, move and remove', () => {
   const first = '## Now\r\n- [ ] A\r\n- [ ] B\r\n## Later\r\n- [ ] C\r\n'
   const ordered = applyChange(first, { op: 'add', section: 0, text: 'D', ordered: true })

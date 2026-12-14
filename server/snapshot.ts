@@ -2,6 +2,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { project } from './project.ts'
+import { codeTodos } from './todo.ts'
 
 const repo = process.cwd()
 // api.ts reads the roots when a route runs, and only finds repos inside them.
@@ -16,5 +17,7 @@ const read = (name: string) => route(new URL(`http://x/${name}?path=${encodeURIC
 // The roots and the other repos under them belong to the machine, not to this copy.
 const list = (await route(new URL('http://x/repos'))) as { repos: { path: string }[] }
 save('repos', { roots: [], repos: list.repos.filter((r) => r.path === repo) })
-for (const name of ['repo', 'data', 'map', 'todo']) save(name, await read(name))
-save('project', await project(repo, true))
+for (const name of ['repo', 'data', 'map']) save(name, await read(name))
+const view = await project(repo, true)
+save('project', view)
+save('todo', { file: 'TODO.md', items: view.lists[0].items, lists: view.lists, code: await codeTodos(repo), share: null })

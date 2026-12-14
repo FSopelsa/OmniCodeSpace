@@ -19,9 +19,9 @@ import { createAgent, deleteAgent, findAgent, installAgent, listAgents, markDefa
 import { candidates, readBench, refresh, type Bench, type SourceData } from './benchmarks.ts'
 import { defaultWeights, rank, readWeights, saveWeights, type WeightsEntry } from './suggest.ts'
 import { defaults, readJson, setup } from './setup.ts'
-import { draftProfile, editProjectTodo, project, saveProject, shareProject, todoLists } from './project.ts'
+import { draftProfile, draftSuggestions, importSuggestions, editProjectTodo, project, saveProject, shareProject, todoHome, todoLists, writableTodo } from './project.ts'
 import { remotes, stack } from './stack.ts'
-import { editTodo, shareTodo, todo } from './todo.ts'
+import { codeTodos, editTodo, shareState, shareTodo } from './todo.ts'
 import { listFlows, readFlow } from './flows.ts'
 
 // Made fresh each time the server starts, and put into the page. Every write needs it.
@@ -220,13 +220,28 @@ export async function route(url: URL) {
       const [built, linked] = await Promise.all([stack(repo), remotes(repo)])
       return { stack: built, remotes: linked }
     }
+    case '/project':
     case '/todo': {
       const repo = await knownRepo(path)
-      const [list, lists] = await Promise.all([todo(repo), todoLists(repo)])
-      return { ...list, lists }
+      await loadRuns([repo])
+      const drafts = new Set(listRuns().filter((r) => r.repo === repo && r.draftProfile).map((r) => r.branch))
+      const visible = (lists: Awaited<ReturnType<typeof todoLists>>) => {
+        lists[0].branches = lists[0].branches?.filter((name) => !drafts.has(name))
+        return lists.filter((list) => !list.ref.startsWith('refs/heads/') || !drafts.has(list.label))
+      }
+      if (url.pathname === '/project') {
+        const view = await project(repo)
+        return { ...view, lists: visible(view.lists) }
+      }
+      const home = await todoHome(repo)
+      const [lists, code, share] = await Promise.all([todoLists(repo, home), codeTodos(repo), home.path ? shareState(home.path) : null])
+      return { file: 'TODO.md', exists: home.path ? existsSync(join(home.path, 'TODO.md')) : Boolean(lists[0].items.length), items: lists[0].items, lists: visible(lists), code, share }
     }
-    case '/project':
-      return project(await knownRepo(path))
+    case '/project/drafts': {
+      const repo = await knownRepo(path)
+      await loadRuns([repo])
+      return draftSuggestions(repo, listRuns())
+    }
     case '/agents': {
       const repos = await findRepos(roots())
       return markDefaults(await listAgents(repos), repos)
@@ -288,7 +303,7 @@ async function write(path: string, body: any, req: IncomingMessage) {
       // Only these fields: the rest of startRun's options are for orders, set on the server.
       const repo = await knownRepo(body.repo)
       // The page names an agent by scope, repo or plugin, and name. Only a listed agent's file is read.
-      return startRun(repo, { tool: body.tool, task: body.task, model: body.model, effort: body.effort, baseRef: body.baseRef, agent: body.agent ? await where(body.agent) : undefined, after: body.after, interactive: body.interactive === true, ...(body.draftProfile === true && { onEnd: await draftProfile(repo) }) }, self)
+      return startRun(repo, { tool: body.tool, task: body.task, model: body.model, effort: body.effort, baseRef: body.baseRef, agent: body.agent ? await where(body.agent) : undefined, after: body.after, interactive: body.interactive === true, ...(body.draftProfile === true && { draftProfile: true, onEnd: await draftProfile(repo) }) }, self)
     }
     case '/agents/save':
       return saveAgent(await where(body), body.tool, body.fields ?? {}, { create: body.create === true, stamp: String(body.stamp ?? '') })
@@ -310,12 +325,14 @@ async function write(path: string, body: any, req: IncomingMessage) {
       return saveProject(await knownRepo(body.repo), body)
     case '/project/share':
       return shareProject(await knownRepo(body.repo))
+    case '/project/drafts':
+      return importSuggestions(await knownRepo(body.repo), getRun(body.id), body)
     case '/todo': {
       const repo = await knownRepo(body.repo)
-      return body.branch !== undefined || body.revision !== undefined ? editProjectTodo(repo, body) : editTodo(repo, body)
+      return body.branch !== undefined || body.revision !== undefined ? editProjectTodo(repo, body) : editTodo(await writableTodo(repo), body)
     }
     case '/todo/share':
-      return shareTodo(await knownRepo(body.repo))
+      return shareTodo(await writableTodo(await knownRepo(body.repo)))
     case '/runs/stop':
       return stopRun(body.id)
     case '/runs/seen':
@@ -327,7 +344,8 @@ async function write(path: string, body: any, req: IncomingMessage) {
     case '/runs/push':
       return commitAndPush(body.id)
     case '/runs/remove':
-      return removeRun(body.id)
+      if (body.reviewedDraft !== undefined) await knownRepo(getRun(body.id).repo)
+      return removeRun(body.id, body.reviewedDraft)
     case '/runs/type': {
       const term = getTerm(body.id)
       if (typeof body.data !== 'string' || !body.data || body.data.length > 10_000) throw new Error('Type 1 to 10,000 characters.')

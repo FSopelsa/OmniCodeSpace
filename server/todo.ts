@@ -4,7 +4,7 @@ import { REJECTED, TODO_FILE, failure, git } from './git.ts'
 
 export type Item = { line: number; done: boolean; text: string }
 export type CodeTodo = { file: string; line: number; tag: string; text: string }
-export type Change = { op?: unknown; line?: unknown; expect?: unknown; text?: unknown; to?: unknown; section?: unknown; ordered?: unknown }
+export type Change = { op?: unknown; line?: unknown; expect?: unknown; text?: unknown; to?: unknown; section?: unknown; ordered?: unknown; newSection?: unknown }
 
 // GitHub's task list syntax, so the file reads the same on GitHub, in an editor and to a model.
 const ITEM = /^(\s*(?:[-*]|\d+\.) \[)([ xX])(\] )(.*)$/
@@ -27,6 +27,35 @@ export function parseItems(text: string): Item[] {
   })
 }
 
+// One heading per feature or branch, including when several drafts suggest work for it.
+export function addToSection(file: string, destination: unknown, tasks: Pick<Item, 'text' | 'done'>[], ordered = false) {
+  const lines = (file || '# To-do\n').split(/\r?\n/)
+  let section: number
+  if (typeof destination === 'number') {
+    section = destination
+    if (section !== -1 && !/^## /.test(lines[section] ?? '')) throw conflict('That section changed. Reload the list.')
+  } else {
+    if (typeof destination !== 'string' || !destination.trim() || destination.length > 300 || /[\r\n\0]/.test(destination)) throw new Error('Use a single line for the section name.')
+    const heading = '## ' + destination.trim()
+    section = lines.findIndex((line) => line.trimEnd() === heading || (heading === '## Suggested' && line.trimEnd().toLowerCase() === '## suggested'))
+    if (section < 0) {
+      if (lines.at(-1)) lines.push('')
+      section = lines.length
+      lines.push(heading, '')
+    }
+  }
+  const within = sectionItems(lines, section)
+  const numbered = ordered || within.some((item) => /^\s*\d+\./.test(lines[item.line]))
+  const after = within.at(-1)?.line ?? (section === -1 && /^# /.test(lines[0]) ? 0 : section)
+  const added = tasks.map((task, index) => {
+    if (!task.text.trim() || /[\r\n\0]/.test(task.text)) throw new Error('Each task needs one line of text.')
+    return `${numbered ? `${within.length + index + 1}.` : '-'} [${task.done ? 'x' : ' '}] ${task.text}`
+  })
+  lines.splice(after + 1, 0, ...added)
+  if (numbered) renumber(lines, section, true)
+  return lines.join(file.includes('\r\n') ? '\r\n' : '\n')
+}
+
 // Edits one line and keeps the rest of the file, including notes, headings and line endings, as it was.
 export function applyChange(file: string, change: Change) {
   const eol = file.includes('\r\n') ? '\r\n' : '\n'
@@ -36,19 +65,13 @@ export function applyChange(file: string, change: Change) {
     const text = typeof change.text === 'string' ? change.text.replace(/\s+/g, ' ').trim() : ''
     if (!text) throw new Error('Write what needs doing first.')
     if (text.length > MAX_TEXT) throw new Error(`Keep a to-do under ${MAX_TEXT} characters. Put the details in the code or a doc.`)
-    const section = typeof change.section === 'number' ? change.section : undefined
-    if (section !== undefined && section !== -1 && !/^## /.test(lines[section] ?? '')) throw conflict('That section changed. Reload the list.')
-    const within = section === undefined ? items : sectionItems(lines, section)
-    const ordered = change.ordered === true || (section !== undefined && within.some((item) => /^\s*\d+\./.test(lines[item.line])))
-    const after = within.at(-1)?.line
-    const marker = ordered ? `${within.length + 1}.` : '-'
+    if (change.newSection !== undefined || change.section !== undefined) return addToSection(file, change.newSection ?? change.section, [{ text, done: false }], change.ordered === true)
+    const after = items.at(-1)?.line
+    const marker = change.ordered === true ? `${items.length + 1}.` : '-'
     if (after === undefined) {
-      if (section === undefined) {
-        while (lines.length && !lines.at(-1)!.trim()) lines.pop()
-        lines.push('', `${marker} [ ] ${text}`, '')
-      } else lines.splice(section + 1, 0, `${marker} [ ] ${text}`)
+      while (lines.length && !lines.at(-1)!.trim()) lines.pop()
+      lines.push('', `${marker} [ ] ${text}`, '')
     } else lines.splice(after + 1, 0, `${marker} [ ] ${text}`)
-    if (section !== undefined && ordered) renumber(lines, section, true)
     return lines.join(eol)
   }
   if (change.op === 'order') {
@@ -61,11 +84,16 @@ export function applyChange(file: string, change: Change) {
   const item = items.find((i) => i.line === change.line)
   if (!item || item.text !== change.expect) throw conflict(`${TODO_FILE} changed since this list loaded. It shows the new version now, so try again.`)
   if (change.op === 'toggle') lines[item.line] = lines[item.line].replace(ITEM, (_, a, mark, b, text) => `${a}${mark === ' ' ? 'x' : ' '}${b}${text}`)
-  else if (change.op === 'remove') {
+  else if (change.op === 'remove' || change.op === 'relocate') {
     const section = sectionOf(lines, item.line)
     const ordered = sectionItems(lines, section).some((entry) => /^\s*\d+\./.test(lines[entry.line]))
     lines.splice(item.line, 1)
     if (ordered) renumber(lines, section, true)
+    if (change.op === 'relocate') {
+      if (change.section === section) return file
+      const target = typeof change.section === 'number' && change.section > item.line ? change.section - 1 : change.section
+      return addToSection(lines.join(eol), change.newSection ?? target, [item])
+    }
   }
   else if (change.op === 'edit') {
     const text = typeof change.text === 'string' ? change.text.replace(/\s+/g, ' ').trim() : ''
