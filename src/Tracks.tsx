@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react'
-import type { Commit, Compared } from '../server/git.ts'
+import type { Commit, Compared, Worktree } from '../server/git.ts'
 import type { Session } from '../server/sessions.ts'
-import { layout, standing } from './lanes.ts'
-import { HALO, sessionLamp } from './ui.tsx'
+import { layout, standing, trackNames } from './lanes.ts'
+import { CommitLine, HoverCard, useHover } from './parts.tsx'
+import { HALO, LAMP_LABEL, Lamp, ago, modelName, sessionLamp, sessionName } from './ui.tsx'
 
 const STEP = 40
 const LANE = 42
@@ -20,11 +21,14 @@ type Props = {
   onSelect: (sha: string) => void
   // Ahead and behind main, shown when you hover a branch tip.
   compared?: Compared
+  // Where each branch is checked out, shown when you hover it.
+  worktrees?: Worktree[]
 }
 
 // shortcut: commits whose parent is older than the 60-commit window just end, draw a stub if that ever confuses.
-export function Tracks({ commits, sessions, seen, fresh, selected, onSelect, compared }: Props) {
+export function Tracks({ commits, sessions, seen, fresh, selected, onSelect, compared, worktrees }: Props) {
   const box = useRef<HTMLDivElement>(null)
+  const { target, show, hide } = useHover()
   useEffect(() => {
     box.current?.scrollTo({ left: box.current.scrollWidth })
   }, [commits.length])
@@ -53,12 +57,81 @@ export function Tracks({ commits, sessions, seen, fresh, selected, onSelect, com
     const room = Math.max(ref.length, caption.length + 5) * 7.5
     if (px(p.x) + room > (nextStart.get(p.lane) ?? Infinity)) return []
     nextStart.set(p.lane, px(p.x) - 10)
-    return [{ c, p, session, ref, caption, name }]
+    return [{ c, p, session, ref, caption }]
   })
+
+  const bySha = new Map(commits.map((c) => [c.sha, c]))
+  const names = trackNames(commits, placed)
+  // Commits main already has. Children come before parents, so one pass from main's tip reaches them all.
+  const base = compared?.base
+  const inBase = new Set<string>()
+  for (const c of commits) if (inBase.has(c.sha) || (base && c.refs.includes(base))) [c.sha, ...c.parents].forEach((sha) => inBase.add(sha))
+  const branch = (name: string) => {
+    const session = tips.get(name)
+    const lamp = session && sessionLamp(session)
+    const tip = commits.find((c) => c.refs.includes(name))
+    const path = worktrees?.find((w) => w.branch === name)?.path
+    return (
+      <>
+        <p className="text-base font-semibold">{name}</p>
+        {standing(compared, name) && <p className="text-ink-2">{standing(compared, name)}</p>}
+        {path && <p className="font-mono text-xs text-ink-2">{path}</p>}
+        {tip && <CommitLine commits={commits} head={tip.sha} />}
+        {session && lamp && (
+          <div className="grid gap-1 border-t border-rule pt-2">
+            <div className="flex flex-wrap items-center gap-x-2">
+              <Lamp state={lamp} />
+              <b>{sessionName(session)}</b>
+              {LAMP_LABEL[lamp] && <span className="text-ink-2">{LAMP_LABEL[lamp]}</span>}
+            </div>
+            <p className="text-ink-2">{[session.agent ? `${session.tool} as ${session.agent}` : session.tool, modelName(session), ago(session.last)].filter(Boolean).join(' · ')}</p>
+          </div>
+        )}
+      </>
+    )
+  }
+  const card = (id: string) => {
+    const [kind, from, to] = id.split(':')
+    const c = bySha.get(from)
+    // The 5-second refresh can drop or move the hovered commit, such as after a rebase.
+    if (!c || (kind === 'edge' && !bySha.has(to)) || (kind === 'branch' && !c.refs.length)) return null
+    if (kind === 'branch') {
+      return <>{branch(c.refs[0])}{c.refs.length > 1 && <p className="text-ink-2">Also {c.refs.slice(1).join(', ')}</p>}</>
+    }
+    if (kind === 'edge') {
+      const merge = edges.some((e) => e.from === from && e.to === to && e.merge)
+      const name = names.get(merge ? from : to)
+      const fork = !merge && at.get(from)?.lane !== at.get(to)?.lane
+      return (
+        <>
+          {name ? branch(name) : <p className="text-base font-semibold">{merge ? 'A merged branch' : 'An unnamed branch'}</p>}
+          {merge && <p className="border-t border-rule pt-2">Merged into {names.get(to) ?? 'another branch'} by</p>}
+          {fork && <p className="border-t border-rule pt-2">Branched off {names.get(from) ?? 'another branch'} at</p>}
+          {(merge || fork) && <CommitLine commits={commits} head={merge ? to : from} />}
+        </>
+      )
+    }
+    const name = names.get(c.sha)
+    return (
+      <>
+        <p className="text-base font-semibold">{c.subject}</p>
+        <p className="text-ink-2"><code className="font-mono font-semibold text-ink">{c.sha.slice(0, 8)}</code> · {c.agent || c.author}, {ago(c.date)}</p>
+        {c.why && <p>Why: {c.why}</p>}
+        {name && <p className="text-ink-2">On {name}{c.parents.length > 1 && ', a merge'}</p>}
+        {base && <p>{inBase.has(c.sha) ? `In ${base}` : `Not in ${base} yet`}</p>}
+        {c.refs.map((r) => <p key={r}><b>{r}</b>{standing(compared, r) && <span className="text-ink-2">, {standing(compared, r)}</span>}</p>)}
+        {fresh.includes(c.sha) && <p className="text-ink-2">New since last visit</p>}
+        {c.sha === seen && <p className="text-ink-2">Last visit saw up to here</p>}
+      </>
+    )
+  }
+
+  const content = target && card(target.id)
 
   return (
     <div ref={box} className="tracks-canvas" tabIndex={0} role="region" aria-label="Scrollable commit diagram">
-      <svg width="100%" height={height} style={{ minWidth: width }} role="img" aria-label={`Commit tracks, ${commits.length} recent commits across ${lanes} lanes. The same commits are listed below.`}>
+      <svg width="100%" height={height} style={{ minWidth: width }} role="img" aria-label={`Commit tracks, ${commits.length} recent commits across ${lanes} lanes. The same commits are listed below.`}
+        onPointerOver={(e) => { if (e.pointerType !== 'touch') show(e.target) }} onPointerLeave={hide} onClick={hide}>
         <defs>
           <pattern id="tile" width="24" height="24" patternUnits="userSpaceOnUse">
             <path d="M24 0H0V24" fill="none" stroke="var(--color-tile)" />
@@ -82,26 +155,30 @@ export function Tracks({ commits, sessions, seen, fresh, selected, onSelect, com
             : e.merge
               ? `M${ax} ${ay}H${bx - rise}L${bx} ${by}`
               : `M${ax} ${ay}L${ax + rise} ${by}H${bx}`
-          return <path key={`${e.from}-${e.to}`} d={d} fill="none" strokeWidth="3.5" strokeLinejoin="round" stroke={COLORS[(e.merge ? a.lane : b.lane) % COLORS.length]} />
+          // The wide clear stroke makes the thin track easy to hover.
+          return (
+            <g key={`${e.from}-${e.to}`} data-node={`edge:${e.from}:${e.to}`}>
+              <path d={d} fill="none" strokeWidth="14" stroke="transparent" />
+              <path d={d} fill="none" strokeWidth="3.5" strokeLinejoin="round" stroke={COLORS[(e.merge ? a.lane : b.lane) % COLORS.length]} />
+            </g>
+          )
         })}
 
         {commits.map((c) => {
           const p = at.get(c.sha)!
           const on = c.sha === selected
           return (
-            <g key={c.sha} onClick={() => onSelect(c.sha)} className="cursor-pointer">
-              <title>{[`${c.sha.slice(0, 7)} ${c.subject}`, ...c.refs.flatMap((r) => (standing(compared, r) ? [`${r}: ${standing(compared, r)}`] : []))].join('\n')}</title>
+            <g key={c.sha} data-node={`commit:${c.sha}`} onClick={() => onSelect(c.sha)} className="cursor-pointer">
               <circle cx={px(p.x)} cy={py(p.lane)} r="12" fill="transparent" />
               <circle cx={px(p.x)} cy={py(p.lane)} r={on ? 7 : 5} fill={on ? 'var(--color-accent)' : 'var(--workspace-canvas)'} stroke={on ? 'var(--color-accent)' : 'var(--color-ink)'} strokeWidth="2" />
             </g>
           )
         })}
 
-        {labels.map(({ c, p, session, ref, caption, name }) => {
+        {labels.map(({ c, p, session, ref, caption }) => {
           const lamp = session ? sessionLamp(session) : 'off'
           return (
-            <g key={c.sha} fontSize="12">
-              <title>{[c.refs[0], standing(compared, c.refs[0]), name].filter(Boolean).join(' · ')}</title>
+            <g key={c.sha} data-node={`branch:${c.sha}`} fontSize="12">
               <text x={px(p.x)} y={py(p.lane) - 13} fill="var(--color-ink)" fontWeight="700" {...HALO}>{ref}</text>
               {session && (
                 <g>
@@ -113,6 +190,7 @@ export function Tracks({ commits, sessions, seen, fresh, selected, onSelect, com
           )
         })}
       </svg>
+      {content && target && <HoverCard id="tracks-preview" node={target.node}>{content}</HoverCard>}
     </div>
   )
 }

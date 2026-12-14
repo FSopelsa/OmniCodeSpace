@@ -36,9 +36,26 @@ export function layout(commits: LaneCommit[]) {
   return { placed, edges, lanes: Math.max(1, ...placed.map((p) => p.lane + 1)) }
 }
 
+// Each commit's track name: its own branch, else that of the child whose first parent it is on the same lane.
+// A lane is reused once a branch ends there, so a lane number alone doesn't name a branch.
+export function trackNames(commits: (LaneCommit & { refs: string[] })[], placed: Placed[]) {
+  const lane = new Map(placed.map((p) => [p.sha, p.lane]))
+  const names = new Map<string, string>()
+  // The server's git log --date-order lists children before parents, so one pass reaches every track.
+  for (const c of commits) {
+    const name = c.refs.find((r) => !r.startsWith('tag: ')) ?? names.get(c.sha)
+    if (!name) continue
+    names.set(c.sha, name)
+    const first = c.parents[0]
+    if (first && lane.get(first) === lane.get(c.sha) && !names.has(first)) names.set(first, name)
+  }
+  return names
+}
+
 const commits = (n: number) => `${n} commit${n === 1 ? '' : 's'}`
-// How a branch stands against main, such as "3 commits ahead of main, 2 behind". Empty for main itself and for branches git gave no counts for.
+// How a branch stands against main, such as "3 commits ahead of main, 2 behind". Empty for branches git gave no counts for.
 export function standing(compared: Compared | undefined, branch: string) {
+  if (compared?.base && branch === compared.base) return 'the branch others are counted against'
   const c = compared?.branches[branch]
   if (!c) return ''
   const base = compared!.base

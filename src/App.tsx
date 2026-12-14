@@ -326,7 +326,7 @@ function RepoView({ path, override, onState }: { path: string; override?: State;
           {repo.commits.length === 0 ? (
             <p className="p-5 text-ink-2">This repo has no commits yet. Tracks appear after the first commit.</p>
           ) : (
-            <Tracks commits={repo.commits} sessions={repo.sessions.filter((s) => !s.parent)} seen={brief?.seen || undefined} fresh={brief?.shas ?? []} selected={selection?.sha} onSelect={(sha) => selectCommit({ sha, from: 'tracks' })} compared={repo.compared} />
+            <Tracks commits={repo.commits} sessions={repo.sessions.filter((s) => !s.parent)} seen={brief?.seen || undefined} fresh={brief?.shas ?? []} selected={selection?.sha} onSelect={(sha) => selectCommit({ sha, from: 'tracks' })} compared={repo.compared} worktrees={repo.worktrees} />
           )}
         </section>
         {commit && selection?.from === 'tracks' && <div className="mt-4 lg:hidden"><CommitDetails commit={commit} /></div>}

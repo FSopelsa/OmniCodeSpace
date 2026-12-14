@@ -20,7 +20,7 @@ export type Commit = {
 
 export type Worktree = { path: string; branch: string; head?: string }
 
-// Each local branch's commits ahead of and behind base, the repo's main or master branch.
+// Each local and fetched branch's commits ahead of and behind base, the repo's main or master branch.
 export type Compared = { base: string; branches: Record<string, { ahead: number; behind: number }> }
 
 export const TODO_FILE = 'TODO.md'
@@ -117,11 +117,12 @@ export async function compareBranches(path: string): Promise<Compared> {
   const base = bases.includes('main') ? 'main' : bases.includes('master') ? 'master' : ''
   const branches: Compared['branches'] = {}
   if (!base) return { base, branches }
-  const out = await git(path, 'for-each-ref', `--format=%(refname:short)%09%(ahead-behind:refs/heads/${base})`, 'refs/heads').catch(() => '')
+  // A symref such as origin/HEAD only points at another branch, and its short name is just the remote's.
+  const out = await git(path, 'for-each-ref', `--format=%(refname:short)%09%(symref)%09%(ahead-behind:refs/heads/${base})`, 'refs/heads', 'refs/remotes').catch(() => '')
   for (const line of out.split('\n')) {
-    const [name, counts = ''] = line.split('\t')
+    const [name, symref, counts = ''] = line.split('\t')
     const [ahead, behind] = counts.split(' ').map(Number)
-    if (name && name !== base && Number.isInteger(ahead) && Number.isInteger(behind)) branches[name] = { ahead, behind }
+    if (name && !symref && name !== base && Number.isInteger(ahead) && Number.isInteger(behind)) branches[name] = { ahead, behind }
   }
   return { base, branches }
 }

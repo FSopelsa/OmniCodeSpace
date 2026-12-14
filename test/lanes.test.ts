@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { layout, standing } from '../src/lanes.ts'
+import { layout, standing, trackNames } from '../src/lanes.ts'
 
 const lanes = (commits: { sha: string; parents: string[] }[]) =>
   Object.fromEntries(layout(commits).placed.map((p) => [p.sha, p.lane]))
@@ -48,6 +48,30 @@ test('two open branches do not share a lane', () => {
 
 test('a branch reads as ahead, behind or even with main', () => {
   const compared = { base: 'main', branches: { a: { ahead: 3, behind: 2 }, b: { ahead: 1, behind: 0 }, c: { ahead: 0, behind: 4 }, d: { ahead: 0, behind: 0 } } }
-  assert.deepEqual(['a', 'b', 'c', 'd', 'main', 'origin/x'].map((b) => standing(compared, b)), ['3 commits ahead of main, 2 behind', '1 commit ahead of main', '4 commits behind main', 'even with main', '', ''])
+  assert.deepEqual(['a', 'b', 'c', 'd', 'main', 'origin/x'].map((b) => standing(compared, b)), ['3 commits ahead of main, 2 behind', '1 commit ahead of main', '4 commits behind main', 'even with main', 'the branch others are counted against', ''])
   assert.equal(standing(undefined, 'a'), '')
+})
+
+test('a track is named after the branch whose first parents it follows, not after its lane', () => {
+  const commits = [
+    { sha: 't', parents: ['s'], refs: ['main'] },
+    { sha: 'o', parents: ['s'], refs: ['one'] },
+    { sha: 's', parents: ['q', 'u'], refs: ['tag: v1'] },
+    { sha: 'u', parents: ['q'], refs: [] },
+    { sha: 'q', parents: [], refs: [] },
+  ]
+  const { placed } = layout(commits)
+  const names = trackNames(commits, placed)
+  // u reuses the lane that one left, but it is a merged branch whose name is gone.
+  assert.equal(lanes(commits).u, lanes(commits).o)
+  assert.deepEqual(Object.fromEntries(names), { t: 'main', o: 'one', s: 'main', q: 'main' })
+})
+
+test('a branch made from the tip of main leaves main its own name', () => {
+  const commits = [
+    { sha: 'f', parents: ['m'], refs: ['feature'] },
+    { sha: 'm', parents: ['r'], refs: ['main', 'origin/main'] },
+    { sha: 'r', parents: [], refs: [] },
+  ]
+  assert.deepEqual(Object.fromEntries(trackNames(commits, layout(commits).placed)), { f: 'feature', m: 'main', r: 'main' })
 })

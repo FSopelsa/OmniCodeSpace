@@ -132,7 +132,10 @@ test('each branch is counted ahead of and behind main in one call', async () => 
     await git(dir, ...ident, 'commit', '-q', '--allow-empty', '-m', 'On main')
     await git(dir, 'switch', '-q', 'feature')
     for (const m of ['A', 'B']) await git(dir, ...ident, 'commit', '-q', '--allow-empty', '-m', m)
-    assert.deepEqual(await compareBranches(dir), { base: 'main', branches: { feature: { ahead: 2, behind: 1 }, same: { ahead: 0, behind: 1 } } })
+    // A fetched branch is counted too. origin/HEAD only points at one, so it isn't.
+    await git(dir, 'update-ref', 'refs/remotes/origin/feature', 'feature~1')
+    await git(dir, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/feature')
+    assert.deepEqual(await compareBranches(dir), { base: 'main', branches: { feature: { ahead: 2, behind: 1 }, same: { ahead: 0, behind: 1 }, 'origin/feature': { ahead: 1, behind: 1 } } })
     await git(dir, 'worktree', 'add', '-q', '--detach', join(dir, 'linked'), 'main')
     const [current, detached] = await worktrees(dir)
     assert.equal(current.head, await git(dir, 'rev-parse', 'feature'))

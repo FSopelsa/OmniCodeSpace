@@ -1,6 +1,68 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import type { Commit } from '../server/git.ts'
 import type { Session } from '../server/sessions.ts'
 import type { AgentDef, Named } from '../server/setup.ts'
 import { ago, count, modelName, sessionName } from './ui.tsx'
+
+export const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
+
+export function CommitLine({ commits, head }: { commits?: Commit[]; head: string }) {
+  const commit = commits?.find((c) => c.sha === head)
+  return (
+    <p className="text-sm">
+      <code className="font-mono font-semibold">{head.slice(0, 8)}</code>
+      {commit && <> {cut(commit.subject, 92)} <span className="text-ink-2">· {commit.agent || commit.author}, {ago(commit.date)}</span></>}
+    </p>
+  )
+}
+
+export type HoverTarget = { id: string; node: SVGElement }
+
+// The diagram part under the pointer, found by its data-node id. Escape hides its card.
+export function useHover() {
+  const [target, setTarget] = useState<HoverTarget>()
+  useEffect(() => {
+    if (!target) return
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setTarget(undefined)
+    }
+    window.addEventListener('keydown', dismiss)
+    return () => window.removeEventListener('keydown', dismiss)
+  }, [target])
+  const show = (from: EventTarget) => {
+    const node = from instanceof Element && from.closest<SVGElement>('[data-node]')
+    setTarget(node && node.dataset.node ? { node, id: node.dataset.node } : undefined)
+  }
+  return { target, show, hide: () => setTarget(undefined) }
+}
+
+// A card beside the hovered part, on its left when the right would run off screen.
+export function HoverCard({ id, node, children }: { id: string; node: SVGElement; children: ReactNode }) {
+  const card = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const box = card.current!
+    const place = () => {
+      const rect = node.getBoundingClientRect()
+      const left = rect.right + 12 + box.offsetWidth <= innerWidth ? rect.right + 12 : rect.left - 12 - box.offsetWidth
+      box.style.left = `${Math.max(8, left)}px`
+      box.style.top = `${Math.max(8, Math.min(rect.top, innerHeight - box.offsetHeight - 8))}px`
+    }
+    place()
+    node.setAttribute('aria-describedby', id)
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      node.removeAttribute('aria-describedby')
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [node, id, children])
+  return (
+    <div ref={card} role="tooltip" id={id} className="pointer-events-none fixed z-50 grid max-h-[calc(100dvh-1rem)] w-88 max-w-[calc(100vw-1rem)] gap-2 overflow-hidden rounded-xl border border-rule bg-sheet p-4 text-sm shadow-xl [overflow-wrap:anywhere]">
+      {children}
+    </div>
+  )
+}
 
 export function SessionList({ runs }: { runs: Session[] }) {
   return (

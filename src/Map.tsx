@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Commit, Compared, Worktree } from '../server/git.ts'
 import type { MapActivity } from '../server/used.ts'
 import type { Overlap } from '../server/overlaps.ts'
 import type { Session } from '../server/sessions.ts'
 import type { Setup } from '../server/setup.ts'
 import { standing } from './lanes.ts'
-import { AgentInfo, Names, SessionList, agentRows, usedHere } from './parts.tsx'
+import { AgentInfo, CommitLine, HoverCard, Names, SessionList, agentRows, cut, useHover, usedHere, type HoverTarget } from './parts.tsx'
 import { HALO, LAMP_LABEL, Lamp, ago, modelName, sessionName, useJson } from './ui.tsx'
 
 type Repo = { name: string; path: string; branch: string; changed: number; sessions: Session[]; worktrees: Worktree[]; instructions: string[]; compared?: Compared; commits: Commit[]; activity?: MapActivity[] }
@@ -20,7 +20,6 @@ const HUB = { x: 515, y: 330 }
 const TOOL_X = 330
 const LEAF_X = 104
 const runCount = (n: number) => n === 1 ? '1 run' : `${n} runs`
-const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 
 function Node({ id, x, y, r, label, sub, live, dim, selected, onSelect, labelAt = 'below', accent = 'var(--color-ink)', name }: { id: string; x: number; y: number; r: number; label: string; sub?: string; live?: MapActivity['state']; dim?: boolean; selected: string; onSelect: (id: string) => void; labelAt?: 'below' | 'right'; accent?: string; name?: string }) {
   const key = (e: KeyboardEvent) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onSelect(id))
@@ -85,22 +84,12 @@ function SameFiles({ overlaps, sessions, tree }: { overlaps?: Overlap[]; session
   )
 }
 
-function CommitLine({ repo, head }: { repo: Repo; head: string }) {
-  const commit = repo.commits?.find((c) => c.sha === head)
-  return (
-    <p className="text-sm">
-      <code className="font-mono font-semibold">{head.slice(0, 8)}</code>
-      {commit && <> {cut(commit.subject, 92)} <span className="text-ink-2">· {commit.agent || commit.author}, {ago(commit.date)}</span></>}
-    </p>
-  )
-}
-
 function Checkout({ repo, tree }: { repo: Repo; tree: Worktree }) {
   const comparison = standing(repo.compared, tree.branch)
   return (
     <div className="grid gap-0.5">
       <p className="font-semibold">{tree.branch || 'Detached HEAD'}</p>
-      {tree.head ? <CommitLine repo={repo} head={tree.head} /> : <p className="text-ink-2">{tree.head === '' ? 'No commits yet' : 'Commit unavailable'}</p>}
+      {tree.head ? <CommitLine commits={repo.commits} head={tree.head} /> : <p className="text-ink-2">{tree.head === '' ? 'No commits yet' : 'Commit unavailable'}</p>}
       {comparison && <p className="text-sm text-ink-2">{comparison}</p>}
       <p className="font-mono text-xs text-ink-2">{tree.path}</p>
     </div>
@@ -148,42 +137,21 @@ function Activity({ id, repo, compact }: { id: string; repo: Repo; compact?: boo
   )
 }
 
-type PreviewTarget = { id: string; node: SVGGElement }
-
-function Preview({ target, repo, rows, map }: { target: PreviewTarget; repo: Repo; rows: Rows; map?: MapData }) {
-  const card = useRef<HTMLDivElement>(null)
+function Preview({ target, repo, rows, map }: { target: HoverTarget; repo: Repo; rows: Rows; map?: MapData }) {
   const { node, id } = target
-  useLayoutEffect(() => {
-    const box = card.current!
-    const place = () => {
-      const rect = node.getBoundingClientRect()
-      const left = rect.right + 12 + box.offsetWidth <= innerWidth ? rect.right + 12 : rect.left - 12 - box.offsetWidth
-      box.style.left = `${Math.max(8, left)}px`
-      box.style.top = `${Math.max(8, Math.min(rect.top, innerHeight - box.offsetHeight - 8))}px`
-    }
-    place()
-    node.setAttribute('aria-describedby', box.id)
-    window.addEventListener('resize', place)
-    window.addEventListener('scroll', place, true)
-    return () => {
-      node.removeAttribute('aria-describedby')
-      window.removeEventListener('resize', place)
-      window.removeEventListener('scroll', place, true)
-    }
-  }, [node, repo, map, rows])
-
   const row = rows.find((r) => `agent:${r.key}` === id)
   const remote = map?.remotes.find((r) => id === `remote:${r.name}` || id.startsWith(`remote:${r.name}/`))
   const branch = remote && id.slice(`remote:${remote.name}/`.length)
   const head = branch && remote?.tips?.[branch]
   const title = id === 'repo' ? repo.name : id.startsWith('wt:') ? 'Worktree' : row?.name ?? node.dataset.label
   return (
-    <div ref={card} role="tooltip" id="map-preview" className="pointer-events-none fixed z-50 grid max-h-[calc(100dvh-1rem)] w-88 max-w-[calc(100vw-1rem)] gap-2 overflow-hidden rounded-xl border border-rule bg-sheet p-4 text-sm shadow-xl [overflow-wrap:anywhere]">
+    <HoverCard id="map-preview" node={node}>
       <p className="text-base font-semibold">{title}</p>
       {remote ? (
         <>
           <p className="text-ink-2">{remote.url}</p>
-          {head && <CommitLine repo={repo} head={head} />}
+          {head && <CommitLine commits={repo.commits} head={head} />}
+          {branch && standing(repo.compared, `${remote.name}/${branch}`) && <p className="text-ink-2">{standing(repo.compared, `${remote.name}/${branch}`)}</p>}
           <p>{branch ? `Remote branch on ${remote.name} at last fetch` : `${remote.only.length} remote-only ${remote.only.length === 1 ? 'branch' : 'branches'} at last fetch`}</p>
         </>
       ) : id === 'local' || id === 'other' ? <p>{id === 'local' ? 'Local models are not connected.' : 'Activity on other machines is unavailable.'}</p> : (
@@ -193,7 +161,7 @@ function Preview({ target, repo, rows, map }: { target: PreviewTarget; repo: Rep
           <Activity id={id} repo={repo} compact />
         </>
       )}
-    </div>
+    </HoverCard>
   )
 }
 
@@ -282,7 +250,7 @@ function Panel({ id, repo, rows, setup, map, overlaps, onSelect }: { id: string;
     return (
       <>
         <h2 className="text-xl font-semibold">{branch ? `${remote.name}/${branch}` : remote.name}</h2>
-        {head && <CommitLine repo={repo} head={head} />}
+        {head && <CommitLine commits={repo.commits} head={head} />}
         <p className="break-all text-ink-2">{remote.url}</p>
         <p className="mt-2 text-ink-2">Cloud agents and other machines reach this project through here. Their logs stay where they ran, so what shows here is what they pushed.</p>
         <h3 className="mt-3 font-semibold">Branches only on {remote.name}</h3>
@@ -326,19 +294,7 @@ export function MapView({ path, initialWorktree }: { path: string; initialWorktr
   const { data: map } = useJson<MapData>(`/api/map?path=${q}`)
   const { data: overlaps } = useJson<Overlap[]>(`/api/overlaps?path=${q}`, 30000)
   const [selected, setSelected] = useState(initialWorktree ? `wt:${initialWorktree}` : 'repo')
-  const [preview, setPreview] = useState<PreviewTarget>()
-  const show = (target: EventTarget) => {
-    const node = target instanceof Element && target.closest<SVGGElement>('[data-node]')
-    setPreview(node && node.dataset.node ? { node, id: node.dataset.node } : undefined)
-  }
-  useEffect(() => {
-    if (!preview) return
-    const dismiss = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') setPreview(undefined)
-    }
-    window.addEventListener('keydown', dismiss)
-    return () => window.removeEventListener('keydown', dismiss)
-  }, [preview])
+  const { target: preview, show, hide } = useHover()
   const details = useRef<HTMLElement>(null)
   const loaded = Boolean(repo)
   useEffect(() => {
@@ -378,9 +334,9 @@ export function MapView({ path, initialWorktree }: { path: string; initialWorktr
       <section className="overview-surface map-canvas flex min-w-0 flex-col overflow-auto lg:col-start-1 lg:row-start-1" aria-label={`Map of ${repo.name}`}>
         <svg viewBox="0 0 1000 660" className="my-auto block w-full min-w-[760px] shrink-0" role="group" aria-label="The project in the middle, with each place that works on it around it. Select a node for details."
           onPointerOver={(e) => { if (e.pointerType !== 'touch') show(e.target) }}
-          onPointerLeave={() => setPreview(undefined)}
+          onPointerLeave={() => hide()}
           onFocus={(e) => { if (e.target.matches(':focus-visible')) show(e.target) }}
-          onBlur={() => setPreview(undefined)} onClick={() => setPreview(undefined)}>
+          onBlur={() => hide()} onClick={() => hide()}>
           <defs><pattern id="map-grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="var(--color-rule)" opacity="0.68" /></pattern></defs>
           <rect width="1000" height="660" fill="url(#map-grid)" />
           <rect x="16" y="16" width="450" height="628" rx="18" className="map-zone" />
