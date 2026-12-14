@@ -96,6 +96,69 @@ test('Projects reads and edits the selected repo through the local write token',
   assert.equal((await call('/todo?' + new URLSearchParams({ path: repo }))).body.items[0].text, add.text)
 })
 
+test('Projects imports only reviewed profile suggestions into the main checkout', async (t) => {
+  const repo = join(root, 'draft-project')
+  const worktree = join(root, 'draft-run')
+  const main = join(root, 'linked-main')
+  t.after(() => {
+    for (const path of [main, worktree, repo]) rmSync(path, { recursive: true, force: true })
+  })
+  const branch = 'omni/profile-draft'
+  await git(root, 'init', '-q', '-b', 'main', repo)
+  const todo = join(repo, 'TODO.md')
+  writeFileSync(todo, '## Suggested\n- [ ] Old\n')
+  await git(repo, 'add', 'TODO.md')
+  await git(repo, '-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-qm', 'Initial')
+  const base = await git(repo, 'rev-parse', 'HEAD')
+  await git(repo, 'worktree', 'add', '-q', '-b', branch, worktree)
+  const dir = join(repo, '.git', 'omni', 'runs')
+  mkdirSync(dir, { recursive: true })
+  const run = { id: 'profile-draft', repo, worktree, branch, base, draftProfile: true, task: 'Profile', started: '2026-12-01', status: 'finished', lines: [] }
+  writeFileSync(join(dir, run.id + '.json'), JSON.stringify(run))
+  const source = join(worktree, 'TODO.md')
+  const original = '- [ ] Outside\n## Suggested\n- [ ] Old\n- [ ] Done here\n- [x] Done there\n- [ ] A\n- [ ] B\n- [ ] A\n'
+  writeFileSync(source, original)
+  const before = '# To-do\r\n- [x] Done here\r\n## Suggested\r\n1. [ ] Mine\r\n## Later\r\nNotes\r\n'
+  writeFileSync(todo, before)
+  const url = '/project/drafts'
+  const read = async () => (await call(url + '?' + new URLSearchParams({ path: repo }))).body
+  const [draft] = await read()
+  assert.deepEqual(draft.items, [{ line: 5, text: 'A' }, { line: 6, text: 'B' }])
+  const shared = (await call('/todo?' + new URLSearchParams({ path: repo }))).body
+  assert.equal(shared.lists.length, 1)
+  assert.deepEqual(shared.lists[0].branches, [])
+  const body = { repo, ...draft, lines: [6] }
+  assert.equal((await call(url, undefined, 'POST', JSON.stringify(body))).status, 403)
+  assert.equal((await send(url, { ...body, lines: [0, 6] })).status, 409)
+  assert.equal(readFileSync(todo, 'utf8'), before)
+  writeFileSync(source, original.replace('] B', '] Changed'))
+  assert.equal((await send(url, body)).status, 409)
+  writeFileSync(source, original)
+  writeFileSync(todo, before + 'Edited')
+  assert.equal((await send(url, body)).status, 409)
+  writeFileSync(todo, before)
+  assert.deepEqual((await send(url, body)).body, { added: 1 })
+  assert.equal(readFileSync(todo, 'utf8'), before.replace('## Later', '2. [ ] B\r\n## Later'))
+  assert.equal(readFileSync(source, 'utf8'), original)
+  assert.equal((await send(url, body)).status, 409)
+  assert.deepEqual((await read())[0].items, [{ line: 5, text: 'A' }])
+
+  await git(repo, 'switch', '-qc', 'feature')
+  assert.equal((await read())[0].mainRevision, null)
+  const readonly = (await call('/todo?' + new URLSearchParams({ path: repo }))).body
+  assert.equal(readonly.lists[0].writable, false)
+  assert.equal(readonly.share, null)
+  assert.equal((await send('/todo/share', { repo })).status, 409)
+  assert.equal((await send(url, body)).status, 409)
+  await git(repo, 'worktree', 'add', '-q', main, 'main')
+  rmSync(join(main, 'TODO.md'))
+  assert.deepEqual((await send(url, { repo, ...(await read())[0], lines: [6, 5] })).body, { added: 2 })
+  assert.equal(readFileSync(join(main, 'TODO.md'), 'utf8'), '# To-do\n\n## Suggested\n- [ ] A\n- [ ] B\n')
+  // The completed copy only exists on feature now.
+  assert.deepEqual((await read())[0].items, [{ line: 3, text: 'Done here' }])
+  assert.equal(readFileSync(todo, 'utf8'), before.replace('## Later', '2. [ ] B\r\n## Later'))
+})
+
 test('GET /benchmarks never includes the key or raw benchmark rows', async () => {
   const result = await call('/benchmarks')
   assert.equal(result.status, 200)

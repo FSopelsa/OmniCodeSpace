@@ -58,12 +58,19 @@ test('branch lane shows changed occurrences from a linked worktree', async () =>
   const lane = view.lists.find((list) => list.ref === 'refs/heads/feature')!
   // The To-do tab gets the same lists as the Projects view.
   assert.deepEqual(await todoLists(root), view.lists)
-  assert.equal(lane.writable, true)
+  assert.equal(lane.writable, false)
   assert.deepEqual(lane.items.map((item) => item.text), ['Same', 'Extra'])
-  await assert.rejects(editProjectTodo(root, { branch: 'refs/heads/missing', revision: lane.revision, op: 'add', text: 'Bad' }), /writable worktree/)
-  await editProjectTodo(root, { branch: lane.ref, revision: lane.revision, op: 'add', text: 'Later', section: 0 })
-  assert.match(readFileSync(join(branch, 'TODO.md'), 'utf8'), /Later/)
-  assert.doesNotMatch(readFileSync(join(root, 'TODO.md'), 'utf8'), /Later/)
+  await assert.rejects(editProjectTodo(root, { branch: lane.ref, revision: lane.revision, op: 'add', text: 'Bad' }), /read-only/)
+  const collect = { op: 'collect', source: lane.ref, sourceRevision: lane.revision, revision: view.lists[0].revision }
+  await assert.rejects(editProjectTodo(root, { ...collect, sourceRevision: '' }), /changed/)
+  const updated = await editProjectTodo(branch, collect)
+  assert.equal(updated.lists.length, 1)
+  assert.match(readFileSync(join(root, 'TODO.md'), 'utf8'), /## Branch: feature\n- \[ \] Same\n- \[ \] Extra/)
+  const feature = await editProjectTodo(branch, { revision: updated.lists[0].revision, op: 'add', text: 'Later', newSection: 'Search' })
+  assert.equal(feature.lists[0].sections.at(-1)?.title, 'Search')
+  assert.match(readFileSync(join(root, 'TODO.md'), 'utf8'), /## Search\n- \[ \] Later/)
+  assert.doesNotMatch(readFileSync(join(branch, 'TODO.md'), 'utf8'), /Later|## Branch:/)
+  await assert.rejects(editProjectTodo(branch, collect), /changed/)
 })
 
 test('a branch list shows only what the branch changed, so merged worktrees and stale copies drop out', async () => {
@@ -80,7 +87,7 @@ test('a branch list shows only what the branch changed, so merged worktrees and 
   writeFileSync(join(dir, 'TODO.md'), '- [x] Old\n- [ ] Open\n- [ ] Long, reworded here\n')
   await git(dir, 'commit', '-q', '-a', '-m', 'Done here')
   const lists = await todoLists(dir)
-  assert.deepEqual(lists.map((list) => list.label), ['General', 'side'])
+  assert.deepEqual(lists.map((list) => list.label), ['main', 'side'])
   // Old and Long are as the branch found them, so its copies are stale. Open was done on the branch, which is news.
   assert.deepEqual(lists[1].items.map((item) => [item.text, item.done]), [['Open', true], ['New', false]])
 })

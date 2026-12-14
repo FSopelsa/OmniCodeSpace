@@ -1,10 +1,41 @@
 import { useRef, useState, type ReactNode } from 'react'
 import type { ProjectItem, ProjectList } from '../server/project.ts'
 import type { todo } from '../server/todo.ts'
-import { button, post, primary, useJson } from './ui.tsx'
+import { STATIC, button, post, primary, useJson } from './ui.tsx'
 
-// todo() and, from the route, every to-do list in the project: this checkout's TODO.md first, then other branches'.
-type List = Awaited<ReturnType<typeof todo>> & { lists: ProjectList[] }
+type Todo = Awaited<ReturnType<typeof todo>>
+type List = Omit<Todo, 'share'> & { lists: ProjectList[]; share: Todo['share'] | null }
+
+export function TaskSection({ list, current }: { list: ProjectList; current?: number }) {
+  const [value, setValue] = useState(String(current ?? -1))
+  const headings = list.sections.filter((s) => s.line >= 0)
+  const branches = list.branches?.filter((name) => !headings.some((s) => s.title === `Branch: ${name}`))
+  return <>
+    <select name="section" value={value} onChange={(e) => setValue(e.target.value)} aria-label={current === undefined ? 'Section' : 'Move to section'} className="workspace-input min-w-0 max-w-full">
+      <option value={-1}>General</option>
+      {headings.map((s) => <option key={s.line} value={s.line}>{s.title}</option>)}
+      <option value="new">New section…</option>
+      {!!branches?.length && <optgroup label="Worktrees">{branches.map((name) => <option key={name} value={`Branch: ${name}`}>{name}</option>)}</optgroup>}
+    </select>
+    {value === 'new' && <input name="heading" required maxLength={300} aria-label="Section name" placeholder="Feature or section name" className="workspace-input min-w-0" />}
+  </>
+}
+
+export function taskSection(form: HTMLFormElement) {
+  const data = new FormData(form)
+  const value = String(data.get('section') ?? '-1')
+  if (value === 'new') return { newSection: data.get('heading') }
+  return value.startsWith('Branch: ') ? { newSection: value } : { section: Number(value) }
+}
+
+export function CollectTasks({ source, target, busy, onCollect }: { source: ProjectList; target: ProjectList; busy: boolean; onCollect: (body: object) => void }) {
+  return <div className="mt-2 text-sm text-ink-2">
+    <p>Changes from {source.label}. The original stays untouched.</p>
+    <button className={button} disabled={busy || !target.writable} onClick={() => onCollect({ op: 'collect', source: source.ref, sourceRevision: source.revision })}>
+      Add {source.items.length} {source.items.length === 1 ? 'task' : 'tasks'} to {target.label}
+    </button>
+  </div>
+}
 
 // Finished items wait at the bottom of a list, folded away until opened.
 export const Done = ({ count, children }: { count: number; children: ReactNode }) => count ? (
@@ -15,7 +46,7 @@ export const Done = ({ count, children }: { count: number; children: ReactNode }
 ) : null
 
 // The list lives in a file in git, so nobody else sees an edit until it's committed and pushed.
-export function Reminder({ list, busy, onShare }: { list: Pick<List, 'file' | 'share'>; busy: boolean; onShare: () => void }) {
+export function Reminder({ list, busy, onShare }: { list: Pick<Todo, 'file' | 'share'>; busy: boolean; onShare: () => void }) {
   const { changed, unpushed, upstream, ahead, remote, branch } = list.share
   if (!changed && !unpushed) return null
   const pushes = ahead + (changed ? 1 : 0)
@@ -43,7 +74,6 @@ export function TodoView({ path }: { path: string }) {
   if (data) last.current = data
   const list = data ?? last.current
   const [text, setText] = useState('')
-  const [listRef, setListRef] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
 
@@ -64,8 +94,7 @@ export function TodoView({ path }: { path: string }) {
 
   if (!list) return <p className="p-5 text-ink-2">{error ?? `Reading ${path}`}</p>
   const open = list.items.filter((i) => !i.done).length
-  const target = list.lists.find((l) => l.ref === listRef) ?? list.lists[0]
-  const headed = target.sections.filter((s) => s.line >= 0)
+  const target = list.lists[0]
   // The revision makes the server refuse an edit to a list that changed since it was shown.
   const change = (l: ProjectList, body: object) => act('/api/todo', { branch: l.ref || undefined, revision: l.revision, ...body })
   const row = (l: ProjectList, n: number, item: ProjectItem) => (
@@ -82,44 +111,33 @@ export function TodoView({ path }: { path: string }) {
     <section className="min-w-0 p-5 lg:overflow-y-auto">
       <h1 className="text-xl font-semibold">To-do</h1>
       <p className="text-ink-2">
-        {list.exists ? `${open} open and ${list.items.length - open} done, in ${list.file}. Agents read and update the same file.` : `Nothing yet. The first to-do creates ${list.file} in this project.`}
+        {open} open and {list.items.length - open} done in {list.file}{!STATIC && ` on ${target.label}`}.
       </p>
-      <Reminder list={list} busy={busy} onShare={() => act('/api/todo/share', {})} />
+      {!STATIC && list.share && <Reminder list={{ file: list.file, share: list.share }} busy={busy} onShare={() => act('/api/todo/share', {})} />}
       {problem && <p role="alert" className="mt-3 max-w-2xl font-semibold text-stop">{problem}</p>}
 
-      <form
+      {!STATIC && target.writable && <form
         onSubmit={async (e) => {
           e.preventDefault()
-          const section = Number(new FormData(e.currentTarget).get('section') ?? -1)
-          if (await change(target, { op: 'add', text, section })) setText('')
+          if (await change(target, { op: 'add', text, ...taskSection(e.currentTarget) })) setText('')
         }}
         className="mt-4 flex max-w-2xl flex-wrap gap-2"
       >
         <label htmlFor="new-todo" className="sr-only">New to-do</label>
         <input id="new-todo" value={text} maxLength={300} placeholder="What needs doing?" onChange={(e) => setText(e.target.value)} className="workspace-input min-w-0 flex-1" />
-        {list.lists.length > 1 && (
-          <select value={target.ref} onChange={(e) => setListRef(e.target.value)} aria-label="List" className="workspace-input min-w-0">
-            {list.lists.map((l) => <option key={l.ref} value={l.ref}>{l.ref ? l.label : 'This checkout'}</option>)}
-          </select>
-        )}
-        {headed.length > 0 && (
-          <select key={`${target.ref}:${target.revision}`} name="section" defaultValue={-1} aria-label="Section" className="workspace-input min-w-0">
-            <option value={-1}>Top of the list</option>
-            {headed.map((s) => <option key={s.line} value={s.line}>{s.title}</option>)}
-          </select>
-        )}
+        <TaskSection key={target.revision} list={target} />
         <button disabled={busy || !text.trim() || !target.writable} className={primary}>Add</button>
-      </form>
-      {!target.writable && <p className="mt-2 max-w-2xl text-sm text-ink-2">{target.label} has no worktree on this PC, so its list is read-only.</p>}
+      </form>}
+      {!STATIC && !target.writable && <p className="mt-2 max-w-2xl text-sm text-ink-2">Check out {target.label} to edit the shared list.</p>}
 
       {list.lists.map((l, n) => (
-        <section key={l.ref} aria-label={l.ref ? `To-do list on ${l.label}` : 'To-do list in this checkout'} className="mt-5 max-w-2xl">
+        <section key={l.ref} aria-label={l.ref ? `Changes on ${l.label}` : 'Shared to-do list'} className="mt-5 max-w-2xl">
           {list.lists.length > 1 && (
             <h2 className="font-semibold [overflow-wrap:anywhere]">
-              {l.ref ? l.label : 'This checkout'}
-              {l.ref && <span className="ml-2 text-sm font-normal text-ink-2">{l.writable ? 'in its worktree' : 'read-only, no worktree here'}</span>}
+              {l.ref ? `Branch: ${l.label}` : 'Shared tasks'}
             </h2>
           )}
+          {!STATIC && l.ref && <CollectTasks source={l} target={target} busy={busy} onCollect={(body) => void change(target, body)} />}
           {l.sections.map((s) => {
             const pending = l.items.filter((item) => item.section === s.line && !item.done)
             return pending.length > 0 && (

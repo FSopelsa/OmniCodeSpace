@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import type { project, ProjectItem as Item, ProjectList as List, ProjectSection as Section, Tree } from '../server/project.ts'
+import type { draftSuggestions, project, ProjectItem as Item, ProjectList as List, ProjectSection as Section, Tree } from '../server/project.ts'
 import type { StartRequest } from './Runs.tsx'
-import { Done, Reminder } from './Todo.tsx'
+import { CollectTasks, Done, Reminder, TaskSection, taskSection } from './Todo.tsx'
 import { STATIC, button, post, primary, useJson } from './ui.tsx'
 
 type Project = Awaited<ReturnType<typeof project>>
@@ -37,6 +37,48 @@ What makes it different.
 
 List the docs that explain the project in more depth under More information, and the five to ten files that matter most under Key files, each with one line on why. Link only files that exist. Keep the title. Don't use ## headings inside these sections. Omni copies this file into the project when the run finishes, so don't commit it. Add suggested tasks as "- [ ] task" lines under ## Suggested in TODO.md. Read, write and edit files with the Read, Write and Edit tools, and run each shell command on its own, without cd, heredocs or loops.`
 
+export function DraftTasks({ repo, runId, onAdded }: { repo: string; runId?: string; onAdded?: (message: string) => void }) {
+  const [version, refresh] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  const [notice, setNotice] = useState('')
+  const { data, error } = useJson<Awaited<ReturnType<typeof draftSuggestions>>>(`/api/project/drafts?path=${encodeURIComponent(repo)}&v=${version}`, 5000)
+  return <>
+    {(problem || error) && <p role="alert" className="mt-2 text-sm text-stop">{problem || error}</p>}
+    {notice && <p role="status" className="mt-2 text-sm">{notice}</p>}
+    {data?.filter((draft) => !runId || draft.id === runId).map(({ id, branch, revision, mainRevision, items }) =>
+      <form key={`${id}:${revision}:${mainRevision}`} className="mt-3 rounded-xl border border-rule p-4 text-sm [overflow-wrap:anywhere]" onSubmit={async (event) => {
+        event.preventDefault()
+        const lines = new FormData(event.currentTarget).getAll('line').map(Number)
+        setNotice('')
+        if (!lines.length) return setProblem('Select at least one suggestion.')
+        setBusy(true)
+        setProblem('')
+        try {
+          const { added } = await post<{ added: number }>('/api/project/drafts', { repo, id, revision, mainRevision, lines })
+          const message = `Added ${added} ${added === 1 ? 'task' : 'tasks'} to TODO.md on main. Changes are local and uncommitted.`
+          if (onAdded) onAdded(message)
+          else setNotice(message)
+        } catch (e) {
+          setProblem((e as Error).message)
+        } finally {
+          setBusy(false)
+          refresh((v) => v + 1)
+        }
+      }}>
+        <fieldset disabled={busy || !mainRevision}>
+          <legend className="font-semibold">Suggestions from the profile draft</legend>
+          <p className="mb-2 text-xs text-ink-2">{branch}</p>
+          {items.map(({ line, text }) => <label key={line} className="flex items-start gap-2 py-1">
+            <input type="checkbox" className="mt-1" name="line" value={line} /> {text}
+          </label>)}
+          <p className="my-2 text-xs text-ink-2">{mainRevision ? 'Selected tasks go under Suggested in TODO.md. The draft stays intact for review.' : 'Check out main in this project or a linked worktree to add suggestions.'}</p>
+          <button className={primary}>Add selected to main</button>
+        </fieldset>
+      </form>)}
+  </>
+}
+
 function FileTree({ nodes }: { nodes: Tree[] }) {
   return <ul className="pl-3">{nodes.map((node) => <li key={node.name} className="py-0.5 font-mono text-xs">{
     node.children ? <details><summary className="cursor-pointer rounded-sm">{node.name} <span className="text-ink-2">{node.count}</span></summary><FileTree nodes={node.children} /></details> : <span>{node.name}</span>
@@ -45,14 +87,13 @@ function FileTree({ nodes }: { nodes: Tree[] }) {
 
 export function ProjectsView({ path, onStart }: { path: string; onStart: (request: StartRequest) => void }) {
   const [version, refresh] = useState(0)
+  const [notice, setNotice] = useState('')
   const { data, error } = useJson<Project>(`/api/project?path=${encodeURIComponent(path)}&v=${version}`, STATIC ? 0 : 5000)
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState(false)
   const [profileRevision, setProfileRevision] = useState('')
   const [profile, setProfile] = useState({ title: '', subtitle: '', status: '', summary: '', usp: '', more: '', files: '' })
-  const [listRef, setListRef] = useState('')
-  const [section, setSection] = useState(-1)
   const [newTask, setNewTask] = useState('')
   const [ordered, setOrdered] = useState(false)
   const [picked, setPicked] = useState<Picked>()
@@ -61,6 +102,7 @@ export function ProjectsView({ path, onStart }: { path: string; onStart: (reques
 
   const act = async (url: string, body: object) => {
     setBusy(true)
+    setNotice('')
     setProblem('')
     try {
       await post(url, { repo: path, ...body })
@@ -75,12 +117,14 @@ export function ProjectsView({ path, onStart }: { path: string; onStart: (reques
 
   if (!data) return <p className="p-5 text-ink-2">{error ?? 'Reading project…'}</p>
   const lists = data.lists ?? []
-  const target = lists.find((list) => list.ref === listRef) ?? lists[0]
+  const target = lists[0]
   const selection = picked && lists.find((list) => list.ref === picked.ref)
   const item = selection && picked && selection.revision === picked.revision
     ? selection.items.find((entry) => entry.line === picked.line && entry.text === picked.text)
     : undefined
   const sectionItems = (item && selection?.items.filter((entry) => entry.section === item.section)) || []
+  const branch = selection && item && selection.sections.find((s) => s.line === item.section)?.title.match(/^(Branch|Remote): (.+)$/)
+  const baseRef = selection?.ref || (branch ? `refs/${branch[1] === 'Remote' ? 'remotes' : 'heads'}/${branch[2]}` : undefined)
   const eligible = item && (!item.ordered || sectionItems.find((entry) => !entry.done)?.line === item.line)
   const profileFields = ['title', 'subtitle', 'status', 'summary', 'usp', 'more', 'files'] as const
   const LABEL: Record<string, string> = { usp: 'USP', more: 'More information', files: 'Key files' }
@@ -154,37 +198,28 @@ export function ProjectsView({ path, onStart }: { path: string; onStart: (reques
           </div>}
           </dl>}
           {!STATIC && data.share && <Reminder list={{ file: '.omni/project.md', share: data.share }} busy={busy} onShare={() => void act('/api/project/share', {})} />}
+          {notice && <p role="status" className="mt-2 text-sm">{notice}</p>}
+          {!STATIC && <DraftTasks repo={path} onAdded={(message) => { setNotice(message); refresh((n) => n + 1) }} />}
         </section>
         <div className="grid gap-4 lg:grid-cols-[minmax(180px,1fr)_minmax(0,2fr)]">
           <section className="min-w-0 rounded-xl border border-rule p-4 [overflow-wrap:anywhere]"><h3 className="font-semibold">Structure</h3><FileTree nodes={data.tree} /></section>
           <div className="min-w-0 space-y-4">
-            {!STATIC && <form className="rounded-xl border border-rule p-4" onSubmit={async (event) => { event.preventDefault(); if (!target) return; if (await act('/api/todo', { branch: target.ref || undefined, revision: target.revision, section, op: 'add', text: newTask, ordered })) setNewTask('') }}>
-          <h3 className="font-semibold">Create a task</h3>
+            {!STATIC && target.writable && <form className="rounded-xl border border-rule p-4" onSubmit={async (event) => { event.preventDefault(); if (await act('/api/todo', { revision: target.revision, ...taskSection(event.currentTarget), op: 'add', text: newTask, ordered })) setNewTask('') }}>
+          <h3 className="font-semibold">Create a task in TODO.md on {target.label}</h3>
           <label className="sr-only" htmlFor="project-new-task">Task text</label>
           <input id="project-new-task" value={newTask} maxLength={300} onChange={(e) => setNewTask(e.target.value)} className="workspace-input mt-2 w-full text-sm" placeholder="What needs doing?" />
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-          <label className="flex min-w-0 items-center gap-2 whitespace-nowrap">Save to <select value={target?.ref ?? ''} onChange={(e) => { setListRef(e.target.value); setSection(-1) }} className="workspace-input min-w-0">
-          {lists.map((list) => <option key={list.ref} value={list.ref}>
-          {list.label}
-          </option>)}
-          </select>
-          </label>
-          <label className="flex min-w-0 items-center gap-2">Section <select value={section} onChange={(e) => setSection(Number(e.target.value))} className="workspace-input min-w-0">
-          <option value={-1}>General</option>
-          {target?.sections.filter((entry) => entry.line !== -1).map((entry) => <option key={entry.line} value={entry.line}>
-          {entry.title}
-          </option>)}
-          </select>
-          </label>
+          <TaskSection key={target.revision} list={target} />
           <label className="flex items-center gap-2">
           <input type="checkbox" checked={ordered} onChange={(e) => setOrdered(e.target.checked)} /> Ordered</label>
           <button disabled={busy || !newTask.trim() || !target?.writable} className={primary}>Add</button>
           </div>
-          {target && !target.writable && <p className="mt-2 text-sm text-ink-2">This branch has no linked worktree. Its list is read-only.</p>}
           </form>}
+            {!STATIC && !target.writable && <p className="text-sm text-ink-2">Check out {target.label} to edit the shared list.</p>}
             <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
               {lists.flatMap((list) => list.ref ? [{ list, sections: list.sections, label: list.label, unheaded: true }] : [{ list, sections: list.sections.filter((entry) => entry.title.toLowerCase() !== 'suggested'), label: list.label, unheaded: true }, ...list.sections.filter((entry) => entry.title.toLowerCase() === 'suggested').map((entry) => ({ list, sections: [entry], label: 'Suggested', unheaded: false }))]).map(({ list, sections, label, unheaded }, laneIndex) => <section key={`${list.ref}:${laneIndex}`} className="min-w-0 border-t border-rule pt-2">
                 <h3 className="px-2 font-semibold [overflow-wrap:anywhere]">{label}</h3>
+                {!STATIC && list.ref && <CollectTasks source={list} target={target} busy={busy} onCollect={(body) => void changeTask(target, body)} />}
                 {sections.map((entry) => <div key={entry.line} className="mt-3">
                   <div className="flex flex-wrap items-center gap-2 border-b border-rule px-2 pb-1 text-xs font-medium text-ink-2">
           {entry.title && <h4>
@@ -223,7 +258,15 @@ export function ProjectsView({ path, onStart }: { path: string; onStart: (reques
           <button disabled={busy || sectionItems[0]?.line === item.line} className={button} onClick={() => void changeTask(selection, { op: 'move', line: item.line, expect: picked!.text, to: sectionItems[sectionItems.findIndex((entry) => entry.line === item.line) - 1]?.line })}>Up</button>
           <button disabled={busy || sectionItems.at(-1)?.line === item.line} className={button} onClick={() => void changeTask(selection, { op: 'move', line: item.line, expect: picked!.text, to: sectionItems[sectionItems.findIndex((entry) => entry.line === item.line) + 1]?.line })}>Down</button>
           </>}
-          </div>}{!STATIC && <>
+          </div>}
+          {!STATIC && selection.writable && <form className="mt-3 flex flex-wrap gap-2 text-sm" onSubmit={(event) => {
+            event.preventDefault()
+            void changeTask(selection, { op: 'relocate', line: item.line, expect: item.text, ...taskSection(event.currentTarget) })
+          }}>
+            <TaskSection key={item.line} list={selection} current={item.section} />
+            <button disabled={busy || taskText !== item.text} className={button}>Move to section</button>
+          </form>}
+          {!STATIC && <>
           <fieldset className="mt-4">
           <legend className="font-medium">Give the agent</legend>
           <div className="flex flex-wrap gap-3">
@@ -232,7 +275,8 @@ export function ProjectsView({ path, onStart }: { path: string; onStart: (reques
           </label>)}
           </div>
           </fieldset>
-          <button disabled={!eligible || busy || !taskText.trim()} className={`${primary} mt-4`} onClick={() => onStart({ repo: path, task: [taskText.trim(), ...context.map((key) => contextText[key])].join('\n\n'), ...(selection.ref ? { baseRef: selection.ref } : {}) })}>Go</button>
+          {baseRef && <p className="mt-2 text-sm text-ink-2">Start from {baseRef.replace(/^refs\/(heads|remotes)\//, '')}</p>}
+          <button disabled={!eligible || busy || !taskText.trim()} className={`${primary} mt-4`} onClick={() => onStart({ repo: path, task: [taskText.trim(), ...context.map((key) => contextText[key])].join('\n\n'), baseRef })}>Go</button>
           {!eligible && item.ordered && <p className="mt-2 text-sm text-ink-2">Complete earlier tasks first.</p>}
           </>}
           </> : <p className="text-sm text-ink-2">Select a task to edit it, complete it or give it to an agent.</p>}

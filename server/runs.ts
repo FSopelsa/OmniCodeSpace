@@ -7,7 +7,8 @@ import { createInterface } from 'node:readline'
 import { openTerminal, ptyReady, type Term } from './terminal.ts'
 import { findings, parseOutcome, type Outcome } from './cards.ts'
 import { OUTCOME_ASK } from './outcome.ts'
-import { NO_HOOKS, REJECTED, failure, git, rev } from './git.ts'
+import { NO_HOOKS, REJECTED, failure, git, rev, worktrees } from './git.ts'
+import { draftRevision } from './project.ts'
 import { NAME, claudeDefinition, effortsFor, findAgent, withInstructions, type Where } from './agents.ts'
 import { allSessions, claudeLimits, claudeStreamLimits, type Limits } from './sessions.ts'
 import { claudePlanUsage, codexPlanUsage, findUsed, type PlanUsage, type Used } from './used.ts'
@@ -23,6 +24,8 @@ export type Run = {
   worktree: string
   base: string
   task: string
+  draftProfile?: true
+  draftRevision?: string
   model: string
   effort?: string
   used?: Used
@@ -243,6 +246,8 @@ export async function loadRuns(repos: string[]) {
       // A hand-edited record mustn't break the list, so the fields the app sorts and calls git with are checked.
       if (run.id !== id || !Array.isArray(run.lines) || !STATUSES.includes(run.status) || ![run.started, run.repo, run.worktree, run.branch, run.base].every((v) => typeof v === 'string')) continue
       if ((run.status === 'running' || run.status === 'waiting') && typeof server === 'number' && alive(server)) continue
+      // Older profile drafts only recorded the prefilled task.
+      if (typeof run.task === 'string' && run.task.startsWith('Review the project first. Then write .omni/project.md in exactly this shape:')) run.draftProfile = true
       found.push({ run, key: randomBytes(16).toString('hex'), file: join(dir, name), saved: 0, quietSince: 0, warned: true, listeners: new Set() })
     }
     for (const live of found.sort((a, b) => String(a.run.started).localeCompare(String(b.run.started)))) {
@@ -296,8 +301,9 @@ type StartOptions = {
   readOnly?: boolean
   // Runs the agent in a terminal you type into.
   interactive?: boolean
+  draftProfile?: true
   // Awaited when the agent exits, before the run's status changes.
-  onEnd?: (run: Run) => Promise<void>
+  onEnd?: (run: Run) => Promise<void | string>
 }
 
 // cmd replaces the tool's command, for tests. A function gets the real command and returns the one to run.
@@ -396,6 +402,7 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
   const claudeReadings: Limits[] = []
   const bills: Line[] = tool === 'Claude Code' ? [{ kind: 'note', text: apiKey ? 'Bills your API key, because ANTHROPIC_API_KEY is set.' : 'Uses your Claude Code login.' }] : []
   const run: Run = { id, tool, repo, project: basename(repo), branch, worktree, base, task, model, effort, status: 'running', started: new Date().toISOString(), ended: '', ask: '', lines: [...notes, ...bills, ...(opts.interactive ? INTERACTIVE_NOTES : [])], order, seen: '', ...(opts.after ? { after: String(opts.after) } : {}), ...(opts.readOnly ? { check: true } : {}), ...(opts.interactive ? { interactive: true as const } : {}), agent: agent && (agent.scope === 'plugin' ? `plugin/${agent.plugin}:${agent.name}` : `${agent.scope}/${agent.name}`) }
+  if (opts.draftProfile) run.draftProfile = true
   const live: Live = { run, key: randomBytes(16).toString('hex'), file: join(runsDir(repo), `${id}.json`), saved: 0, quietSince: Date.now(), warned: false, listeners: new Set() }
   runs.set(id, live)
   save(live)
@@ -412,7 +419,8 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
     const claudeAfter = trackClaudePlan ? await claudeLimits(opts.home) : null
     const planUsage = trackClaudePlan && claudePlanUsage({ started: run.started, ended }, claudeBefore, claudeAfter, claudeReadings)
     try {
-      await opts.onEnd?.({ ...live.run, status, ended })
+      const revision = await opts.onEnd?.({ ...live.run, status, ended })
+      if (run.draftProfile && revision) live.run.draftRevision = revision
     } catch (e) {
       tail.push({ kind: 'error', text: `After the run: ${short((e as Error).message, 1500)}` })
     }
@@ -676,17 +684,42 @@ export async function runReport(id: unknown): Promise<RunReport> {
   }
 }
 
-// Removes the run's folder and its record. The branch stays, and git refuses a folder with uncommitted work.
-export async function removeRun(id: unknown) {
+// Only discard the two files from a successfully copied, unchanged profile draft.
+async function discardDraft(run: Run, revision: unknown) {
+  const name = `${slug(run.task)}-${run.id}`
+  if (!run.draftProfile || !run.draftRevision || revision !== run.draftRevision || run.status !== 'finished' || !/^[a-f0-9]{6}$/.test(run.id) ||
+      run.after || run.order || run.branch !== `omni/${name}` || run.worktree !== `${run.repo}.worktrees/${name}`) throw new Error('Review the finished profile draft first.')
+  const linked = (await worktrees(run.repo)).find((w) => w.branch === run.branch)
+  if (!linked || resolve(linked.path) !== resolve(run.worktree) || linked.head !== run.base || !(await git(run.repo, 'branch', '--merged', 'HEAD', '--format=%(refname)', '--list', run.branch))) {
+    throw new Error('The draft branch changed or is no longer merged. Review it before removing it.')
+  }
+  const [branch, head, status] = await Promise.all([
+    git(run.worktree, 'branch', '--show-current'), rev(run.worktree, 'HEAD'),
+    git(run.worktree, 'status', '--porcelain', '-z', '--ignored', '--untracked-files=all'),
+  ])
+  const changes = status.split('\0').filter(Boolean)
+  if (branch !== run.branch || !head || head !== run.base || changes.some((line) => !/^(?: M|\?\?) (?:\.omni\/project\.md|TODO\.md)$/.test(line)) ||
+      draftRevision(run.worktree) !== revision) throw new Error('The draft changed or contains other work. Review the folder before removing it.')
+  for (const change of changes) {
+    const file = change.slice(3)
+    if (change.startsWith('??')) rmSync(join(run.worktree, file))
+    else await git(run.worktree, ...NO_HOOKS, 'restore', '--worktree', '--', file)
+  }
+}
+
+// Normal removal keeps the branch and refuses uncommitted work.
+export async function removeRun(id: unknown, reviewedDraft?: unknown) {
   const live = find(id)
   const { run } = live
   // Order runs on the same branch share a folder.
   if (await working(run.repo, run.worktree)) throw new Error('A run is still working in this folder. Stop it first.')
+  if (reviewedDraft !== undefined) await discardDraft(run, reviewedDraft)
   if (existsSync(run.worktree)) {
     await git(run.repo, 'worktree', 'remove', run.worktree).catch((e) => {
       throw new Error(/modified or untracked/.test(e.message) ? 'The folder has uncommitted changes. Commit or copy what you need, then remove it with git worktree remove --force.' : e.message)
     })
   }
+  if (reviewedDraft !== undefined) await git(run.repo, ...NO_HOOKS, 'branch', '-d', '--', run.branch)
   runs.delete(run.id)
   rmSync(live.file, { force: true })
   rmSync(join(dirname(live.file), `${run.id}-agent.json`), { force: true })

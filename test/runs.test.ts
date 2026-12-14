@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
 import type { Where } from '../server/agents.ts'
 import { git, rev } from '../server/git.ts'
+import { draftProfile } from '../server/project.ts'
 import { checkQuiet, checkRun, commitAndPush, command, describe, getTerm, interactiveCommand, listRuns, loadRuns, removeRun, reviewRun, startRun, stopRun, watchRun, type Run } from '../server/runs.ts'
 
 const GATE = join(import.meta.dirname, '..', 'server', 'gate.ts')
@@ -548,6 +549,35 @@ test('review says whether the branch merges cleanly', async () => {
   await git(repo, 'checkout', '-q', '--detach')
   assert.equal((await reviewRun(run.id)).merge, null)
   await git(repo, 'checkout', '-q', 'main')
+})
+
+test('only an unchanged reviewed draft can discard its files and local branch', async () => {
+  const end = await draftProfile(repo)
+  const run = await startRun(repo, { tool: 'Codex', task: 'Profile draft', draftProfile: true, async onEnd(done) {
+    mkdirSync(join(done.worktree, '.omni'), { recursive: true })
+    writeFileSync(join(done.worktree, '.omni/project.md'), '---\ntitle: "Shop"\n---\n')
+    writeFileSync(join(done.worktree, 'TODO.md'), '## Suggested\n- [ ] Keep this\n')
+    return end(done)
+  } }, address(), fake('quick'))
+  const { draftRevision } = await until(run.id, (r) => r.status === 'finished')
+  assert.ok(draftRevision)
+  await assert.rejects(removeRun(run.id), /uncommitted/)
+  await assert.rejects(removeRun(run.id, 'stale'), /Review/)
+  const other = join(run.worktree, 'mine.txt')
+  writeFileSync(other, 'keep')
+  await assert.rejects(removeRun(run.id, draftRevision), /other work/)
+  assert.equal(readFileSync(other, 'utf8'), 'keep')
+  rmSync(other)
+  const todo = join(run.worktree, 'TODO.md')
+  const original = readFileSync(todo, 'utf8')
+  writeFileSync(todo, 'edited')
+  await assert.rejects(removeRun(run.id, draftRevision), /draft changed/)
+  assert.equal(readFileSync(todo, 'utf8'), 'edited')
+  writeFileSync(todo, original)
+  await removeRun(run.id, draftRevision)
+  assert.ok(!existsSync(run.worktree))
+  assert.equal(await rev(repo, `refs/heads/${run.branch}`), '')
+  assert.match(readFileSync(join(repo, '.omni/project.md'), 'utf8'), /Shop/)
 })
 
 test("a finished run's folder can be removed, never with uncommitted work, and its branch stays", async () => {
