@@ -4,6 +4,7 @@ import type { Rating } from '../server/ratings.ts'
 import type { Run, Tool } from '../server/runs.ts'
 import { SCOPE, TOOLS, checksFor, fullName, keyOf, pluginWarning, standaloneTools, statsOf, toolOf, versionOf, whereOf, type Activity, type AgentChat, type Stats } from './agents.ts'
 import { Reports } from './Reports.tsx'
+import { codingAgents, codingRanking } from './coding-agents.ts'
 import { Suggestions } from './Suggestions.tsx'
 import { LAMP_LABEL, Lamp, ago, button, count, modelName, post, primary, sessionName, useJson } from './ui.tsx'
 
@@ -451,6 +452,55 @@ function NewAgent({ repos, agents, models, from, mark, onCreated }: { repos: Rep
   )
 }
 
+function CodingRanking() {
+  const [filter, setFilter] = useState('')
+  const rows = codingRanking(filter)
+  const cell = 'border-b border-rule px-2 py-2'
+  return (
+    <div className="grid min-w-0 grid-cols-1 gap-3">
+      <h2 className="text-xl font-semibold">Coding Agent Ranking</h2>
+      <p className="text-sm text-ink-2">
+        <a className="underline" href="https://artificialanalysis.ai/agents/coding-agents">Artificial Analysis Coding Agent Index v2.1</a>
+        {' · '}16 Dec 2026 snapshot · {codingAgents.length} configurations
+      </p>
+      <p>Ranked by score out of 100. Cost and token counts are averages per coding task. Model suggestion weights do not affect this ranking.</p>
+      <label className="flex flex-wrap items-center gap-2 font-semibold">
+        Filter by agent or model
+        <input type="search" className={input} value={filter} onChange={(e) => setFilter(e.target.value)} />
+      </label>
+      <div role="region" aria-label="Coding agent results" tabIndex={0} className="max-h-[65vh] overflow-auto">
+        <table className="w-full text-right text-sm tabular-nums">
+          <thead className="sticky top-0 bg-panel"><tr>
+            <th scope="col" className={cell}>Rank</th>
+            <th scope="col" className={`${cell} text-left`}>Agent and model</th>
+            <th scope="col" className={cell}>Score</th>
+            <th scope="col" className={cell}>Cost (USD)</th>
+            <th scope="col" className={cell}>Total tokens</th>
+            <th scope="col" className={cell}>Uncached input</th>
+            <th scope="col" className={cell}>Cached input</th>
+            <th scope="col" className={cell}>Output</th>
+          </tr></thead>
+          <tbody>{rows.map((row) => (
+            <tr key={row.rank} className="hover:bg-selected">
+              <td className={cell}>{row.rank}</td>
+              <th scope="row" className={`${cell} text-left`}>
+                {row.model}<span className="block font-normal text-ink-2">{row.agent}</span>
+              </th>
+              <td className={`${cell} font-semibold text-accent`}>{row.score.toFixed(2)}</td>
+              <td className={cell}>{row.usd === null ? '—' : row.usd.toFixed(3)}</td>
+              <td className={cell}>{count(row.total)}</td>
+              <td className={cell}>{count(row.total - row.cached - row.output)}</td>
+              <td className={cell}>{count(row.cached)}</td>
+              <td className={cell}>{count(row.output)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      {!rows.length && <p role="status">No matching configurations.</p>}
+    </div>
+  )
+}
+
 export function AgentsView({ repos, onStart, waiting, onOpenRun, onOpenChat }: { repos: Repo[]; onStart: (agent: Where) => void; waiting: number; onOpenRun: (id: string) => void; onOpenChat: (log: string) => void }) {
   const [version, setVersion] = useState(0)
   const { data, error } = useJson<Agent[]>(`/api/agents?v=${version}`)
@@ -500,6 +550,9 @@ export function AgentsView({ repos, onStart, waiting, onOpenRun, onOpenChat }: {
         <button onClick={() => go('reports')} aria-current={selected === 'reports'} className={`mt-3 flex w-full items-baseline gap-2 rounded-md px-2 py-1 text-left font-semibold ${selected === 'reports' ? 'bg-panel' : ''}`}>
           Reports {waiting > 0 && <span className="font-normal text-ink-2">{waiting} need you</span>}
         </button>
+        <button onClick={() => go('coding-ranking')} aria-current={selected === 'coding-ranking'} className={`w-full rounded-md px-2 py-1 text-left font-semibold ${selected === 'coding-ranking' ? 'bg-panel' : ''}`}>
+          Coding Agent Ranking
+        </button>
         <label className="mt-3 flex items-center gap-2 font-semibold">
           Project
           <select value={filter} onChange={(e) => setFilter(e.target.value)} className={`${input} min-w-0 flex-1`}>
@@ -531,6 +584,8 @@ export function AgentsView({ repos, onStart, waiting, onOpenRun, onOpenChat }: {
       <section className="min-w-0 p-5 lg:overflow-y-auto">
         {selected === 'reports' ? (
           <Reports />
+        ) : selected === 'coding-ranking' ? (
+          <CodingRanking />
         ) : selected === 'new' ? (
           <NewAgent key={from ? keyOf(from) : 'blank'} repos={repos} agents={agents} models={models ?? { 'Claude Code': [], Codex: [] }} from={from} mark={mark}
             onCreated={(made, message) => {

@@ -177,6 +177,12 @@ These are the tools' own agent files, so an agent you make here also works in yo
 - `codex exec` has no `--agent` option, so a Codex run gets the agent's instructions ahead of the task, with its model and effort.
 - An agent is instructions, not a lock: the sandbox and the push check stay the same whatever it says.
 
+#### Coding Agent Ranking
+
+Open **Agents > Coding Agent Ranking** to compare the 38 configurations in the 16 December 2026 token chart. The [Artificial Analysis Coding Agent Index v2.1](https://artificialanalysis.ai/agents/coding-agents) determines rank. Filter by agent or model (for example, `gpt-6.3-astra`) to compare effort levels while keeping their overall ranks.
+
+Cost and token counts are per-task averages. Total tokens include cached input, uncached input and output. A dash means cost was unavailable. This dated snapshot works without a key. Refreshing model suggestions does not update it or change its scores.
+
 #### Model suggestions and ratings
 
 Open **Suggestions** in an agent's tool version to see ranked model and effort choices. Adjust Quality, Cost, Speed and Focus for that agent. Use **Apply** to confirm a pick and save its model and effort to an editable agent file. Rate a finished run from 1 to 5 stars in its run panel. Ratings appear beside benchmark scores and can be used to sort the list.
