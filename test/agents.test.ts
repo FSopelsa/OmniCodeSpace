@@ -295,6 +295,8 @@ test('stats match runs by key and chats by the agent that wins in their folder',
     run('b', 'user/rev', '/w/other', 'failed', 3, 7),
     run('c', 'project/rev', '/w/shop', 'finished', 1, 2),
     run('d', 'user/rev', '/w/other', 'running', 8, 0),
+    { ...run('trial', 'project/rev', '/w/shop', 'running', 9, 0, 100), trial: true as const },
+    { ...run('sample', 'user/rev', '/w/other', 'finished', 9, 10, 100), trial: true as const },
   ]
   const chat = (log: string, repo: string, extra = {}) =>
     ({ log, repo, project: repo, agent: 'rev', last: hour(5), tokens: { input: 10, cached: 0, output: 0 }, spans: [], turnOver: true, ...extra }) as unknown as AgentChat

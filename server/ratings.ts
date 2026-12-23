@@ -49,6 +49,7 @@ export { agentKey }
 let lastWrite = Promise.resolve()
 
 export async function rateRun(run: Run, stars: number, file = ratingsFile(), sessions: () => Promise<Session[]> = allSessions): Promise<Rating> {
+  if (run.trial) throw new Error('A trial cannot be rated.')
   if (!validStars(stars)) throw new Error('Pick a whole number from 1 to 5 stars.')
   if (!['finished', 'failed', 'stopped'].includes(run.status)) throw new Error('Only an ended run can be rated.')
 

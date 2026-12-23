@@ -4,11 +4,12 @@ import type { MapActivity } from '../server/used.ts'
 import type { Overlap } from '../server/overlaps.ts'
 import type { Session } from '../server/sessions.ts'
 import type { Setup } from '../server/setup.ts'
+import type { mcpTotals } from './datasets.ts'
 import { standing } from './lanes.ts'
 import { AgentInfo, CommitLine, HoverCard, Names, SessionList, agentRows, cut, useHover, usedHere, type HoverTarget } from './parts.tsx'
 import { HALO, LAMP_LABEL, Lamp, ago, modelName, sessionName, useJson } from './ui.tsx'
 
-type Repo = { name: string; path: string; branch: string; changed: number; sessions: Session[]; worktrees: Worktree[]; instructions: string[]; compared?: Compared; commits: Commit[]; activity?: MapActivity[] }
+type Repo = { name: string; path: string; branch: string; changed: number; sessions: Session[]; worktrees: Worktree[]; instructions: string[]; compared?: Compared; commits: Commit[]; activity?: MapActivity[]; mcp?: ReturnType<typeof mcpTotals> }
 type MapData = {
   stack: { languages: { name: string; files: number }[]; manifests: { file: string; dependencies: string[] }[] }
   remotes: { name: string; url: string; only: string[]; tips?: Record<string, string> }[]
@@ -20,6 +21,7 @@ const HUB = { x: 515, y: 330 }
 const TOOL_X = 330
 const LEAF_X = 104
 const runCount = (n: number) => n === 1 ? '1 run' : `${n} runs`
+const mcpCount = (row: { failures: number; calls: number }) => `${row.failures} of ${row.calls} failed`
 
 function Node({ id, x, y, r, label, sub, live, dim, selected, onSelect, labelAt = 'below', accent = 'var(--color-ink)', name }: { id: string; x: number; y: number; r: number; label: string; sub?: string; live?: MapActivity['state']; dim?: boolean; selected: string; onSelect: (id: string) => void; labelAt?: 'below' | 'right'; accent?: string; name?: string }) {
   const key = (e: KeyboardEvent) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onSelect(id))
@@ -154,7 +156,8 @@ function Preview({ target, repo, rows, map }: { target: HoverTarget; repo: Repo;
           {branch && standing(repo.compared, `${remote.name}/${branch}`) && <p className="text-ink-2">{standing(repo.compared, `${remote.name}/${branch}`)}</p>}
           <p>{branch ? `Remote branch on ${remote.name} at last fetch` : `${remote.only.length} remote-only ${remote.only.length === 1 ? 'branch' : 'branches'} at last fetch`}</p>
         </>
-      ) : id === 'local' || id === 'other' ? <p>{id === 'local' ? 'Local models are not connected.' : 'Activity on other machines is unavailable.'}</p> : (
+      ) : id === 'mcp' || id.startsWith('mcp:') ? <p>MCP calls in this project over the last 30 days</p>
+        : id === 'local' || id === 'other' ? <p>{id === 'local' ? 'Local models are not connected.' : 'Activity on other machines is unavailable.'}</p> : (
         <>
           {row && <p className="text-ink-2">{row.tool} · {row.def?.from ?? 'No local definition'}{row.runs.length > 0 && ` · ${runCount(row.runs.length)}`}</p>}
           {id === 'worktrees' && <p>{repo.worktrees.length} checkouts including the primary checkout</p>}
@@ -217,6 +220,18 @@ function Panel({ id, repo, rows, setup, map, overlaps, onSelect }: { id: string;
         <div className="mt-2 text-sm"><AgentInfo def={row.def} runs={row.runs} /></div>
       </>
     )
+  }
+  if (id === 'mcp' || id.startsWith('mcp:')) {
+    const selected = repo.mcp?.find((row) => id === 'mcp:' + row.server)
+    return <>
+      <h2 className="text-xl font-semibold">{selected?.server ?? 'MCP servers'}</h2>
+      <p className="mt-1 text-sm text-ink-2">Last 30 days in this project. Open Data for individual tools and other ranges.</p>
+      {selected && <p className="mt-3 font-semibold">{mcpCount(selected)} · {selected.timed ? selected.ms.toLocaleString() + ' ms recorded' : 'No timing data'}</p>}
+      <ul className="mt-3 text-sm">{repo.mcp?.map((row) => <li key={row.server} className="border-t border-rule py-2">
+        <button onClick={() => onSelect('mcp:' + row.server)} aria-current={row === selected} className="font-semibold underline underline-offset-2">{row.server}</button>
+        <span className={row.failures ? 'block text-stop' : 'block text-ink-2'}>{mcpCount(row)}</span>
+      </li>)}</ul>
+    </>
   }
   if (id === 'local') {
     return (
@@ -324,6 +339,8 @@ export function MapView({ path, initialWorktree }: { path: string; initialWorktr
     live: live(`wt:${w.path}`), note: standing(repo.compared, w.branch),
   })).sort(activeFirst)
   const remotes = (map?.remotes ?? []).slice(0, 2)
+  const servers = (repo.mcp ?? []).map((row) => ({ id: 'mcp:' + row.server, label: row.server, sub: mcpCount(row) }))
+  const height = servers.length ? 750 : 660
 
   return (
     <div className="grid min-h-0 min-w-0 content-start grid-cols-[minmax(0,1fr)] gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_minmax(250px,320px)] lg:content-stretch lg:gap-4 lg:p-4">
@@ -332,24 +349,25 @@ export function MapView({ path, initialWorktree }: { path: string; initialWorktr
         <Panel id={selected} repo={repo} rows={rows} setup={setup} map={map} overlaps={overlaps} onSelect={setSelected} />
       </aside>
       <section className="overview-surface map-canvas flex min-w-0 flex-col overflow-auto lg:col-start-1 lg:row-start-1" aria-label={`Map of ${repo.name}`}>
-        <svg viewBox="0 0 1000 660" className="my-auto block w-full min-w-[760px] shrink-0" role="group" aria-label="The project in the middle, with each place that works on it around it. Select a node for details."
+        <svg viewBox={`0 0 1000 ${height}`} className="my-auto block w-full min-w-[760px] shrink-0" role="group" aria-label="The project in the middle, with each place that works on it around it. Select a node for details."
           onPointerOver={(e) => { if (e.pointerType !== 'touch') show(e.target) }}
           onPointerLeave={() => hide()}
           onFocus={(e) => { if (e.target.matches(':focus-visible')) show(e.target) }}
           onBlur={() => hide()} onClick={() => hide()}>
           <defs><pattern id="map-grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="var(--color-rule)" opacity="0.68" /></pattern></defs>
-          <rect width="1000" height="660" fill="url(#map-grid)" />
-          <rect x="16" y="16" width="450" height="628" rx="18" className="map-zone" />
+          <rect width="1000" height={height} fill="url(#map-grid)" />
+          <rect x="16" y="16" width="450" height={height - 32} rx="18" className="map-zone" />
           <text x="36" y="48" fontSize="20" fontWeight="600" fill="var(--color-ink)">This PC</text>
           <rect x="566" y="16" width="418" height="300" rx="18" className="map-zone" />
           <text x="586" y="48" fontSize="20" fontWeight="600" fill="var(--color-ink)">Cloud and remotes</text>
-          <rect x="566" y="344" width="418" height="300" rx="18" className="map-zone" strokeDasharray="5 6" />
+          <rect x="566" y="344" width="418" height={height - 360} rx="18" className="map-zone" strokeDasharray="5 6" />
           <text x="586" y="376" fontSize="20" fontWeight="600" fill="var(--color-ink)">Other machines</text>
 
           <Branch id="worktrees" y={123} color="var(--color-a1)" label="Worktrees" sub={others.length === 1 ? '1 beside main' : `${others.length} beside main`} leaves={others} live={live('worktrees')} selected={`wt:${repo.worktrees[0]?.path}` === selected ? 'worktrees' : selected} onSelect={setSelected} />
           <Branch id="tool:Claude Code" y={270} color="var(--color-claude)" label="Claude Code" sub={toolSub('Claude Code')} leaves={leavesOf('Claude Code')} live={live('tool:Claude Code')} selected={selected} onSelect={setSelected} />
           <Branch id="tool:Codex" y={420} color="var(--color-a3)" label="Codex" sub={toolSub('Codex')} leaves={leavesOf('Codex')} live={live('tool:Codex')} selected={selected} onSelect={setSelected} />
-          <Branch id="local" y={565} color="var(--color-a4)" label="Local models" sub="Not connected" leaves={[]} dim selected={selected} onSelect={setSelected} />
+          {servers.length > 0 && <Branch id="mcp" y={565} color="var(--color-a2)" label="MCP servers" sub="Last 30 days" leaves={servers} selected={selected} onSelect={setSelected} />}
+          <Branch id="local" y={height - 95} color="var(--color-a4)" label="Local models" sub="Not connected" leaves={[]} dim selected={selected} onSelect={setSelected} />
 
           {remotes.length === 0 && <text x="586" y="170" fontSize="14" fill="var(--color-ink-2)">{map ? 'No remote, so cloud agents can’t reach this project.' : ''}</text>}
           {remotes.map((r, i) => {

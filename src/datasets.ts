@@ -1,5 +1,6 @@
 import type { BandTask } from '../server/band.ts'
 import type { Commit } from '../server/git.ts'
+import type { McpRow } from '../server/mcp.ts'
 import type { Session } from '../server/sessions.ts'
 
 // Rows for the Data tab's charts, in the browser's own time zone. Each chart and its table show the same rows.
@@ -7,6 +8,26 @@ import type { Session } from '../server/sessions.ts'
 export const DAY = 86_400_000
 export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 export const midnight = (t: number) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() }
+export function rangeStart(today: number, days: number) {
+  const start = new Date(today)
+  return start.setDate(start.getDate() - days + 1)
+}
+
+export function mcpTotals(rows: McpRow[], by: 'server' | 'tool') {
+  const totals = new Map<string, Omit<McpRow, 'day' | 'client'>>()
+  for (const row of rows) {
+    const tool = by === 'tool' ? row.tool : ''
+    const key = JSON.stringify([row.server, tool])
+    const sum = totals.get(key) ?? { server: row.server, tool, calls: 0, failures: 0, ms: 0, timed: 0 }
+    sum.calls += row.calls
+    sum.failures += row.failures
+    sum.ms += row.ms
+    sum.timed += row.timed
+    totals.set(key, sum)
+  }
+  return [...totals.values()].sort((a, b) => b.failures - a.failures || b.calls - a.calls || a.server.localeCompare(b.server))
+}
+
 const monday =(t: number) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)).getTime() }
 
 // Uncached tokens are the ones billed at full price: input, cache writes and output. Subagents count, as their tokens are spent too.

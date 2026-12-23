@@ -30,7 +30,7 @@ export type MapActivity = {
 
 // Use the run's status even before its first log entry. A chat's logged branch can predate a checkout.
 export function mapActivity(trees: Worktree[], sessions: Session[], runs: Run[]) {
-  const active = runs.filter((r) => r.status === 'running' || r.status === 'waiting')
+  const active = runs.filter((r) => !r.trial && (r.status === 'running' || r.status === 'waiting'))
   const own = runSessions(active, sessions)
   const items: MapActivity[] = active.map((r) => ({
     tool: r.tool, agent: r.agent?.replace(/^[^/]+\//, '') ?? '', model: r.model, effort: r.effort ?? '',

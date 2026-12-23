@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Architecture review for OmniCodeSpace</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script type="module">
+    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+    mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+  </script>
+  <style>
+    .seam { border-top: 2px dashed #64748b; }
+    .leak { color: #dc2626; }
+    .deep { background: linear-gradient(135deg, #0f172a, #1e293b); }
+    .schem { font-size: .68rem; text-transform: uppercase; letter-spacing: .08em; }
+    .diagram { min-height: 320px; }
+    pre.mermaid { background: transparent; }
+  </style>
+</head>
+<body class="bg-stone-50 text-slate-900 font-sans">
+<main class="max-w-6xl mx-auto px-6 py-12 space-y-14">
+
+  <header class="space-y-4">
+    <p class="schem text-slate-500">Architecture review · 2026-12-15 · scoped to last month's commit hot spots</p>
+    <h1 class="font-serif text-4xl">OmniCodeSpace</h1>
+    <div class="flex flex-wrap gap-6 text-sm text-slate-600 items-center">
+      <span class="flex items-center gap-2"><span class="inline-block w-6 h-4 border border-slate-500 bg-white"></span>module</span>
+      <span class="flex items-center gap-2"><span class="inline-block w-8 seam"></span>seam</span>
+      <span class="flex items-center gap-2"><span class="leak font-bold">⟶</span>leakage</span>
+      <span class="flex items-center gap-2"><span class="inline-block w-6 h-4 deep border-2 border-slate-900"></span>deep module</span>
+    </div>
+  </header>
+
+  <section id="candidates" class="space-y-14">
+
+    <!-- 1. To-do list -->
+    <article id="todo" class="rounded-xl border border-slate-200 bg-white p-8 space-y-6 shadow-sm">
+      <div class="flex flex-wrap items-baseline justify-between gap-3">
+        <h2 class="font-serif text-2xl">1. Deepen the to-do list module</h2>
+        <div class="flex gap-2 text-xs">
+          <span class="rounded-full bg-emerald-100 text-emerald-800 px-3 py-1 font-semibold">Strong</span>
+          <span class="rounded-full bg-slate-100 text-slate-700 px-3 py-1">local-substitutable</span>
+        </div>
+      </div>
+      <ul class="font-mono text-sm text-slate-700 grid md:grid-cols-2 gap-x-6">
+        <li>server/todo.ts · applyChange, todo, editTodo, shareTodo</li>
+        <li>server/project.ts · todoHome, writableTodo, branchHeading, todoLists, editProjectTodo</li>
+        <li>server/api.ts:223-239, 330-335</li>
+        <li>server/snapshot.ts:23</li>
+        <li>src/Todo.tsx · TaskSection, taskSection</li>
+        <li>src/Projects.tsx:137, 207</li>
+      </ul>
+      <div class="grid md:grid-cols-2 gap-6">
+        <div class="diagram rounded-lg border border-slate-200 p-4">
+          <p class="schem text-slate-500 mb-2">Before</p>
+          <pre class="mermaid">
+flowchart LR
+  T["Todo.tsx<br/>Branch: rule ×4"] -->|"section = line no."| A["api.ts /todo"]
+  P["Projects.tsx"] -->|revision| A
+  A -->|"has revision"| E["project.ts<br/>editProjectTodo"]
+  A -.->|"no revision<br/>(no client sends this)"| F["todo.ts editTodo<br/>add: no check"]
+  E --> AC["applyChange"]
+  F --> AC
+  V1["api.ts view"]:::leak
+  V2["snapshot.ts view"]:::leak
+  V3["todo.ts todo() view"]:::leak
+  classDef leak stroke:#dc2626,stroke-width:2px,color:#991b1b;
+  class F,T leak
+          </pre>
+        </div>
+        <div class="diagram rounded-lg border border-slate-200 p-4 flex flex-col">
+          <p class="schem text-slate-500 mb-2">After</p>
+          <div class="flex gap-3 justify-center">
+            <span class="schem border border-slate-400 px-3 py-1">Todo.tsx</span>
+            <span class="schem border border-slate-400 px-3 py-1">Projects.tsx</span>
+            <span class="schem border border-slate-400 px-3 py-1">snapshot.ts</span>
+          </div>
+          <div class="text-center text-slate-400">↓ via api.ts ↓</div>
+          <div class="seam mx-4"></div>
+          <div class="deep border-4 border-slate-900 rounded-md mx-4 mt-1 p-4 flex-1 text-slate-100">
+            <p class="schem text-emerald-300">To-do list module</p>
+            <p class="text-sm mt-1 text-slate-200">reads lists · changes a list against its revision · shares</p>
+            <div class="grid grid-cols-2 gap-2 mt-4 text-xs text-slate-400">
+              <span class="border border-slate-600 px-2 py-1">home rule (main → master → worktree)</span>
+              <span class="border border-slate-600 px-2 py-1">one revision check</span>
+              <span class="border border-slate-600 px-2 py-1">Branch: headings</span>
+              <span class="border border-slate-600 px-2 py-1">hide draft branches</span>
+              <span class="border border-slate-600 px-2 py-1">section ids, not line numbers</span>
+              <span class="border border-slate-600 px-2 py-1">applyChange</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p><span class="font-semibold">Problem:</span> two write paths with different conflict rules, three view builders, and line-number sections crossing the HTTP seam (issue #0022 and a3aaad1 were the same bug twice).</p>
+      <p><span class="font-semibold">Solution:</span> one module owns the home rule, revision check, branch headings and the view; the client gets stable section ids.</p>
+      <ul class="list-disc pl-6 text-sm text-slate-700 space-y-1">
+        <li>locality: one conflict rule</li>
+        <li>delete editTodo, todo, shareTodo paths</li>
+        <li>leverage: route and snapshot share view</li>
+        <li>#0022 case tested at interface</li>
+        <li>temp-repo tests already exist</li>
+      </ul>
+    </article>
+
+    <!-- 2. Agent identity -->
+    <article id="identity" class="rounded-xl border border-slate-200 bg-white p-8 space-y-6 shadow-sm">
+      <div class="flex flex-wrap items-baseline justify-between gap-3">
+        <h2 class="font-serif text-2xl">2. One agent identity module</h2>
+        <div class="flex gap-2 text-xs">
+          <span class="rounded-full bg-emerald-100 text-emerald-800 px-3 py-1 font-semibold">Strong</span>
+          <span class="rounded-full bg-slate-100 text-slate-700 px-3 py-1">in-process</span>
+        </div>
+      </div>
+      <ul class="font-mono text-sm text-slate-700 grid md:grid-cols-2 gap-x-6">
+        <li>src/agents.ts · keyOf, weightsKeyOf, agentKey, winner</li>
+        <li>server/api.ts:107-117 · agentWhere</li>
+        <li>server/runs.ts:404, 616</li>
+        <li>server/ratings.ts:5, 46</li>
+        <li>server/used.ts:36 · server/suggest.ts:89 · server/cards.ts:125</li>
+        <li>src/Reports.tsx:61</li>
+      </ul>
+      <div class="grid md:grid-cols-2 gap-6">
+        <div class="diagram rounded-lg border border-slate-200 p-4 space-y-2">
+          <p class="schem text-slate-500">Before: one agent, five forms</p>
+          <div class="border border-slate-300 px-3 py-2 text-sm"><code>Where {scope, name, repo, plugin}</code></div>
+          <div class="border border-slate-300 px-3 py-2 text-sm"><code>scope|repo|plugin|name</code> <span class="text-xs text-slate-500">keyOf</span></div>
+          <div class="border border-red-400 px-3 py-2 text-sm"><code>scope/repo-or-plugin/name</code> <span class="text-xs text-slate-500">weightsKeyOf → agentWhere splits on first/last “/”</span></div>
+          <div class="border border-red-400 px-3 py-2 text-sm"><code>scope/name</code> · <code>plugin/p:name</code> <span class="text-xs text-slate-500">run record drops repo; agentKey re-adds run.repo</span></div>
+          <div class="border border-red-400 px-3 py-2 text-sm">display name <span class="text-xs text-slate-500">replace(/^[^/]+\//) ×3 · lastIndexOf ×1 · endsWith ×1</span></div>
+          <p class="text-xs leak">server/ratings.ts ⟶ src/agents.ts · server/used.ts ⟶ src/lamp.ts (server imports client)</p>
+        </div>
+        <div class="diagram rounded-lg border border-slate-200 p-4 flex flex-col items-center justify-center gap-3">
+          <p class="schem text-slate-500 self-start">After</p>
+          <div class="flex flex-wrap gap-2 justify-center">
+            <span class="schem border border-slate-400 px-2 py-1">runs.ts</span>
+            <span class="schem border border-slate-400 px-2 py-1">api.ts</span>
+            <span class="schem border border-slate-400 px-2 py-1">ratings.ts</span>
+            <span class="schem border border-slate-400 px-2 py-1">used.ts</span>
+            <span class="schem border border-slate-400 px-2 py-1">suggest.ts</span>
+            <span class="schem border border-slate-400 px-2 py-1">cards.ts</span>
+          </div>
+          <div class="text-slate-400">↓</div>
+          <div class="deep border-4 border-slate-900 rounded-md px-6 py-5 text-slate-100 w-4/5 text-center">
+            <p class="schem text-emerald-300">Agent identity module</p>
+            <p class="text-xs text-slate-400 mt-2">encode · parse · display name · belongs-to · winner precedence</p>
+          </div>
+          <div class="text-slate-400">↑</div>
+          <div class="flex gap-2">
+            <span class="schem border border-slate-400 px-2 py-1">src/agents.ts</span>
+            <span class="schem border border-slate-400 px-2 py-1">Reports.tsx</span>
+          </div>
+        </div>
+      </div>
+      <p><span class="font-semibold">Problem:</span> each helper is a one-line shallow module whose interface is the string format itself, so every reader re-derives it; no test round-trips weightsKeyOf to agentWhere.</p>
+      <p><span class="font-semibold">Solution:</span> one pure module both tiers import owns every form; run records store the full key.</p>
+      <ul class="list-disc pl-6 text-sm text-slate-700 space-y-1">
+        <li>locality: one format, one parser</li>
+        <li>server stops importing src</li>
+        <li>one round-trip table per scope</li>
+        <li>delete five ad-hoc parsers</li>
+      </ul>
+    </article>
+
+    <!-- 3. Chat attribution -->
+    <article id="attribution" class="rounded-xl border border-slate-200 bg-white p-8 space-y-6 shadow-sm">
+      <div class="flex flex-wrap items-baseline justify-between gap-3">
+        <h2 class="font-serif text-2xl">3. Deepen chat attribution</h2>
+        <div class="flex gap-2 text-xs">
+          <span class="rounded-full bg-emerald-100 text-emerald-800 px-3 py-1 font-semibold">Strong</span>
+          <span class="rounded-full bg-slate-100 text-slate-700 px-3 py-1">local-substitutable</span>
+        </div>
+      </div>
+      <ul class="font-mono text-sm text-slate-700 grid md:grid-cols-2 gap-x-6">
+        <li>server/used.ts · matchingSession, runSessions, mapActivity</li>
+        <li>server/sessions.ts · withEvents, projectPathOf, sessionsIn</li>
+        <li>server/api.ts:168-216, 249-258</li>
+        <li>server/overlaps.ts:41</li>
+        <li>src/agents.ts · statsOf, winner</li>
+        <li>src/Agents.tsx:203 · src/App.tsx:175, 329</li>
+      </ul>
+      <div class="grid md:grid-cols-2 gap-6">
+        <div class="diagram rounded-lg border border-slate-200 p-4 space-y-2">
+          <p class="schem text-slate-500">Before: “which chats count?” in five places</p>
+          <div class="h-10 border-l-4 border-red-500 bg-red-50 px-3 flex items-center justify-between text-sm"><span class="font-mono">api.ts:189</span><span>2 days · !parent</span></div>
+          <div class="h-10 border-l-4 border-red-500 bg-red-50 px-3 flex items-center justify-between text-sm"><span class="font-mono">sessions.ts:257</span><span>2 days</span></div>
+          <div class="h-10 border-l-4 border-red-500 bg-red-50 px-3 flex items-center justify-between text-sm"><span class="font-mono">overlaps.ts:41</span><span>2 days</span></div>
+          <div class="h-10 border-l-4 border-red-500 bg-red-50 px-3 flex items-center justify-between text-sm"><span class="font-mono">Agents.tsx:203</span><span>today · !parent</span></div>
+          <div class="h-10 border-l-4 border-red-500 bg-red-50 px-3 flex items-center justify-between text-sm"><span class="font-mono">App.tsx:175, 329</span><span>!parent</span></div>
+          <table class="text-xs mt-3 w-full text-center">
+            <tr class="text-slate-500"><td></td><td>api.ts</td><td>src/agents.ts</td><td>Agents.tsx</td></tr>
+            <tr><td class="font-mono text-left">5e8a0e1</td><td class="leak">●</td><td class="leak">●</td><td class="leak">●</td></tr>
+            <tr><td class="font-mono text-left">e448686</td><td class="leak">●</td><td class="leak">●</td><td class="leak">●</td></tr>
+            <tr><td class="font-mono text-left">b000741</td><td class="leak">●</td><td class="leak">●</td><td class="leak">●</td></tr>
+          </table>
+        </div>
+        <div class="diagram rounded-lg border border-slate-200 p-4 flex flex-col gap-3">
+          <p class="schem text-slate-500">After</p>
+          <div class="text-center text-sm text-slate-500">api.ts routes · Agents.tsx renders only</div>
+          <div class="seam"></div>
+          <div class="deep border-4 border-slate-900 rounded-md p-5 text-slate-100 flex-1">
+            <p class="schem text-emerald-300">Chat attribution module</p>
+            <p class="text-xs text-slate-400 mt-1">window · top-level rule · run-chat exclusion · project folders</p>
+            <div class="grid grid-cols-3 gap-2 mt-4 text-xs text-center">
+              <span class="border border-emerald-700 px-2 py-2">chats of a project</span>
+              <span class="border border-emerald-700 px-2 py-2">chats of an agent</span>
+              <span class="border border-emerald-700 px-2 py-2">chats for the roster</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2 mt-4 text-xs text-slate-400">
+              <span class="border border-slate-600 px-2 py-1">sessions.ts (internal)</span>
+              <span class="border border-slate-600 px-2 py-1">used.ts (internal)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p><span class="font-semibold">Problem:</span> the window and top-level rules are copied per route and per view, and three consecutive fix commits each had to touch the same three files.</p>
+      <p><span class="font-semibold">Solution:</span> one module over sessions and runs answers the three attribution questions; agent stats reach the page already joined.</p>
+      <ul class="list-disc pl-6 text-sm text-slate-700 space-y-1">
+        <li>locality: window rule lives once</li>
+        <li>route glue becomes testable</li>
+        <li>fixture-home tests already exist</li>
+        <li>Agents.tsx stops re-deriving stats</li>
+      </ul>
+    </article>
+
+    <!-- 4. Run store -->
+    <article id="runs" class="rounded-xl border border-slate-200 bg-white p-8 space-y-6 shadow-sm">
+      <div class="flex flex-wrap items-baseline justify-between gap-3">
+        <h2 class="font-serif text-2xl">4. Run store owns load order and status rules</h2>
+        <div class="flex gap-2 text-xs">
+          <span class="rounded-full bg-amber-100 text-amber-800 px-3 py-1 font-semibold">Worth exploring</span>
+          <span class="rounded-full bg-slate-100 text-slate-700 px-3 py-1">local-substitutable</span>
+          <span class="rounded-full bg-slate-100 text-slate-700 px-3 py-1">mock (agent CLIs)</span>
+        </div>
+      </div>
+      <ul class="font-mono text-sm text-slate-700 grid md:grid-cols-2 gap-x-6">
+        <li>server/runs.ts · loadRuns, active, listRuns, getRun, getTerm</li>
+        <li>server/api.ts:172, 226-275, 349-358</li>
+        <li>server/orders.ts:100, 219</li>
+        <li>server/cards.ts:95-162 · server/used.ts:33, 38</li>
+        <li>src/Runs.tsx:20-21, 181, 358</li>
+        <li>src/agents.ts:100</li>
+      </ul>
+      <div class="grid md:grid-cols-2 gap-6">
+        <div class="diagram rounded-lg border border-slate-200 p-4">
+          <p class="schem text-slate-500 mb-2">Before</p>
+          <pre class="mermaid">
+sequenceDiagram
+  participant C as api.ts / orders.ts
+  participant R as runs.ts
+  C->>R: loadRuns(repo)
+  Note over C: skipped at api.ts:172,<br/>write routes, orders.ts
+  C->>R: getRun(id)
+  C->>R: getTerm(id)
+  Note over C: status check,<br/>10,000-char cap
+  C->>R: write to terminal object
+          </pre>
+          <p class="text-xs leak">“running or waiting” rule ×9 · status→lamp ×3 · status words ×2</p>
+        </div>
+        <div class="diagram rounded-lg border border-slate-200 p-4">
+          <p class="schem text-slate-500 mb-2">After</p>
+          <pre class="mermaid">
+sequenceDiagram
+  participant C as api.ts / orders.ts
+  participant R as run store
+  C->>R: one run operation
+  Note over R: loads itself,<br/>checks status, caps input,<br/>owns the terminal
+  R-->>C: result
+          </pre>
+          <p class="text-xs text-slate-600">One set of run-status rules, imported by both tiers.</p>
+        </div>
+      </div>
+      <p><span class="font-semibold">Problem:</span> callers must call loadRuns first and must know the status rules and terminal checks; seven callers carry an ordering rule.</p>
+      <p><span class="font-semibold">Solution:</span> the store loads itself, run-status rules exist once, and typing into or resizing a run becomes a run operation.</p>
+      <ul class="list-disc pl-6 text-sm text-slate-700 space-y-1">
+        <li>ordering rule leaves seven callers</li>
+        <li>cmd seam already has two adapters</li>
+        <li>type/resize tests move to runs.test.ts</li>
+        <li>no shipped bug traced yet</li>
+      </ul>
+    </article>
+
+    <!-- 5. Profile draft -->
+    <article id="draft" class="rounded-xl border border-slate-200 bg-white p-8 space-y-6 shadow-sm">
+      <div class="flex flex-wrap items-baseline justify-between gap-3">
+        <h2 class="font-serif text-2xl">5. Profile draft as its own module</h2>
+        <div class="flex gap-2 text-xs">
+          <span class="rounded-full bg-amber-100 text-amber-800 px-3 py-1 font-semibold">Worth exploring</span>
+          <span class="rounded-full bg-slate-100 text-slate-700 px-3 py-1">local-substitutable</span>
+          <span class="rounded-full bg-slate-100 text-slate-700 px-3 py-1">mock (agent CLIs)</span>
+        </div>
+      </div>
+      <ul class="font-mono text-sm text-slate-700 grid md:grid-cols-2 gap-x-6">
+        <li>server/runs.ts:27-28, 250, 405, 422-423, discardDraft, removeRun</li>
+        <li>server/project.ts · draftProfile, draftRevision, draftSuggestions, importSuggestions</li>
+        <li>server/api.ts:227-231, 306, 329, 347</li>
+        <li>src/Projects.tsx:18 · DRAFT_TASK</li>
+        <li>src/Runs.tsx:376-386</li>
+      </ul>
+      <div class="grid md:grid-cols-2 gap-6">
+        <div class="diagram rounded-lg border border-slate-200 p-4">
+          <p class="schem text-slate-500 mb-2">Before</p>
+          <pre class="mermaid">
+flowchart LR
+  PX["Projects.tsx<br/>DRAFT_TASK text"] --> A["api.ts<br/>hides draft branches"]
+  A --> R["runs.ts<br/>Run has draft fields<br/>removeRun draft branch"]
+  R <--> P["project.ts<br/>draftProfile, imports"]
+  R -.->|"matches literal client text (runs.ts:250)"| PX
+  T["api.test.ts:116<br/>hand-writes run JSON"] -.-> R
+  classDef leak stroke:#dc2626,stroke-width:2px,color:#991b1b;
+  class R,P,T leak
+          </pre>
+        </div>
+        <div class="diagram rounded-lg border border-slate-200 p-4">
+          <p class="schem text-slate-500 mb-2">After</p>
+          <pre class="mermaid">
+flowchart LR
+  PX["Projects.tsx"] --> A["api.ts"]
+  RX["Runs.tsx"] --> A
+  A --> D["Profile draft module<br/>task text · start · recognise<br/>hide branches · import · discard"]
+  D --> R["runs.ts<br/>generic onEnd + cleanup"]
+  D --> TD["to-do list module"]
+  classDef deep fill:#0f172a,color:#e2e8f0,stroke:#0f172a,stroke-width:4px;
+  class D deep
+          </pre>
+        </div>
+      </div>
+      <p><span class="font-semibold">Problem:</span> one feature leaks through generic run code, runs.ts and project.ts import each other, and the test reaches past the run store's interface.</p>
+      <p><span class="font-semibold">Solution:</span> a draft module owns the whole feature; runs.ts keeps only a generic end hook and cleanup.</p>
+      <ul class="list-disc pl-6 text-sm text-slate-700 space-y-1">
+        <li>breaks runs ↔ project cycle</li>
+        <li>Run type sheds draft fields</li>
+        <li>tests stop hand-writing run JSON</li>
+        <li>lower churn: after #1 and #4</li>
+      </ul>
+    </article>
+
+  </section>
+
+  <section id="top-recommendation" class="rounded-xl deep text-slate-100 p-10 space-y-3">
+    <p class="schem text-emerald-300">Top recommendation</p>
+    <h2 class="font-serif text-3xl"><a href="#todo" class="underline decoration-emerald-400">Deepen the to-do list module</a></h2>
+    <p class="text-slate-300 max-w-3xl">Two shipped bugs came from line-number sections crossing the seam, an unused second write path carries a weaker conflict rule, and the temp-repo test setup already exists. Agent identity is the cheapest follow-up.</p>
+  </section>
+
+</main>
+</body>
+</html>

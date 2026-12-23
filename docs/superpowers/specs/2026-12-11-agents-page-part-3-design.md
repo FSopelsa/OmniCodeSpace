@@ -1,6 +1,6 @@
 # Agents page, part 3: stats and history, live status, try it and checks
 
-Stats, history, live status and Checks were built on 2026-12-13. Chat counts cover all time via `/api/agents/chats`. Try it is next.
+Stats, history, live status and Checks were built on 2026-12-13. Chat counts cover all time via `/api/agents/chats`. Try it was added on 2026-12-23.
 
 Part 1's spec named eight extras for part 3: stats, live status, where available, what it can touch, try it, copy across, history and checks. On 2026-12-11 Felix picked three groups to design first: **stats and history**, **live status**, and **try it and checks**. This spec covers those three groups.
 
@@ -87,7 +87,7 @@ A **How it went** section comes under the buttons:
 ### Try it
 
 - **Try it** sits beside **Start a run**. It shows a project picker, a question box, and the tool when the agent has both versions.
-- It calls `POST /api/runs` with `{ agent, project, task, tool, readOnly: true, trial: true }`. Part 1's run command adds the agent, Check runs already have the read-only path, and the server only adds `trial` to the record.
+- It calls `POST /api/runs` with `{ agent, repo, task, tool, readOnly: true, trial: true }`. The server reads the saved instructions and passes them with the question to the read-only command.
 - The answer appears inline as the run's lines arrive, with the tokens when it ends, and a link to the full run.
 - A trial uses the agent's saved file. When the form has unsaved changes, the button says "Save first to try your changes" and is disabled **(call)**. Trying unsaved text would need a temporary agent file, which is more risk for little gain.
 - No branch and no worktree: like a Check run, it works in the project's checkout, and the record is kept so the answer can be read again.
@@ -108,7 +108,7 @@ Both tools need descriptions. The [Codex custom agent schema](https://learn.chat
 
 - `GET /api/runs` and `GET /api/ratings` are read as they are.
 - `POST /api/runs` accepts `trial: true` only together with `readOnly: true` and an agent. Anything else is refused.
-- A read-only Claude Code run must stay read-only even when the agent's own file sets `permissionMode`, such as `acceptEdits` or `bypassPermissions`. Before building, check which wins: the run's plan mode or the agent's setting. If the agent's setting wins, the run passes a copy of the agent without `permissionMode`. Check runs with an agent have the same question today.
+- A Claude Code trial passes the saved prompt, model and effort. It leaves out the agent definition, including `permissionMode` and hooks, and uses the restricted command with Read, Grep and Glob. Codex uses its read-only sandbox. Trials disable session persistence and read token counts from the tool's output.
 
 ## Tests
 
@@ -139,7 +139,7 @@ Both tools need descriptions. The [Codex custom agent schema](https://learn.chat
 ## Risks
 
 - `/api/runs` sends every run's lines, so a project with hundreds of old runs makes the tab slow. Approach 2 is the way out.
-- An agent's `permissionMode` might outrank the read-only mode of a trial. This is unchecked, and the API section says how to close it.
+- Trials omit agent permissions and hooks. A stand-in CLI verified the command arguments with a saved agent requesting bypass permissions. Live provider enforcement remains untested.
 - Matching chats by the winning scope assumes Claude Code's rule that a project agent beats a user agent, which `server/agents.ts` already relies on. Codex's rule is unchecked: Context7 was out of quota while this was written.
 - The roster holds only 2 days of chats, so chat counts older than that need `allSessions()`, which is slower. The stats could count only app runs beyond 2 days, and say so **(call, open)**.
 

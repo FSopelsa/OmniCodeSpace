@@ -21,6 +21,7 @@ const RUN = { waiting: 'waits for Allow push', finished: 'finished', failed: 'fa
 // The key holds the state, so a run that waits for a push twice notifies twice.
 export const runAlerts = (runs: Run[]): Alert[] =>
   runs.flatMap((r) =>
+    r.verification ? [{ key: `verification:${r.id}`, title: r.project, body: 'Runtime verification ready for review', open: { view: 'roster', run: r.id } } satisfies Alert] :
     r.status in RUN ? [{ key: `run:${r.id}:${r.status}`, title: r.project, body: `${r.agent?.split('/').pop() || r.tool} ${RUN[r.status as keyof typeof RUN]}`, open: { view: 'roster', run: r.id } } satisfies Alert] : [],
   )
 

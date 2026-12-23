@@ -488,8 +488,8 @@ Asked for on 2026-11-05: one to-do list per project, shared by people and agents
 2. **To-dos on other branches.** Show items that agent branches added or ticked but haven't merged, read with `git show <branch>:TODO.md`. Nobody else can show this without git.
 3. **No merge conflicts.** `TODO.md merge=union` in `.gitattributes` keeps both sides when two people add at the end at once. The cost: an item edited on both sides appears twice. See decision 8.
 4. **Claim before starting.** `- [ ] Fix login @claude-code`, so two agents don't pick the same item. Beads' "ready" list is the fuller version.
-5. **Promote a comment.** One click turns a code comment into a list item that stays after the comment is gone.
-6. **Newer list on the remote.** The orders fetch already runs every 5 minutes. It could also say when `origin`'s `TODO.md` is newer than yours.
+5. **Promote a comment**, built 2026-12-23. **Add to list** copies the file, line, tag and comment into a task. Long entries end with an ellipsis at the 300-character limit. The source stays untouched. An exact match on the shared list, including a finished task, disables the button.
+6. **Newer list on the remote**, built 2026-12-23. To-do and the project profile warn about incoming changes to their own file on the tracked upstream. The warning uses the last fetch. It ignores unrelated commits and identical changes, and never pulls or merges.
 7. **Later:** a board view, sync with GitHub Issues, priorities and due dates in todo.txt style. Skip an MCP server: agents already edit the file.
 
 ### Data and charts *(step 1 built 2026-11-05, step 2 built 2026-12-11)*
@@ -528,10 +528,11 @@ Asked for on 2026-11-05: visualization tools inside the app, flexible enough for
 **Next, in order.** Each ends in something you can check.
 
 2. ~~**Make your own chart**~~, built 2026-12-11. See above.
-3. **File datasets:** CSV, JSON or JSONL dropped into `~/.omni/data/`, with size limits.
+3. **File datasets, built 2026-12-23.** Put UTF-8 CSV with a header, a JSON array of flat objects or JSONL in `~/.omni/data/`. Reopen Data and pick the file under Rows. The first YYYY-MM-DD column follows the date range. Undated files show every row. Each project can chart the same files on this PC. Omni loads up to 12 regular files in name order, 1 MiB per file, 4 MiB total, 2,000 rows and 32 columns each. Invalid files show individual warnings. Only chart choices go into browser storage. The files are excluded from the Pages snapshot.
 4. **Hook events:** Claude Code's `Notification`, `Stop` and `PostToolUse` hooks append to `<git-common-dir>/omni/events.jsonl`. That gives real "waiting for you" lamps for chats you started yourself, and a collision matrix of worktrees and the files they change. **Built for the lamps, for Claude Code and Codex.** A per-PC switch in the app adds `UserPromptSubmit`, `PermissionRequest`, `Notification` and `Stop` hooks to `~/.claude/settings.json`, and `UserPromptSubmit`, `PermissionRequest` and `Stop` to `~/.codex/hooks.json`. Codex runs a new hook only once you approve it with `/hooks`, and its `notify` setting stays as it was. Chats outside a repo log to `~/.omni/events.jsonl`. The collision view needed no `PostToolUse` hook: both tools' logs already list the files each chat edits, and git says what each worktree changes, so the Map warns about a file changed in two places, or by two chats since the last commit. Design: `docs/superpowers/specs/2026-11-30-event-log-design.md`.
 5. **Charts from agents:** an MCP tool or a spec in an order's report, drawn by the app, with the safeguards above.
-6. **DuckDB or Mosaic,** only if data outgrows memory.
+6. **MCP tool health, built 2026-12-23.** Data shows completed calls, failures and measured time by server and tool in the selected project and range. The chart builder also offers days and clients. Map shows each active server's failure count over the last 30 days. Claude Code calls pair `tool_use` with `tool_result` by ID. Codex supplies completed `McpToolCall` events. Missing durations count as untimed. The counters exclude arguments and results and stay out of public snapshots. Checked against 444 calls in 23 local logs, including 22 failures across the sample.
+7. **DuckDB or Mosaic,** only if data outgrows memory.
 
 ### Agents page *(part 1 built 2026-11-30, part 2 built, part 3 started 2026-12-13)*
 
@@ -547,7 +548,11 @@ Asked for on 2026-11-30: create, tweak and configure agents in the app, so that 
 
 **Part 2, built.** [Model suggestions and star ratings](superpowers/specs/2026-11-30-model-suggestions-design.md) ranks models and efforts using benchmark data and per-agent weights. Apply saves a confirmed pick to the agent file. Finished runs can be rated, and the dated stars are shown beside the benchmark scores.
 
-**Part 3, started.** Each agent's **How it went** section shows stats and history. Lamps follow app runs and ignore same-named agents in other scopes. **Checks** flags conflicting chat names, unreadable or hard-to-edit files, missing descriptions, models absent from local session logs and at least three failures in the last five runs. The next item in the [part 3 design](superpowers/specs/2026-12-11-agents-page-part-3-design.md) is **Try it**. Later ideas include showing where an agent is available, what it can touch and how to copy it across tools or scopes.
+**Part 3.** Each agent's **How it went** section shows stats and history. Lamps follow app runs and ignore same-named agents in other scopes. **Checks** flags conflicting chat names, unreadable or hard-to-edit files, missing descriptions, models absent from local session logs and at least three failures in the last five runs.
+
+**Try it**, built 2026-12-23, asks a saved agent one read-only question in the selected checkout. Save any edits first. The answer streams inline, with the token count when reported and a link to the full run. Trials create no branch or worktree. They stay out of agent stats, lamps, ratings and review cards. Tested with stand-in CLIs, including a Claude Code file that requests bypass permissions. See the [part 3 design](superpowers/specs/2026-12-11-agents-page-part-3-design.md).
+
+Later ideas include showing where an agent is available, what it can touch and how to copy it across tools or scopes.
 
 ### Terminal view in the page *(planned 2026-12-01)*
 

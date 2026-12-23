@@ -74,7 +74,7 @@ function ReportCard({ card, runs, open, onOpen, onRead, onChanged }: { card: Car
   )
 }
 
-export function Reports() {
+export function Reports({ initial }: { initial?: string }) {
   const [panelWidth, setPanelWidth] = usePanelWidth()
   const [version, setVersion] = useState(0)
   const { data, error } = useJson<Card[]>(`/api/runs/cards?v=${version}`, 15_000)
@@ -83,7 +83,7 @@ export function Reports() {
   const last = useRef<Card[]>(undefined)
   if (data) last.current = data
   const cards = last.current
-  const [open, setOpen] = useState<string>()
+  const [open, setOpen] = useState(initial)
   const [reading, setReading] = useState<{ id: string; title: string }>()
   const changed = () => setVersion((v) => v + 1)
 

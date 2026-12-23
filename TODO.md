@@ -48,11 +48,16 @@
 44. [x] Terminal: node-pty's console-list agent prints 'Error: AttachConsole failed' to the server's stderr each time an interactive run ends on Windows, since the post-exit kill() now runs. Harmless, but noisy. Gone with #45's fix, which skips the console list after exit
 45. [x] Tests: npm test failed 4 to 8 tests at random, as git or node exited with code 1. The #40 fix's kill() after exit made node-pty end the program's old PID 5 s later, which Windows had often given to another process (.projectmem issue 0021)
 46. [x] To-do tab: lists from merged worktrees repeated tasks done here as open. A branch list now shows only what the branch changed since it forked (.projectmem issue 0023)
-47. [x] Terminal: start an interactive run with node-pty missing and check the page shows terminal.ts's "Interactive runs need node-pty" message. Tested in test/terminal.test.ts: the run is refused with that message before any folder is made. That the Start dialog shows it is read from src/Runs.tsx, not clicked
+47. [x] Terminal: start an interactive run with node-pty missing and check the page shows terminal.ts's "Interactive runs need node-pty" message. Checked in test/terminal.test.ts and Chromium on 2026-12-23. The Start dialog shows the error and no folder, branch or run is created.
 48. [ ] Event log: turn the hooks switch on again, approve its three Codex hooks with /hooks in Codex, then check a Codex permission prompt turns that chat's lamp amber, and that the hook's session id matches the Codex log
-49. [ ] Deepen the to-do list module: one read, change and share interface, sections named by heading text (docs/implement-todo-list-module.md, branch deepen-todo-list)
-50. [ ] Projects: keep the selected task after an unrelated edit to TODO.md, by matching its section and text instead of the revision (src/Projects.tsx:122)
-51. [ ] Keep the case-insensitive "Suggested" heading rule in one place: addToSection, draftSuggestions and src/Projects.tsx each have it (with architecture review candidate 5)
+49. [x] Deepen the to-do list module: one read, change and share interface, sections named by heading text (docs/implement-todo-list-module.md, branch deepen-todo-list)
+50. [x] Projects: keep the selected task after an unrelated edit to TODO.md, by matching its section and text instead of the revision (src/Projects.tsx:122)
+51. [x] Keep the case-insensitive "Suggested" heading rule in one place: addToSection, draftSuggestions and src/Projects.tsx each have it (with architecture review candidate 5)
+52. [x] Data and Map: show MCP calls, failures and time per server and tool from local Claude Code and Codex logs (docs/PLAN.md, data step 6)
+53. [x] Data: chart local CSV, JSON and JSONL files from ~/.omni/data/ with size limits (docs/PLAN.md, data step 3)
+54. [x] Agents: try a saved agent on a read-only question and show its answer inline (Agents page part 3)
+55. [x] To-do: warn when the last fetch brought changes to the shared list (docs/PLAN.md, shared list step 6)
+56. [x] To-do: add a source comment to the shared list without changing the source (docs/PLAN.md, shared list step 5)
 
 ## Suggested
 

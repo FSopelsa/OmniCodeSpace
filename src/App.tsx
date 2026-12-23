@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import type { Done, State } from '../server/everywhere.ts'
 import type { Where } from '../server/agents.ts'
 import type { Card } from '../server/cards.ts'
@@ -13,6 +13,7 @@ import { needsYou } from './Reports.tsx'
 import type { Focus, RosterSession } from './roster.ts'
 import { DataView } from './Data.tsx'
 import { ExplainView } from './Explain.tsx'
+import { Observability, OpenObservability } from './Observability.tsx'
 import { ProjectsView } from './Projects.tsx'
 import { MapView } from './Map.tsx'
 import { useOrders } from './Orders.tsx'
@@ -192,7 +193,7 @@ function Inspector({ repo, commit }: { repo: Detail; commit?: Commit }) {
             {openId === s.log && (
               <dl className="pb-3 pl-5 text-sm text-ink-2">
                 <dd>Model: {modelName(s) || 'not recorded'}</dd>
-                <dd>Branch: {s.branch || 'not recorded'}</dd>
+                <dd>Git branch: {s.branch || 'not recorded'}</dd>
                 <dd className="break-all">Folder: {s.cwd}</dd>
                 <dd>Tokens: {count(s.tokens.input)} in, {count(s.tokens.cached)} from cache, {count(s.tokens.output)} out</dd>
               </dl>
@@ -296,9 +297,10 @@ function Placement({ path, state, onState }: { path: string; state: State; onSta
 }
 
 // override is the state this page just set, shown at once instead of at the next read.
-function RepoView({ path, override, onState }: { path: string; override?: State; onState: (state: State) => void }) {
+function RepoView({ path, override, onState, initial }: { path: string; override?: State; onState: (state: State) => void; initial?: string }) {
+  const observe = useContext(OpenObservability)
   const { data: repo, error } = useJson<Detail>(`/api/repo?path=${encodeURIComponent(path)}`, 5000)
-  const [selection, selectCommit] = useState<{ sha: string; from: 'tracks' | 'history' }>()
+  const [selection, selectCommit] = useState<{ sha: string; from: 'tracks' | 'history' } | undefined>(initial ? { sha: initial, from: 'tracks' } : undefined)
   const [typed, setTyped] = useState('')
   const agent = typed || repo?.seen[0]?.agent || 'me'
   const { data: brief, error: briefError } = useJson<Brief>(repo ? `/api/catchup?path=${encodeURIComponent(repo.path)}&agent=${encodeURIComponent(agent)}` : null, 5000)
@@ -317,6 +319,7 @@ function RepoView({ path, override, onState }: { path: string; override?: State;
             </div>
           </div>
           {!STATIC && <Placement path={repo.path} state={override ?? repo.state} onState={onState} />}
+          {!STATIC && commit && <button className={button} onClick={() => observe(path, commit.sha)}>Runtime changes</button>}
         </div>
         <section className="overflow-hidden rounded-xl border border-rule" aria-labelledby="commit-tracks">
           <div className="workspace-rail flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-rule px-4 py-2.5">
@@ -381,9 +384,9 @@ function PlanLeft() {
   )
 }
 
-const VIEWS = { tracks: 'Tracks', roster: 'Roster', agents: 'Agents', map: 'Map', todo: 'To-do', data: 'Data', projects: 'Projects', explain: 'Explain' } as const
+const VIEWS = { tracks: 'Tracks', roster: 'Roster', agents: 'Agents', map: 'Map', todo: 'To-do', data: 'Data', projects: 'Projects', explain: 'Explain', observability: 'Observability' } as const
 // Pages hides views that require live local data.
-const SHOWN = Object.entries(VIEWS).filter(([key]) => !STATIC || !['roster', 'agents', 'explain'].includes(key))
+const SHOWN = Object.entries(VIEWS).filter(([key]) => !STATIC || !['roster', 'agents', 'explain', 'observability'].includes(key))
 
 export function App() {
   const { data, error } = useJson<{ roots: string[]; repos: Summary[] }>('/api/repos', 30000)
@@ -391,6 +394,8 @@ export function App() {
   const [view, setView] = useState<keyof typeof VIEWS>('tracks')
   const [mapWorktree, setMapWorktree] = useState<string>()
   const [run, setRun] = useState<string>()
+  const [revision, setRevision] = useState<string>()
+  const [report, setReport] = useState<string>()
   // The chat a notification was clicked for, marked in Roster.
   const [focus, setFocus] = useState<Focus>()
   const [starting, onStart] = useState<StartRequest>()
@@ -421,6 +426,7 @@ export function App() {
   const repos = (data?.repos ?? []).map((r) => ({ ...r, state: turned[r.path] ?? r.state })).sort((a, b) => b.last.localeCompare(a.last))
   const current = path ?? repos[0]?.path
   const pickProject = (project: string) => {
+    setRevision(undefined)
     setPath(project)
     setMapWorktree(undefined)
   }
@@ -440,10 +446,12 @@ export function App() {
             <button popoverTarget="settings" onClick={(e) => { document.getElementById('settings')!.style.top = `${e.currentTarget.getBoundingClientRect().bottom + 6}px` }} className="min-h-9 rounded-lg px-1.5 text-sm font-semibold text-ink-2 hover:bg-panel hover:text-ink sm:px-2.5">Settings</button>
           </div>
         </div>
-        <nav aria-label="Views" className="grid grid-cols-4 gap-x-1 px-2 sm:flex sm:flex-wrap sm:gap-x-2 sm:px-5">
+        <nav aria-label="Views" className="grid grid-cols-3 gap-x-1 px-2 sm:flex sm:flex-wrap sm:gap-x-2 sm:px-5">
           {SHOWN.map(([key, label]) => (
             <button key={key} onClick={() => {
               if (key !== 'map') setMapWorktree(undefined)
+              setRevision(undefined)
+              setReport(undefined)
               setView(key as keyof typeof VIEWS)
             }} aria-current={view === key ? 'page' : undefined} className="workspace-tab">
               {label}
@@ -502,11 +510,12 @@ export function App() {
         />
       )}
       <main className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)]">
+      <OpenObservability value={(repo, result) => { pickProject(repo); setRevision(result); setView('observability') }}>
       {view === 'roster' ? <Roster selected={run} onSelect={setRun} focus={focus} onWorktree={(repo, worktree) => {
         setPath(repo)
         setMapWorktree(worktree)
         setView('map')
-      }} orders={orders} /> : view === 'agents' ? <AgentsView repos={repos} waiting={reports} onStart={(agent) => onStart({ agent })}
+      }} orders={orders} /> : view === 'agents' ? <AgentsView report={report} repos={repos} waiting={reports} onStart={(agent) => onStart({ agent })}
         onOpenRun={(id) => (setRun(id), setView('roster'))} onOpenChat={(chat) => (setFocus({ chat, at: Date.now() }), setView('roster'))} /> : (
       <div className="grid min-h-0 min-w-0 grid-cols-1 content-start lg:grid-cols-[12.5rem_minmax(0,1fr)] lg:content-stretch xl:grid-cols-[13.5rem_minmax(0,1fr)]">
         <nav aria-label="Projects" className="workspace-rail min-w-0 border-b border-rule px-4 py-3 lg:overflow-y-auto lg:border-r lg:border-b-0 lg:py-5">
@@ -543,11 +552,18 @@ export function App() {
           : view === 'map' ? <MapView key={`${current}:${mapWorktree ?? ''}`} path={current} initialWorktree={mapWorktree} />
           : view === 'todo' ? <TodoView key={current} path={current} />
           : view === 'data' ? <DataView key={current} path={current} />
+          : view === 'observability' ? <Observability key={current} path={current} initial={revision} open={(target, id) => {
+            if (target === 'tracks') setRevision(id)
+            if (target === 'roster') setRun(id)
+            if (target === 'agents') setReport(id)
+            setView(target)
+          }} />
           : view === 'projects' ? <ProjectsView key={current} path={current} onStart={onStart} />
           : view === 'explain' ? <ExplainView key={current} path={current} onStart={onStart} />
-          : <RepoView key={current} path={current} override={turned[current]} onState={(s) => setTurned((all) => ({ ...all, [current]: s }))} />}
+          : <RepoView key={current} path={current} initial={revision} override={turned[current]} onState={(s) => setTurned((all) => ({ ...all, [current]: s }))} />}
       </div>
       )}
+      </OpenObservability>
       </main>
     </div>
   )

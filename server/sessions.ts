@@ -5,6 +5,7 @@ import { basename, dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { eventsFile, type Event } from './event.ts'
 import type { Worktree } from './git.ts'
+import { mcpLog } from './mcp.ts'
 
 export type Session = {
   tool: 'Claude Code' | 'Codex'
@@ -78,6 +79,7 @@ const firstText = (content: unknown) => (typeof content === 'string' ? content :
 export async function readClaude(file: string): Promise<Session> {
   const s: Session = { tool: 'Claude Code', id: '', log: file, title: '', model: '', effort: '', cwd: '', branch: '', last: '', spans: [], tokens: { input: 0, cached: 0, output: 0 }, agent: '', parent: '', turnOver: false }
   const counted = new Set<string>()
+  const mcp = mcpLog(s)
   const files = new Map<string, string>()
   edits.set(file, files)
   await eachLine(file, (e) => {
@@ -93,6 +95,7 @@ export async function readClaude(file: string): Promise<Session> {
     if (e.entrypoint === 'sdk-cli') s.headless = true
     if (e.gitBranch) s.branch = e.gitBranch
     if (e.type === 'custom-title' && e.customTitle) s.title = e.customTitle
+    mcp.claude(e)
     if (e.type === 'agent-name' && e.agentName) s.title ||= e.agentName
     // Esc logs a user entry, so an interrupted chat waits for you too.
     if (e.type === 'user') s.turnOver = String(firstText(e.message?.content)).startsWith('[Request interrupted')
@@ -111,6 +114,7 @@ export async function readClaude(file: string): Promise<Session> {
     s.tokens.cached += u.cache_read_input_tokens ?? 0
     s.tokens.output += u.output_tokens ?? 0
   })
+  mcp.save()
   return s
 }
 
@@ -124,10 +128,12 @@ async function readClaudeSubagent(file: string): Promise<Session> {
 export async function readCodex(file: string, titles: Map<string, string> = new Map()): Promise<Session> {
   const s: Session = { tool: 'Codex', id: '', log: file, title: '', model: '', effort: '', cwd: '', branch: '', last: '', spans: [], tokens: { input: 0, cached: 0, output: 0 }, agent: '', parent: '', turnOver: false }
   const files = new Map<string, string>()
+  const mcp = mcpLog(s)
   edits.set(file, files)
   await eachLine(file, (e) => {
     if (e.timestamp) track(s, e.timestamp)
     const p = e.payload
+    if (e.type === 'event_msg' && p?.type === 'item_completed' && p.item?.type === 'McpToolCall') mcp.codex(p.item, e.timestamp)
     // Messages, tool calls and their results. Token counts and settings are logged too, but they don't mean the chat moved on.
     if (e.type === 'response_item' && e.timestamp > (s.said ?? '')) s.said = e.timestamp
     if (e.type === 'event_msg' && p?.type === 'item_completed' && p.item?.type === 'FileChange') for (const f of Object.keys(p.item.changes ?? {})) files.set(f, e.timestamp ?? '')
@@ -163,6 +169,7 @@ export async function readCodex(file: string, titles: Map<string, string> = new 
     }
   })
   s.title = titles.get(s.id) ?? ''
+  mcp.save()
   return s
 }
 

@@ -1,11 +1,29 @@
+import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, lstatSync, realpathSync } from 'node:fs'
 import { devNull } from 'node:os'
 import { readdir } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
+
+export const hash = (text: string) => createHash('sha256').update(text).digest('hex')
+export const safe = (repo: string, file: string) => {
+  if (isAbsolute(file) || file.split(/[\\/]/).includes('..')) throw new Error('Invalid project path.')
+  const root = realpathSync(repo)
+  const path = resolve(root, file)
+  if (relative(root, path).startsWith('..')) throw new Error('Invalid project path.')
+  let cursor = root
+  for (const part of relative(root, path).split(/[\\/]/)) {
+    cursor = join(cursor, part)
+    let stat
+    try { stat = lstatSync(cursor) } catch (error: any) { if (error.code === 'ENOENT') continue; throw error }
+    if (stat.isSymbolicLink()) throw new Error('Project file is a link.')
+    if (cursor === path && !stat.isFile()) throw new Error('Project path is not a file.')
+  }
+  return path
+}
 
 export type Commit = {
   sha: string

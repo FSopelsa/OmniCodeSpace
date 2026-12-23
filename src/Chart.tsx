@@ -66,7 +66,7 @@ export function Chart<T extends object>({ title, note, spec, rows, columns }: { 
       </figcaption>
       {!rows.length ? <p className="mt-2 text-ink-2">Nothing recorded in this range.</p> : error ? <p className="mt-2">The chart couldn't be drawn: {error}</p> : <div ref={box} className="mt-2 w-full" />}
       {rows.length > 0 && (
-        <details className="mt-2 text-sm">
+        <details className="mt-2 max-h-96 overflow-auto text-sm [overflow-wrap:anywhere]">
           <summary className="cursor-pointer text-ink-2">Show as a table</summary>
           <table className="mt-2 border-collapse tabular-nums">
             <thead>

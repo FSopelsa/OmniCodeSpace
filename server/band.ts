@@ -14,22 +14,31 @@ const BAND_DIR = join(homedir(), '.config', 'ponytail', 'band')
 export const bandFile = (folder: string) => `${folder.replace(/[^\w.-]/g, '_')}.csv`
 
 // Quoted fields may hold commas, newlines and doubled quotes, as task names come from prompts.
-function parseCsv(text: string) {
+export function parseCsv(text: string, strict = false) {
   const rows: string[][] = []
   let row: string[] = [], field = '', quoted = false
   for (let i = 0; i < text.length; i++) {
     const c = text[i]
     if (quoted) {
       if (c === '"' && text[i + 1] === '"') { field += '"'; i++ }
-      else if (c === '"') quoted = false
+      else if (c === '"') {
+        if (strict && i + 1 < text.length && !/[,\r\n]/.test(text[i + 1])) throw new Error('Unexpected text after a quoted CSV field.')
+        quoted = false
+      }
       else field += c
-    } else if (c === '"') quoted = true
-    else if (c === ',') { row.push(field); field = '' }
+    } else if (c === '"') {
+      if (strict && field) throw new Error('Unexpected quote in CSV field.')
+      quoted = true
+    } else if (c === ',') { row.push(field); field = '' }
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && text[i + 1] === '\n') i++
-      row.push(field); rows.push(row); row = []; field = ''
+      row.push(field)
+      if (!strict || row.length > 1 || field) rows.push(row)
+      if (strict && rows.length > 2001) throw new Error('Use up to 2,000 rows.')
+      row = []; field = ''
     } else field += c
   }
+  if (strict && quoted) throw new Error('Unclosed quote in CSV field.')
   if (field || row.length) { row.push(field); rows.push(row) }
   return rows
 }

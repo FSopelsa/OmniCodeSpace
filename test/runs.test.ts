@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, before, test } from 'node:test'
 import type { Where } from '../server/agents.ts'
+import { cards } from '../server/cards.ts'
+import { rateRun } from '../server/ratings.ts'
 import { git, rev } from '../server/git.ts'
 import { draftProfile } from '../server/project.ts'
 import { checkQuiet, checkRun, commitAndPush, command, describe, getTerm, interactiveCommand, listRuns, loadRuns, removeRun, reviewRun, startRun, stopRun, watchRun, type Run } from '../server/runs.ts'
@@ -46,7 +48,8 @@ else if (process.argv[2] === 'quota') {
 else if (process.argv[2] === 'echo') {
   say({ type: 'assistant', message: { content: [{ type: 'text', text: 'Task was: ' + task }] } })
   say({ type: 'item.completed', item: { type: 'agent_message', text: 'Task was: ' + task } })
-  say({ type: 'result', num_turns: 1, permission_denials: [] })
+  say({ type: 'turn.completed', usage: { input_tokens: 10, cached_input_tokens: 2, output_tokens: 4 } })
+  say({ type: 'result', num_turns: 1, permission_denials: [], usage: { input_tokens: 8, cache_read_input_tokens: 2, output_tokens: 4 } })
 } else if (process.argv[2] === 'quick') {
   say({ type: 'assistant', message: { content: [{ type: 'text', text: 'cwd ' + process.cwd() }] } })
   say({ type: 'item.completed', item: { type: 'agent_message', text: 'cwd ' + process.cwd() } })
@@ -278,13 +281,55 @@ test('a run gets its own branch and worktree, waits for your click to push, and 
 const put = (file: string, text: string) => (mkdirSync(dirname(file), { recursive: true }), writeFileSync(file, text))
 const said = (run: Run) => run.lines.map((l) => l.text).join('\n')
 // Starts a run with the real command built, and hands back the args startRun chose, and the ended run.
-async function started(opts: { tool: string; task: string; model?: string; effort?: string; baseRef?: string; agent?: Where }, mode = 'echo') {
+async function started(opts: Parameters<typeof startRun>[1], mode = 'echo') {
   let real: [string, string[]] | undefined
   const run = await startRun(repo, { home, ...opts }, address(), (r) => ((real = r), fake(mode)))
   const done = await until(run.id, (r) => r.status === 'finished' || r.status === 'failed')
   return { args: real![1], run: done }
 }
 const agentFile = (args: string[]) => JSON.parse(readFileSync(args[args.indexOf('--agents') + 1], 'utf8'))
+
+test('a saved agent trial can only read the checkout and never becomes a worktree', async () => {
+  const task = 'Which files are here?'
+  const trial = { task, readOnly: true, trial: true } as const
+  const before = async () => Promise.all([git(repo, 'status', '--porcelain'), git(repo, 'branch', '--list'), git(repo, 'worktree', 'list')])
+  const original = await before()
+  put(join(home, '.claude', 'agents', 'inspect.md'), '---\nname: inspect\ndescription: Inspect\npermissionMode: bypassPermissions\ntools: Bash, Write\nmodel: haiku\n---\nInspect the files.\n')
+  const claude = await started({ ...trial, tool: 'Claude Code', agent: { scope: 'user', name: 'inspect' } })
+  assert.match(said(claude.run), /Inspect the files[\s\S]*Which files are here/)
+  assert.doesNotMatch(said(claude.run), /bypassPermissions/)
+  assert.equal(claude.args[claude.args.indexOf('--tools') + 1], 'Read,Grep,Glob')
+  for (const flag of ['--restricted', '--strict-mcp-config', '--no-session-persistence', 'haiku']) assert.ok(claude.args.includes(flag))
+  for (const flag of ['--agent', '--agents', '--permission-mode', '--settings']) assert.ok(!claude.args.includes(flag))
+  const codex = await started({ ...trial, tool: 'Codex', agent: { scope: 'user', name: 'coder' } })
+  assert.match(said(codex.run), /You code[\s\S]*Which files are here/)
+  for (const flag of ['read-only', '--ephemeral', '--ignore-user-config', '--ignore-rules', 'gpt-x']) assert.ok(codex.args.includes(flag))
+  const cwd = await started({ ...trial, tool: 'Codex', agent: { scope: 'user', name: 'coder' } }, 'quick')
+  assert.ok(said(cwd.run).includes('cwd ' + repo))
+  for (const { run } of [claude, codex]) {
+    assert.equal(run.trial, true)
+    assert.equal(run.trialTokens, 14)
+    assert.equal(run.branch, '')
+    assert.equal(run.worktree, '')
+    assert.equal(run.result, undefined)
+    assert.equal(run.check, undefined)
+    assert.deepEqual(await cards([run]), [])
+    for (const action of [removeRun, commitAndPush, reviewRun]) await assert.rejects(action(run.id), /trial/i)
+    await assert.rejects(checkRun(run.id, address(), fake('echo')), /trial/i)
+    await assert.rejects(rateRun(run, 4), /trial/i)
+    await assert.rejects(startRun(repo, { tool: run.tool, task, after: run.id }, address(), fake('quick')), /trial/i)
+  }
+  assert.deepEqual(await before(), original)
+})
+
+test('trial requests need a saved agent, a question and read-only mode', async () => {
+  const trial = { repo, tool: 'Claude Code', agent: { scope: 'user', name: 'tutor' }, task: 'Read', trial: true, readOnly: true }
+  for (const change of [{ agent: null }, { readOnly: false }, { trial: false }, { task: ' ' }, { interactive: true }, { draftProfile: true }, { after: 'other' }, { baseRef: 'refs/heads/main' }]) {
+    const response = await post('/runs', { ...trial, ...change })
+    assert.equal(response.status, 400, JSON.stringify(change))
+    assert.match((await response.json()).error, /trial/i)
+  }
+})
 
 put(
   join(home, '.claude', 'agents', 'tutor.md'),
@@ -384,6 +429,15 @@ test('a Codex run gets the instructions ahead of the task, with model and effort
   assert.ok(!args.includes('--agents'))
   assert.equal(run.agent, 'user/coder')
   await assert.rejects(startRun(repo, { tool: 'Claude Code', task: 'x', agent: { scope: 'user', name: 'coder' }, home }, address(), fake('quick')), /no Claude Code version/)
+})
+
+test('a run with an agent starts without a task and works from its instructions', async () => {
+  const claude = await started({ tool: 'Claude Code', task: '', agent: { scope: 'user', name: 'tutor' } })
+  assert.match(said(claude.run), /Task was: Work as tutor\. Do what your instructions describe\.$/m)
+  assert.match(claude.run.branch, /^omni\/work-as-tutor-/)
+  const codex = await started({ tool: 'Codex', task: ' ', agent: { scope: 'user', name: 'coder' } })
+  assert.match(said(codex.run), /Task was: You code\.\n\n## Your task\n\nWork as coder\./)
+  await assert.rejects(startRun(repo, { tool: 'Claude Code', task: '', home }, address(), fake('quick')), /Describe the task/)
 })
 
 test('a Codex agent with minimal effort starts, and Claude Code is still refused minimal', async () => {
@@ -778,6 +832,19 @@ test('an interactive run shows as running, takes typed text and ends finished', 
   assert.ok(done.lines.some((l) => l.text.startsWith('Interactive run:')))
   assert.ok(done.lines.some((l) => l.text.includes('trust this folder')))
   assert.match(await getTerm(run.id).snapshot(), /hi/)
+})
+
+test('an interactive Claude run gets the agent as JSON on its command line, which claude reads without -p', async () => {
+  const out = join(root, 'interactive-args.json')
+  let real: [string, string[]] | undefined
+  // Stands in for claude: writes the arguments it got through the terminal, so quoting is checked end to end.
+  const write = 'require("fs").writeFileSync(process.argv[1], JSON.stringify(process.argv.slice(2)))'
+  const run = await startRun(repo, { tool: 'Claude Code', task: 'x', interactive: true, agent: { scope: 'built-in', name: 'reviewer' }, home }, address(), (r) => ((real = r), [process.execPath, ['-e', write, '--', out, ...r[1]]]))
+  await until(run.id, (r) => r.status === 'finished')
+  const got: string[] = JSON.parse(readFileSync(out, 'utf8'))
+  const agents = (args: string[]) => JSON.parse(args[args.indexOf('--agents') + 1])
+  assert.match(agents(got).reviewer.prompt, /^## Role & Identity/)
+  assert.deepEqual(agents(got), agents(real![1]))
 })
 
 test('interactive refuses an order or readOnly', async () => {

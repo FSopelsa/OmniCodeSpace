@@ -7,6 +7,7 @@ test('each dataset gets a first chart chosen from its field types', () => {
   assert.deepEqual(suggest('activity'), { dataset: 'activity', x: 'hour', y: 'weekday', color: 'minutes', mark: 'rect' })
   assert.deepEqual(suggest('commits'), { dataset: 'commits', x: 'week', y: 'commits', color: 'who', mark: 'bar' })
   assert.deepEqual(suggest('tasks'), { dataset: 'tasks', x: 'at', y: 'cost', color: 'state', mark: 'bar' })
+  assert.deepEqual(suggest('mcp'), { dataset: 'mcp', x: 'day', y: 'calls', color: 'server', mark: 'bar' })
   assert.equal(titleOf(suggest('tokens')), 'Uncached tokens by day and tool')
   assert.equal(titleOf(suggest('activity')), 'Agent-minutes by hour and day')
   assert.equal(titleOf({ ...suggest('commits'), color: '' }), 'Commits by week')

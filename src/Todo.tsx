@@ -1,34 +1,36 @@
 import { useRef, useState, type ReactNode } from 'react'
-import type { ProjectItem, ProjectList } from '../server/project.ts'
-import type { todo } from '../server/todo.ts'
+import type { TodoItem, TodoList, TodoView as List } from '../server/todo.ts'
+import { commentTask, MAX_TEXT, taskText } from './project-tasks.ts'
 import { STATIC, button, post, primary, useJson } from './ui.tsx'
 
-type Todo = Awaited<ReturnType<typeof todo>>
-type List = Omit<Todo, 'share'> & { lists: ProjectList[]; share: Todo['share'] | null }
+// A newline cannot occur in a heading, even in a hand-edited list.
+const NEW_SECTION = '\n'
 
-export function TaskSection({ list, current }: { list: ProjectList; current?: number }) {
-  const [value, setValue] = useState(String(current ?? -1))
-  const headings = list.sections.filter((s) => s.line >= 0)
-  const branches = list.branches?.filter((name) => !headings.some((s) => s.title === `Branch: ${name}`))
+export function TaskSection({ list, current }: { list: TodoList; current?: string }) {
+  const [{ value, create }, setChoice] = useState({ value: current ?? '', create: false })
+  const headings = list.sections.filter((s) => s.title)
+  const targets = list.targets ?? []
+  const missing = value && value !== NEW_SECTION && !headings.some((s) => s.title === value) && !targets.includes(value)
   return <>
-    <select name="section" value={value} onChange={(e) => setValue(e.target.value)} aria-label={current === undefined ? 'Section' : 'Move to section'} className="workspace-input min-w-0 max-w-full">
-      <option value={-1}>General</option>
-      {headings.map((s) => <option key={s.line} value={s.line}>{s.title}</option>)}
-      <option value="new">New section…</option>
-      {!!branches?.length && <optgroup label="Worktrees">{branches.map((name) => <option key={name} value={`Branch: ${name}`}>{name}</option>)}</optgroup>}
+    <select name={create ? 'newSection' : 'section'} value={value} onChange={(e) => setChoice({ value: e.target.value, create: targets.includes(e.target.value) })} aria-label={current === undefined ? 'Section' : 'Move to section'} className="workspace-input min-w-0 max-w-full">
+      <option value="">General</option>
+      {headings.map((s) => <option key={s.title} value={s.title}>{s.title}</option>)}
+      {missing && <option value={value}>{value} (removed)</option>}
+      <option value={NEW_SECTION}>New section…</option>
+      {!!targets.length && <optgroup label="Worktrees">{targets.map((title) => <option key={title} value={title}>{title}</option>)}</optgroup>}
     </select>
-    {value === 'new' && <input name="heading" required maxLength={300} aria-label="Section name" placeholder="Feature or section name" className="workspace-input min-w-0" />}
+    {value === NEW_SECTION && <input name="heading" required maxLength={MAX_TEXT} aria-label="Section name" placeholder="Feature or section name" className="workspace-input min-w-0" />}
   </>
 }
 
 export function taskSection(form: HTMLFormElement) {
   const data = new FormData(form)
-  const value = String(data.get('section') ?? '-1')
-  if (value === 'new') return { newSection: data.get('heading') }
-  return value.startsWith('Branch: ') ? { newSection: value } : { section: Number(value) }
+  if (data.has('heading')) return { newSection: data.get('heading') }
+  if (data.has('newSection')) return { newSection: data.get('newSection') }
+  return { section: data.get('section') }
 }
 
-export function CollectTasks({ source, target, busy, onCollect }: { source: ProjectList; target: ProjectList; busy: boolean; onCollect: (body: object) => void }) {
+export function CollectTasks({ source, target, busy, onCollect }: { source: TodoList; target: TodoList; busy: boolean; onCollect: (body: object) => void }) {
   return <div className="mt-2 text-sm text-ink-2">
     <p>Changes from {source.label}. The original stays untouched.</p>
     <button className={button} disabled={busy || !target.writable} onClick={() => onCollect({ op: 'collect', source: source.ref, sourceRevision: source.revision })}>
@@ -46,9 +48,10 @@ export const Done = ({ count, children }: { count: number; children: ReactNode }
 ) : null
 
 // The list lives in a file in git, so nobody else sees an edit until it's committed and pushed.
-export function Reminder({ list, busy, onShare }: { list: Pick<Todo, 'file' | 'share'>; busy: boolean; onShare: () => void }) {
-  const { changed, unpushed, upstream, ahead, remote, branch } = list.share
-  if (!changed && !unpushed) return null
+export function Reminder({ list, busy, onShare }: { list: Pick<List, 'file' | 'share'>; busy: boolean; onShare: () => void }) {
+  if (!list.share) return null
+  const { changed, unpushed, incoming, upstream, ahead, remote, branch } = list.share
+  if (!changed && !unpushed && !incoming) return null
   const pushes = ahead + (changed ? 1 : 0)
   const where = upstream
     ? `Sharing pushes ${pushes === 1 ? '1 commit' : `${pushes} commits`} on ${branch} to ${upstream}.`
@@ -57,11 +60,14 @@ export function Reminder({ list, busy, onShare }: { list: Pick<Todo, 'file' | 's
       : 'This repo has no remote, so the list stays on this PC. A commit still keeps its history.'
   return (
     <div role="status" className="mt-4 max-w-2xl border-2 border-wait p-3">
-      <p className="font-semibold">{changed ? `Your edits to ${list.file} are only on this PC.` : `${list.file} is committed, but not on ${upstream} yet.`}</p>
-      <p className="text-sm text-ink-2">{where}</p>
-      <button onClick={onShare} disabled={busy} className={`${primary} mt-2`}>
-        {changed ? (upstream ? 'Commit and push' : `Commit ${list.file}`) : 'Push'}
-      </button>
+      {incoming && <p className="font-semibold [overflow-wrap:anywhere]">{list.file} changed on {upstream}. Review incoming changes before sharing.</p>}
+      {(changed || unpushed) && <>
+        <p className="font-semibold">{changed ? `Your edits to ${list.file} are only on this PC.` : `${list.file} is committed, but not on ${upstream} yet.`}</p>
+        <p className="text-sm text-ink-2">{where}</p>
+        <button onClick={onShare} disabled={busy} className={`${primary} mt-2`}>
+          {changed ? (upstream ? 'Commit and push' : `Commit ${list.file}`) : 'Push'}
+        </button>
+      </>}
     </div>
   )
 }
@@ -93,17 +99,18 @@ export function TodoView({ path }: { path: string }) {
   }
 
   if (!list) return <p className="p-5 text-ink-2">{error ?? `Reading ${path}`}</p>
-  const open = list.items.filter((i) => !i.done).length
   const target = list.lists[0]
+  const listed = new Set(target.items.map((item) => taskText(item.text)))
+  const open = target.items.filter((i) => !i.done).length
   // The revision makes the server refuse an edit to a list that changed since it was shown.
-  const change = (l: ProjectList, body: object) => act('/api/todo', { branch: l.ref || undefined, revision: l.revision, ...body })
-  const row = (l: ProjectList, n: number, item: ProjectItem) => (
+  const change = (body: object) => act('/api/todo', { revision: target.revision, ...body })
+  const row = (l: TodoList, n: number, item: TodoItem) => (
     <li key={`${item.line}:${item.text}`} className="flex items-baseline gap-2 border-t border-rule py-1.5">
-      <input id={`todo-${n}-${item.line}`} type="checkbox" checked={item.done} disabled={busy || !l.writable} onChange={() => change(l, { op: 'toggle', line: item.line, expect: item.text })} className="size-4 flex-none accent-ink" />
+      <input id={`todo-${n}-${item.line}`} type="checkbox" checked={item.done} disabled={busy || !l.writable} onChange={() => change({ op: 'toggle', line: item.line })} className="size-4 flex-none accent-ink" />
       <label htmlFor={`todo-${n}-${item.line}`} className={`min-w-0 flex-1 break-words ${item.done ? 'text-ink-2 line-through' : ''}`}>
         {item.position && <span className="mr-1 font-mono text-ink-2 tabular-nums">{item.position}.</span>}{item.text}
       </label>
-      {l.writable && <button onClick={() => change(l, { op: 'remove', line: item.line, expect: item.text })} disabled={busy} aria-label={`Remove ${item.text}`} className={button}>Remove</button>}
+      {l.writable && <button onClick={() => change({ op: 'remove', line: item.line })} disabled={busy} aria-label={`Remove ${item.text}`} className={button}>Remove</button>}
     </li>
   )
 
@@ -111,21 +118,21 @@ export function TodoView({ path }: { path: string }) {
     <section className="min-w-0 p-5 lg:overflow-y-auto">
       <h1 className="text-xl font-semibold">To-do</h1>
       <p className="text-ink-2">
-        {open} open and {list.items.length - open} done in {list.file}{!STATIC && ` on ${target.label}`}.
+        {open} open and {target.items.length - open} done in {list.file}{!STATIC && ` on ${target.label}`}.
       </p>
-      {!STATIC && list.share && <Reminder list={{ file: list.file, share: list.share }} busy={busy} onShare={() => act('/api/todo/share', {})} />}
+      {!STATIC && <Reminder list={list} busy={busy} onShare={() => act('/api/todo/share', {})} />}
       {problem && <p role="alert" className="mt-3 max-w-2xl font-semibold text-stop">{problem}</p>}
 
       {!STATIC && target.writable && <form
         onSubmit={async (e) => {
           e.preventDefault()
-          if (await change(target, { op: 'add', text, ...taskSection(e.currentTarget) })) setText('')
+          if (await change({ op: 'add', text, ...taskSection(e.currentTarget) })) setText('')
         }}
         className="mt-4 flex max-w-2xl flex-wrap gap-2"
       >
         <label htmlFor="new-todo" className="sr-only">New to-do</label>
-        <input id="new-todo" value={text} maxLength={300} placeholder="What needs doing?" onChange={(e) => setText(e.target.value)} className="workspace-input min-w-0 flex-1" />
-        <TaskSection key={target.revision} list={target} />
+        <input id="new-todo" value={text} maxLength={MAX_TEXT} placeholder="What needs doing?" onChange={(e) => setText(e.target.value)} className="workspace-input min-w-0 flex-1" />
+        <TaskSection list={target} />
         <button disabled={busy || !text.trim() || !target.writable} className={primary}>Add</button>
       </form>}
       {!STATIC && !target.writable && <p className="mt-2 max-w-2xl text-sm text-ink-2">Check out {target.label} to edit the shared list.</p>}
@@ -134,14 +141,14 @@ export function TodoView({ path }: { path: string }) {
         <section key={l.ref} aria-label={l.ref ? `Changes on ${l.label}` : 'Shared to-do list'} className="mt-5 max-w-2xl">
           {list.lists.length > 1 && (
             <h2 className="font-semibold [overflow-wrap:anywhere]">
-              {l.ref ? `Branch: ${l.label}` : 'Shared tasks'}
+              {l.heading || 'Shared tasks'}
             </h2>
           )}
-          {!STATIC && l.ref && <CollectTasks source={l} target={target} busy={busy} onCollect={(body) => void change(target, body)} />}
+          {!STATIC && l.ref && <CollectTasks source={l} target={target} busy={busy} onCollect={(body) => void change(body)} />}
           {l.sections.map((s) => {
-            const pending = l.items.filter((item) => item.section === s.line && !item.done)
+            const pending = l.items.filter((item) => item.section === s.title && !item.done)
             return pending.length > 0 && (
-              <div key={s.line} className="mt-3">
+              <div key={s.title} className="mt-3">
                 {s.title && <h3 className="text-sm font-semibold text-ink-2">{s.title}</h3>}
                 <ul>{pending.map((item) => row(l, n, item))}</ul>
               </div>
@@ -158,12 +165,21 @@ export function TodoView({ path }: { path: string }) {
       <p className="max-w-2xl text-sm text-ink-2">TODO and FIXME comments in tracked files, read live from git. To change one, edit its comment.</p>
       {list.code.length === 0 && <p className="mt-2 text-ink-2">None found.</p>}
       <ul className="mt-2 max-w-3xl">
-        {list.code.map((c) => (
-          <li key={`${c.file}:${c.line}`} className="border-t border-rule py-1.5">
-            <span className="block font-mono text-code break-all text-ink-2">{c.file}:{c.line} {c.tag}</span>
-            <span className="break-words">{c.text}</span>
-          </li>
-        ))}
+        {list.code.map((c) => {
+          const task = commentTask(c)
+          const added = listed.has(task)
+          return (
+            <li key={`${c.file}:${c.line}`} className="flex flex-wrap items-center gap-2 border-t border-rule py-1.5">
+              <div className="min-w-0 flex-auto basis-64">
+                <span className="block font-mono text-code break-all text-ink-2">{c.file}:{c.line} {c.tag}</span>
+                <span className="break-words">{c.text}</span>
+              </div>
+              {!STATIC && target.writable && <button className={button} title={task} disabled={busy || added}
+                aria-label={`${added ? 'On list' : 'Add to list'} ${c.file}:${c.line}`}
+                onClick={() => void change({ op: 'add', text: task })}>{added ? 'On list' : 'Add to list'}</button>}
+            </li>
+          )
+        })}
       </ul>
       {list.code.length === 200 && <p className="mt-2 text-sm text-ink-2">Showing the first 200.</p>}
     </section>

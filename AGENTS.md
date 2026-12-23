@@ -54,3 +54,17 @@ To hand a task to an agent on the owner's PC, push a branch named `omni/orders/<
     Omni-Status: open
 
 Use `Omni-To: Codex` for Codex. To ask a read-only question about another of the owner's projects, also add `Omni-Ask: <that project's folder name>`. Commit any code the order needs on the same branch. The owner approves the order on their PC. The result comes back on the same branch as `report.md`, in a commit with `Omni-Status: done`.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for FSopelsa/OmniCodeSpace, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Uses the five default triage labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.

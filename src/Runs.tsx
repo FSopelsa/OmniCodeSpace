@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
+import { useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
+import { OpenObservability } from './Observability.tsx'
 import type { Agent, Where } from '../server/agents.ts'
 import type { Order } from '../server/orders.ts'
 import type { Rating } from '../server/ratings.ts'
@@ -135,8 +136,8 @@ export function StartDialog({ repos, current, order, after, agent, initialTask =
             </div>
           ) : (
             <label className="grid gap-1 font-semibold">
-              Task
-              <textarea required value={task} onChange={(e) => setTask(e.target.value)} rows={5} className="workspace-input min-w-0 font-normal" />
+              Task {picked && <span className="text-sm font-normal text-ink-2">Optional with an agent. Left empty, the agent does what its instructions describe.</span>}
+              <textarea required={!picked} value={task} onChange={(e) => setTask(e.target.value)} rows={5} className="workspace-input min-w-0 font-normal" />
             </label>
           )}
           {!order && (
@@ -189,7 +190,7 @@ export function RunList({ selected, onSelect }: { selected?: string; onSelect: (
               <Lamp state={lampOf(r)} />
               <span className="min-w-0">
                 <b className="block truncate font-semibold">{r.task}</b>
-                <span className="block break-words text-ink-2">{r.tool} in {r.project}, on <span className={code}>{r.branch}</span></span>
+                <span className="block break-words text-ink-2">{r.tool} in {r.project}{r.trial ? ' · Read-only trial' : <>, on <span className={code}>{r.branch}</span></>}</span>
                 <span className="block text-ink-2">{STATUS[r.status]}, started {ago(r.started)}</span>
               </span>
             </button>
@@ -269,18 +270,14 @@ function PanelHandle({ width, onWidth, panel, at }: { width: number; onWidth: (w
   )
 }
 
-export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg' }: { id: string; onClose: () => void; onSent?: () => void; onOpen?: (id: string) => void; width?: number; onWidth?: (w: number) => void; at?: 'lg' | 'xl' }) {
-  const panel = useRef<HTMLElement>(null)
+export function useRunStream(id: string) {
   const [run, setRun] = useState<Run>()
-  const [fixing, setFixing] = useState(false)
   const [lines, setLines] = useState<Line[]>([])
   const [gone, setGone] = useState(false)
-  const [error, setError] = useState('')
-  const [sent, setSent] = useState('')
-  const [reading, setReading] = useState(false)
-  const end = useRef<HTMLLIElement>(null)
 
   useEffect(() => {
+    if (!id) return
+    setGone(false)
     const source = new EventSource(`/api/runs/events?id=${encodeURIComponent(id)}`)
     // The server sends every line again after a reconnect.
     source.onopen = () => setLines([])
@@ -292,6 +289,18 @@ export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg
     source.onerror = () => source.readyState === EventSource.CLOSED && setGone(true)
     return () => source.close()
   }, [id])
+  return { run: run?.id === id ? run : undefined, lines, gone }
+}
+
+export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg' }: { id: string; onClose: () => void; onSent?: () => void; onOpen?: (id: string) => void; width?: number; onWidth?: (w: number) => void; at?: 'lg' | 'xl' }) {
+  const observe = useContext(OpenObservability)
+  const panel = useRef<HTMLElement>(null)
+  const { run, lines, gone } = useRunStream(id)
+  const [fixing, setFixing] = useState(false)
+  const [error, setError] = useState('')
+  const [sent, setSent] = useState('')
+  const [reading, setReading] = useState(false)
+  const end = useRef<HTMLLIElement>(null)
   const over = run && ['finished', 'failed', 'stopped'].includes(run.status)
   useEffect(() => {
     if (over === false && !run?.interactive) end.current?.scrollIntoView({ block: 'nearest' })
@@ -300,8 +309,8 @@ export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg
   useEffect(() => {
     if (over && run?.seen === '') post('/api/runs/seen', { id }).catch(() => {})
   }, [over])
-  const { data: review } = useJson<Review>(over ? `/api/runs/review?id=${encodeURIComponent(id)}` : null)
-  const { data: usage, error: usageError } = useJson<PlanUsage | null>(over ? `/api/runs/usage?id=${encodeURIComponent(id)}` : null)
+  const { data: review } = useJson<Review>(over && !run.trial ? `/api/runs/review?id=${encodeURIComponent(id)}` : null)
+  const { data: usage, error: usageError } = useJson<PlanUsage | null>(over && !run.trial ? `/api/runs/usage?id=${encodeURIComponent(id)}` : null)
   const act = (path: string, body: object) => post(path, { id, ...body }).catch((e) => setError(e.message))
   const send = (r: Run) => post('/api/orders/send', { repo: r.repo, branch: r.branch }).then(() => (setSent('Sent.'), onSent?.()), (e) => setSent(e.message))
 
@@ -319,11 +328,12 @@ export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg
       <p className="mt-2 flex items-center gap-2 font-semibold"><Lamp state={lampOf(run)} /> {STATUS[run.status]}</p>
       <dl className="mt-2 text-sm text-ink-2">
         <dd>{run.tool}{run.model && `, ${run.model}`}, in {run.project}{(run.agent ?? run.template) && `, as ${run.agent ?? run.template}`}</dd>
-        <dd>Branch <span className={code}>{run.branch}</span></dd>
-        <dd className="break-all">Folder {run.worktree}</dd>
+        {run.trial ? <dd>Read-only trial{run.trialTokens != null && ` · ${run.trialTokens.toLocaleString()} tokens`}</dd> : <dd>Branch <span className={code}>{run.branch}</span></dd>}
+        {(run.result || run.investigation) && <dd><button className="underline" onClick={() => observe(run.repo, run.result || run.base)}>Runtime changes · {(run.result || run.base).slice(0, 12)}</button></dd>}
+        <dd className="break-all">Folder {run.trial ? run.repo : run.worktree}</dd>
         <dd>Started {clock(run.started)}{run.ended && `, ended ${clock(run.ended)}`}</dd>
       </dl>
-      {over && (
+      {over && !run.trial && (
         <>
           <section aria-label="Observed plan usage" className="overview-surface mt-3 p-3">
             <h3 className="font-semibold">Observed plan usage</h3>
@@ -361,7 +371,7 @@ export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg
       {error && <p role="alert" className="mt-2 font-semibold text-stop">{error}</p>}
 
       {run.interactive && <RunTerminal run={run} />}
-      <details className="mt-4" open={!over}>
+      <details className="mt-4" open={!over || run.trial}>
         <summary className="cursor-pointer rounded-sm font-semibold">Run log <span className="font-normal text-ink-2">{lines.length || ''}</span></summary>
         <ol className="mt-1 space-y-1 text-sm" aria-live={over ? 'off' : 'polite'}>
           {lines.map((l, i) => <li key={i} className={LINE_STYLE[l.kind]}>{l.text}</li>)}

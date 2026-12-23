@@ -102,7 +102,7 @@ const lampOf = (a: Activity) => (a.kind === 'run' ? runLamp(a.run) : sessionLamp
 
 export function statsOf(agent: Agent, agents: Agent[], runs: RunRow[], ratings: Record<string, Rating>, sessions: AgentChat[]): Stats {
   const key = weightsKeyOf(agent)
-  const mine = runs.filter((r) => agentKey(r) === key)
+  const mine = runs.filter((r) => !r.trial && agentKey(r) === key)
   // The server leaves out app runs' own chats, since their run records already count them.
   const chats = sessions.filter((s) => winner(agents, s.agent, s.repo, s.tool) === agent)
   const ended = { finished: 0, failed: 0, stopped: 0 }

@@ -61,6 +61,14 @@ function call(url: string, headers: Record<string, string> = { host: '127.0.0.1:
   })
 }
 
+test('observability requires a known project and protected writes', async () => {
+  assert.equal((await call('/observability?path=unknown')).status, 404)
+  for (const action of ['map', 'trial', 'investigate', 'automate', 'verify', 'approve']) {
+    assert.equal((await call('/observability/' + action, undefined, 'POST', '{}')).status, 403)
+  }
+  assert.equal((await call('/observability/tool', undefined, 'POST', '{"run":"unknown"}')).status, 404)
+})
+
 test('refuses requests that did not come from this PC', async () => {
   assert.equal((await call('/repos', { host: 'evil.example' })).status, 403)
   assert.equal((await call('/repos', { host: '127.0.0.1.evil.example:5173' })).status, 403)
@@ -89,14 +97,56 @@ test('Projects reads and edits the selected repo through the local write token',
   assert.equal((await call(path)).body.title, 'Shop')
   assert.equal((await send('/project', profile)).status, 409)
 
-  const { body: view } = await call(path)
-  const add = { repo, revision: view.lists[0].revision, section: -1, op: 'add', text: 'Open the shop' }
-  assert.equal((await send('/todo', { ...add, branch: 'refs/heads/elsewhere' })).status, 409)
-  assert.equal((await send('/todo', add)).status, 200)
-  assert.equal((await call('/todo?' + new URLSearchParams({ path: repo }))).body.items[0].text, add.text)
+  assert.ok(!('lists' in initial.body))
+  const url = '/todo?' + new URLSearchParams({ path: repo })
+  const { body: view } = await call(url)
+  assert.ok(!('items' in view || 'exists' in view))
+  const add = { repo, section: '', op: 'add', text: 'Open the shop' }
+  assert.equal((await send('/todo', add)).status, 409)
+  const saved = await send('/todo', { ...add, revision: view.lists[0].revision })
+  assert.equal(saved.status, 200)
+  assert.equal(saved.body.lists[0].items[0].text, add.text)
+  assert.deepEqual((await call(url)).body, saved.body)
 })
 
-test('Projects imports only reviewed profile suggestions into the main checkout', async (t) => {
+test('Data and Map include MCP counters only for the selected project and only on local requests', async (t) => {
+  const repo = join(root, 'mcp-api')
+  const logs = join(home, '.codex', 'sessions', 'mcp-test')
+  t.after(() => {
+    for (const dir of [repo, logs]) rmSync(dir, { recursive: true, force: true })
+  })
+  await git(root, 'init', '-q', '-b', 'main', repo)
+  await git(repo, '-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '--allow-empty', '-qm', 'Initial')
+  mkdirSync(logs, { recursive: true })
+  for (const cwd of [repo, join(root, 'shop')]) {
+    const id = cwd === repo ? 'local' : 'other'
+    const item = { type: 'McpToolCall', id, server: 'docs', tool: 'read', status: 'failed', arguments: 'private-input', error: 'private-output' }
+    writeFileSync(join(logs, id + '.jsonl'), [
+      JSON.stringify({ type: 'session_meta', payload: { cwd, id } }),
+      JSON.stringify({ type: 'event_msg', timestamp: asOf, payload: { type: 'item_completed', item } }),
+      JSON.stringify({ type: 'event_msg', timestamp: '2020-01-01T10:00:00Z', payload: { type: 'item_completed', item: { ...item, id: 'old' } } }),
+    ].join('\n'))
+  }
+  const query = '?' + new URLSearchParams({ path: repo })
+  const files = join(home, '.omni', 'data')
+  mkdirSync(files, { recursive: true })
+  writeFileSync(join(files, 'local.csv'), 'group,n\nsample,7\n')
+  for (const [view, flag, expected] of [['data', 'local', 2], ['repo', 'map', 1]] as const) {
+    const plain = await call('/' + view + query)
+    assert.equal(plain.status, 200)
+    assert.equal(plain.body.mcp, undefined)
+    assert.equal(plain.body.local, undefined)
+    const live = await call('/' + view + query + '&' + flag + '=1')
+    assert.equal(live.status, 200)
+    assert.equal(live.body.mcp.length, expected)
+    assert.equal(live.body.mcp[0].failures, 1)
+    if (view === 'data') assert.equal(live.body.local.files['file:local.csv'].rows.length, 1)
+    else assert.equal(live.body.local, undefined)
+    assert.doesNotMatch(JSON.stringify(live.body), /private-input|private-output/)
+  }
+})
+
+test('Projects imports only reviewed profile suggestions into the master checkout when main is absent', async (t) => {
   const repo = join(root, 'draft-project')
   const worktree = join(root, 'draft-run')
   const main = join(root, 'linked-main')
@@ -104,7 +154,7 @@ test('Projects imports only reviewed profile suggestions into the main checkout'
     for (const path of [main, worktree, repo]) rmSync(path, { recursive: true, force: true })
   })
   const branch = 'omni/profile-draft'
-  await git(root, 'init', '-q', '-b', 'main', repo)
+  await git(root, 'init', '-q', '-b', 'master', repo)
   const todo = join(repo, 'TODO.md')
   writeFileSync(todo, '## Suggested\n- [ ] Old\n')
   await git(repo, 'add', 'TODO.md')
@@ -116,17 +166,19 @@ test('Projects imports only reviewed profile suggestions into the main checkout'
   const run = { id: 'profile-draft', repo, worktree, branch, base, draftProfile: true, task: 'Profile', started: '2026-12-01', status: 'finished', lines: [] }
   writeFileSync(join(dir, run.id + '.json'), JSON.stringify(run))
   const source = join(worktree, 'TODO.md')
-  const original = '- [ ] Outside\n## Suggested\n- [ ] Old\n- [ ] Done here\n- [x] Done there\n- [ ] A\n- [ ] B\n- [ ] A\n'
+  const original = '- [ ] Outside\n## sUgGeStEd\n- [ ] Old\n- [ ] Done here\n- [x] Done there\n- [ ] A\n- [ ] B\n- [ ] A\n'
   writeFileSync(source, original)
-  const before = '# To-do\r\n- [x] Done here\r\n## Suggested\r\n1. [ ] Mine\r\n## Later\r\nNotes\r\n'
+  const before = '# To-do\r\n- [x] Done here\r\n##   SUGGESTED\r\n1. [ ] Mine\r\n## Later\r\nNotes\r\n'
   writeFileSync(todo, before)
   const url = '/project/drafts'
   const read = async () => (await call(url + '?' + new URLSearchParams({ path: repo }))).body
   const [draft] = await read()
   assert.deepEqual(draft.items, [{ line: 5, text: 'A' }, { line: 6, text: 'B' }])
   const shared = (await call('/todo?' + new URLSearchParams({ path: repo }))).body
+  assert.equal(draft.home, 'master')
+  assert.equal(shared.lists[0].label, 'master')
   assert.equal(shared.lists.length, 1)
-  assert.deepEqual(shared.lists[0].branches, [])
+  assert.deepEqual(shared.lists[0].targets, [])
   const body = { repo, ...draft, lines: [6] }
   assert.equal((await call(url, undefined, 'POST', JSON.stringify(body))).status, 403)
   assert.equal((await send(url, { ...body, lines: [0, 6] })).status, 409)
@@ -150,7 +202,7 @@ test('Projects imports only reviewed profile suggestions into the main checkout'
   assert.equal(readonly.share, null)
   assert.equal((await send('/todo/share', { repo })).status, 409)
   assert.equal((await send(url, body)).status, 409)
-  await git(repo, 'worktree', 'add', '-q', main, 'main')
+  await git(repo, 'worktree', 'add', '-q', main, 'master')
   rmSync(join(main, 'TODO.md'))
   assert.deepEqual((await send(url, { repo, ...(await read())[0], lines: [6, 5] })).body, { added: 2 })
   assert.equal(readFileSync(join(main, 'TODO.md'), 'utf8'), '# To-do\n\n## Suggested\n- [ ] A\n- [ ] B\n')

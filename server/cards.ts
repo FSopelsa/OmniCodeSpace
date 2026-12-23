@@ -191,7 +191,7 @@ const ORDER: Record<Card['state'], number> = { 'needs you': 0, working: 1, done:
 // One card per branch: the first run there, plus every run that carried on in its folder. Order runs have their own section.
 export async function cards(runs: Run[]) {
   const groups = new Map<string, Run[]>()
-  for (const r of [...runs].filter((r) => !r.order).sort((a, b) => a.started.localeCompare(b.started))) {
+  for (const r of [...runs].filter((r) => !r.order && !r.trial).sort((a, b) => a.started.localeCompare(b.started))) {
     const key = `${r.repo}|${r.branch}`
     groups.set(key, [...(groups.get(key) ?? []), r])
   }

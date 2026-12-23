@@ -11,17 +11,21 @@ import { schedules } from './schedules.ts'
 import { overlaps } from './overlaps.ts'
 import { allSessions, claudeLimits, codexLimits, lastScan, projectPathOf, sessionsIn, worktreeFor } from './sessions.ts'
 import { readBand } from './band.ts'
+import { readDataFiles } from './data-files.ts'
+import { mcpRows } from './mcp.ts'
+import { mcpTotals, midnight, rangeStart } from '../src/datasets.ts'
 import { cards } from './cards.ts'
-import { answerRun, askRun, checkRun, commitAndPush, getRun, getTerm, listRuns, loadRuns, removeRun, reviewRun, runPlanUsage, runReport, seeRun, startRun, stopRun, watchRun } from './runs.ts'
+import { observability, observe } from './observability/index.ts'
+import { answerRun, askRun, checkRun, commitAndPush, getRun, getTerm, listRuns, loadRuns, removeRun, reviewRun, runPlanUsage, runReport, runtimeTool, seeRun, startRun, stopRun, watchRun } from './runs.ts'
 import { mapActivity, runSessions } from './used.ts'
 import { rateRun, readRatings } from './ratings.ts'
 import { createAgent, deleteAgent, findAgent, installAgent, listAgents, markDefaults, saveAgent, setDefault, type Where } from './agents.ts'
 import { candidates, readBench, refresh, type Bench, type SourceData } from './benchmarks.ts'
 import { defaultWeights, rank, readWeights, saveWeights, type WeightsEntry } from './suggest.ts'
 import { defaults, readJson, setup } from './setup.ts'
-import { draftProfile, draftSuggestions, importSuggestions, editProjectTodo, project, saveProject, shareProject, todoHome, todoLists, writableTodo } from './project.ts'
+import { draftProfile, draftSuggestions, importSuggestions, project, saveProject, shareProject } from './project.ts'
 import { remotes, stack } from './stack.ts'
-import { codeTodos, editTodo, shareState, shareTodo } from './todo.ts'
+import { changeTodo, readTodo, shareTodo } from './todo.ts'
 import { listFlows, readFlow } from './flows.ts'
 
 // Made fresh each time the server starts, and put into the page. Every write needs it.
@@ -156,9 +160,17 @@ function orderBranch(branch: unknown) {
   return branch
 }
 
+async function todoView(repo: string) {
+  await loadRuns([repo])
+  const hide = listRuns().filter((r) => r.repo === repo && r.draftProfile).map((r) => r.branch)
+  return readTodo(repo, { hide })
+}
+
 export async function route(url: URL) {
   const path = url.searchParams.get('path')
   switch (url.pathname) {
+    case '/observability':
+      return observability(await knownRepo(path), url.searchParams)
     case '/repos': {
       const repos = await findRepos(roots())
       // A repo whose config can't be read shows as off, so one broken folder doesn't blank the list.
@@ -171,10 +183,11 @@ export async function route(url: URL) {
       const activity = url.searchParams.has('map')
         ? mapActivity(detail.worktrees, sessions, listRuns().filter((r) => r.repo === repo))
         : undefined
+      const mcp = activity && mcpTotals(mcpRows(sessions, rangeStart(midnight(Date.now()), 30)), 'server')
       return {
         ...detail,
         state: (await readState(repo)).state,
-        sessions, activity,
+        sessions, activity, mcp,
         instructions: await instructions(repo),
       }
     }
@@ -205,8 +218,14 @@ export async function route(url: URL) {
     case '/data': {
       const repo = await knownRepo(path)
       const folders = (await worktrees(repo)).map((w) => w.path).concat(repo)
+      const sessions = sessionsIn(await allSessions(), folders)
       // shortcut: the newest 2,000 commits, read by date range instead when a project's charts need more.
-      return { commits: await history(repo, 2000), sessions: sessionsIn(await allSessions(), folders), tasks: readBand(folders) }
+      const local = url.searchParams.has('local')
+      return {
+        commits: await history(repo, 2000), sessions, tasks: readBand(folders),
+        mcp: local ? mcpRows(sessions) : undefined,
+        local: local ? await readDataFiles() : undefined,
+      }
     }
     case '/plan':
       return { codex: codexLimits(await allSessions()), claude: await claudeLimits() }
@@ -221,22 +240,9 @@ export async function route(url: URL) {
       return { stack: built, remotes: linked }
     }
     case '/project':
-    case '/todo': {
-      const repo = await knownRepo(path)
-      await loadRuns([repo])
-      const drafts = new Set(listRuns().filter((r) => r.repo === repo && r.draftProfile).map((r) => r.branch))
-      const visible = (lists: Awaited<ReturnType<typeof todoLists>>) => {
-        lists[0].branches = lists[0].branches?.filter((name) => !drafts.has(name))
-        return lists.filter((list) => !list.ref.startsWith('refs/heads/') || !drafts.has(list.label))
-      }
-      if (url.pathname === '/project') {
-        const view = await project(repo)
-        return { ...view, lists: visible(view.lists) }
-      }
-      const home = await todoHome(repo)
-      const [lists, code, share] = await Promise.all([todoLists(repo, home), codeTodos(repo), home.path ? shareState(home.path) : null])
-      return { file: 'TODO.md', exists: home.path ? existsSync(join(home.path, 'TODO.md')) : Boolean(lists[0].items.length), items: lists[0].items, lists: visible(lists), code, share }
-    }
+      return project(await knownRepo(path))
+    case '/todo':
+      return todoView(await knownRepo(path))
     case '/project/drafts': {
       const repo = await knownRepo(path)
       await loadRuns([repo])
@@ -294,14 +300,21 @@ export async function route(url: URL) {
 }
 
 async function write(path: string, body: any, req: IncomingMessage) {
-  // An agent's gate hook can only ask, with its own run's key. Everything else needs the page's token.
+  // A run key only permits the push gate and its scoped runtime evidence. Other writes need the page token.
   if (path === '/runs/ask') return { allow: await askRun(body.run, body.key, body.command) }
+  if (path === '/observability/tool') return runtimeTool(body.run, body.key, body.name)
   if (req.headers['x-omni-token'] !== token) throw Object.assign(new Error('Reload the page: the server has restarted since it loaded.'), { status: 403 })
   const self = `http://${req.headers.host}/api`
+  if (path.startsWith('/observability/')) return observe(await knownRepo(body.repo), path.slice('/observability/'.length), body, self)
   switch (path) {
     case '/runs': {
       // Only these fields: the rest of startRun's options are for orders, set on the server.
       const repo = await knownRepo(body.repo)
+      if (body.trial !== undefined || body.readOnly !== undefined) {
+        if (body.trial !== true || body.readOnly !== true || !body.agent || body.interactive || body.after || body.draftProfile || body.baseRef)
+          throw new Error('A trial needs a saved agent and read-only mode without a branch or follow-up.')
+        return startRun(repo, { tool: body.tool, task: body.task, agent: await where(body.agent), trial: true, readOnly: true }, self)
+      }
       // The page names an agent by scope, repo or plugin, and name. Only a listed agent's file is read.
       return startRun(repo, { tool: body.tool, task: body.task, model: body.model, effort: body.effort, baseRef: body.baseRef, agent: body.agent ? await where(body.agent) : undefined, after: body.after, interactive: body.interactive === true, ...(body.draftProfile === true && { draftProfile: true, onEnd: await draftProfile(repo) }) }, self)
     }
@@ -327,12 +340,13 @@ async function write(path: string, body: any, req: IncomingMessage) {
       return shareProject(await knownRepo(body.repo))
     case '/project/drafts':
       return importSuggestions(await knownRepo(body.repo), getRun(body.id), body)
-    case '/todo': {
+    case '/todo':
+    case '/todo/share': {
       const repo = await knownRepo(body.repo)
-      return body.branch !== undefined || body.revision !== undefined ? editProjectTodo(repo, body) : editTodo(await writableTodo(repo), body)
+      if (path === '/todo') await changeTodo(repo, body)
+      else await shareTodo(repo)
+      return todoView(repo)
     }
-    case '/todo/share':
-      return shareTodo(await writableTodo(await knownRepo(body.repo)))
     case '/runs/stop':
       return stopRun(body.id)
     case '/runs/seen':

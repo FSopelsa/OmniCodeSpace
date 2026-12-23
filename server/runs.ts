@@ -12,6 +12,7 @@ import { draftRevision } from './project.ts'
 import { NAME, claudeDefinition, effortsFor, findAgent, withInstructions, type Where } from './agents.ts'
 import { allSessions, claudeLimits, claudeStreamLimits, type Limits } from './sessions.ts'
 import { claudePlanUsage, codexPlanUsage, findUsed, type PlanUsage, type Used } from './used.ts'
+import { resultRevision, type Cost } from './observability/changes.ts'
 
 export type Tool = 'Claude Code' | 'Codex'
 export type Line = { kind: 'say' | 'tool' | 'error' | 'note'; text: string }
@@ -29,6 +30,10 @@ export type Run = {
   model: string
   effort?: string
   used?: Used
+  result?: string
+  cost?: Cost
+  investigation?: string
+  verification?: string
   planUsage?: PlanUsage
   status: 'running' | 'waiting' | 'finished' | 'failed' | 'stopped'
   started: string
@@ -52,6 +57,9 @@ export type Run = {
   refused?: boolean
   // A read-only run that checks a review's findings against the project as it is now.
   check?: boolean
+  // A saved agent answering a read-only question in the checkout, without its own branch or worktree.
+  trial?: true
+  trialTokens?: number
   // True when the agent runs in a terminal you type into, and its output isn't kept in lines.
   interactive?: true
 }
@@ -67,6 +75,7 @@ export type RunReport = Pick<Run, 'task' | 'project' | 'branch' | 'tool' | 'stat
 }
 
 type Live = {
+  runtimeTool?: (name: string) => unknown
   run: Run
   key: string
   // The run's record in the repo's .git/omni/runs, and when it was last written.
@@ -112,7 +121,8 @@ function codexBin() {
 }
 
 // An agent's part of the command: Claude Code takes its definition as a file, and Codex takes the effort as a setting.
-type AgentArgs = { agentFile?: string; agentName?: string; effort?: string }
+// agents is --agents' value: a file for -p runs, the JSON itself for a terminal, since claude reads the file only with -p.
+type AgentArgs = { agents?: string; agentName?: string; effort?: string }
 
 export function command(tool: Tool, model: string, readOnly = false, extra: AgentArgs = {}): [string, string[]] {
   if (readOnly) {
@@ -130,7 +140,7 @@ export function command(tool: Tool, model: string, readOnly = false, extra: Agen
 const GATE_SETTINGS = { hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell|mcp__.*', hooks: [{ type: 'command', command: `node "${GATE}"`, timeout: 600 }] }] } }
 // Committing only touches the run's own branch, and the review needs commits to show.
 const COMMITS = ['Bash(git add:*)', 'Bash(git commit:*)', 'PowerShell(git add:*)', 'PowerShell(git commit:*)']
-const claudeAgentArgs = (model: string, extra: AgentArgs) => [...(extra.agentFile ? ['--agents', extra.agentFile] : []), ...(extra.agentName ? ['--agent', extra.agentName] : []), ...(extra.effort ? ['--effort', extra.effort] : []), ...(model ? ['--model', model] : [])]
+const claudeAgentArgs = (model: string, extra: AgentArgs) => [...(extra.agents ? ['--agents', extra.agents] : []), ...(extra.agentName ? ['--agent', extra.agentName] : []), ...(extra.effort ? ['--effort', extra.effort] : []), ...(model ? ['--model', model] : [])]
 
 // The command for a run in a terminal. The task goes after --, so one that starts with a dash isn't read as a flag.
 export function interactiveCommand(tool: Tool, model: string, task: string, extra: AgentArgs & { settingsFile?: string } = {}): [string, string[]] {
@@ -255,7 +265,7 @@ export async function loadRuns(repos: string[]) {
       if (live.run.status === 'running' || live.run.status === 'waiting') {
         update(live, { status: 'stopped', ask: '' }, { kind: 'note', text: "The server restarted during this run, so its later output isn't shown. Review its branch." })
       }
-      if (live.run.ended && !live.run.used) unknownModel.push(live)
+      if (live.run.ended && !live.run.used && !live.run.trial) unknownModel.push(live)
     }
   }
   // Runs that ended before usage was recorded get it from the session logs, as a run that ends now does.
@@ -280,6 +290,10 @@ const slug = (task: string) => task.toLowerCase().replace(/[^a-z0-9]+/g, '-').re
 
 type StartOptions = {
   tool: string
+  revision?: string
+  budget?: number
+  investigation?: string
+  runtimeTool?: (name: string) => unknown
   task: string
   model?: string
   effort?: string
@@ -299,6 +313,7 @@ type StartOptions = {
   after?: unknown
   // Only reads: a Check of a review runs this way, in the project's own checkout.
   readOnly?: boolean
+  trial?: true
   // Runs the agent in a terminal you type into.
   interactive?: boolean
   draftProfile?: true
@@ -308,7 +323,11 @@ type StartOptions = {
 
 // cmd replaces the tool's command, for tests. A function gets the real command and returns the one to run.
 export async function startRun(repo: string, opts: StartOptions, api: string, cmd?: [string, string[]] | ((real: [string, string[]]) => [string, string[]])) {
-  const { tool, task, order, agent } = opts
+  const { tool, order, agent } = opts
+  if (opts.trial && (!agent || !opts.readOnly || typeof opts.task !== 'string' || !opts.task.trim() || order || opts.interactive || opts.after || opts.branch || opts.baseRef || opts.draftProfile))
+    throw new Error('A trial needs a saved agent and a read-only question without a branch or follow-up.')
+  // An agent's instructions can be the whole job, so a run with an agent may leave the task out. The name starts the branch name too.
+  const task = (opts.task?.trim() || !agent) ? opts.task : `Work as ${agent.name}. Do what your instructions describe.`
   if (tool !== 'Claude Code' && tool !== 'Codex') throw new Error('Pick Claude Code or Codex.')
   if (agent?.scope === 'project' && agent.repo !== repo) throw new Error('That agent belongs to another project.')
   const version = agent && (await findAgent(agent, opts.home))[tool === 'Codex' ? 'codex' : 'claude']
@@ -319,10 +338,10 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
   if (version && !version.readable) throw new Error(`${version.file} couldn't be read, so this agent can't run.`)
   // Codex has no --agent, so it gets the instructions ahead of the task, and the model and effort the agent names. Claude Code gets the agent as a file.
   const asCodex = tool === 'Codex' && version
-  const model = opts.model || (asCodex ? version.model : '')
+  const model = opts.model || (asCodex || opts.trial ? version?.model ?? '' : '')
   const effort = opts.effort || version?.effort || ''
   const researcher = agent?.scope === 'built-in' && agent.name === 'researcher'
-  const input = (asCodex || researcher) && task ? withInstructions(version!.instructions, task) : task
+  const input = (asCodex || researcher || opts.trial) && task ? withInstructions(version!.instructions, task) : task
   if (!task?.trim() || input.length > 20_000) throw new Error(`Describe the task, in under 20,000 characters${asCodex ? ' with the instructions of the agent' : ''}.`)
   // A model name goes on the command line, so it can't look like a flag.
   if (!/^[\w.:/-]*$/.test(model) || model.startsWith('-')) throw new Error('That model name has characters a model name never has.')
@@ -346,25 +365,33 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
   do id = randomBytes(3).toString('hex')
   while (runs.has(id) || existsSync(join(runsDir(repo), `${id}.json`)))
   // A plugin agent is already known to Claude Code by its prefixed name. Any other is passed in a file, which covers one a fresh worktree doesn't have yet.
-  const extra: AgentArgs = { effort: tool === 'Codex' || opts.effort ? effort : '' }
+  const extra: AgentArgs = { effort: tool === 'Codex' || opts.effort || opts.trial ? effort : '' }
   const notes: Line[] = []
-  if (agent && version && tool === 'Claude Code' && !researcher) {
+  if (agent && version && tool === 'Claude Code' && !researcher && !opts.trial) {
     if (agent.scope === 'plugin') extra.agentName = `${agent.plugin}:${agent.name}`
     else {
       const { def, leftOut } = await claudeDefinition(version)
       if (opts.effort) def.effort = effort
       extra.agentName = agent.name
-      extra.agentFile = join(runsDir(repo), `${id}-agent.json`)
-      mkdirSync(dirname(extra.agentFile), { recursive: true })
-      writeFileSync(extra.agentFile, JSON.stringify({ [agent.name]: def }))
+      const agents = JSON.stringify({ [agent.name]: def })
+      // shortcut: Windows caps a command line at 32,767 chars, so a very long agent fails an interactive run; a --plugin-dir could carry it then.
+      if (opts.interactive) extra.agents = agents
+      else {
+        extra.agents = join(runsDir(repo), `${id}-agent.json`)
+        mkdirSync(dirname(extra.agents), { recursive: true })
+        writeFileSync(extra.agents, agents)
+      }
       if (leftOut.length) notes.push({ kind: 'note', text: `Left out of this run, so it can differ from a chat: ${leftOut.join(', ')}. The run keeps its own permission mode and push gate.` })
     }
   }
 
   let base, branch, worktree
-  if (opts.after) {
-    const { run: prev } = find(opts.after)
+  if (opts.trial) {
+    base = branch = worktree = ''
+  } else if (opts.after) {
+    const { run: prev } = worktreeRun(opts.after)
     if (prev.repo !== repo) throw new Error('That run is in another project.')
+    if (prev.investigation) throw new Error('Use Observability to prepare and verify an isolated candidate.')
     // An order run's work goes back with its report, and a follow-up without the order would leave work unreported.
     if (prev.order) throw new Error('That run carries out an order. Send it back instead.')
     // A read-only run works in the project's checkout, so the earlier run's folder only has to exist for one that edits.
@@ -387,12 +414,12 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
     // Fast-forward only: picks up what was pushed since, and fails rather than drop a local commit.
     await git(worktree, ...NO_HOOKS, 'merge', '--ff-only', '-q', base)
   } else {
-    base = opts.baseRef ? baseRefCommit : await git(repo, 'rev-parse', '--verify', 'HEAD').catch(() => '')
+    base = opts.revision ?? (opts.baseRef ? baseRefCommit : await git(repo, 'rev-parse', '--verify', 'HEAD').catch(() => ''))
     if (!base) throw new Error(opts.baseRef ? 'That branch is not in this project.' : 'This repo has no commits yet, so there is nothing to branch from.')
     const name = `${slug(task)}-${id}`
     branch = `omni/${name}`
     worktree = `${repo}.worktrees/${name}`
-    await git(repo, 'worktree', 'add', '-b', branch, worktree, base)
+    await git(repo, ...(opts.revision ? NO_HOOKS : []), 'worktree', 'add', '-b', branch, worktree, base)
   }
 
   // claude -p uses an API key over your subscription whenever one is set.
@@ -401,21 +428,27 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
   const claudeBefore = trackClaudePlan ? await claudeLimits(opts.home) : null
   const claudeReadings: Limits[] = []
   const bills: Line[] = tool === 'Claude Code' ? [{ kind: 'note', text: apiKey ? 'Bills your API key, because ANTHROPIC_API_KEY is set.' : 'Uses your Claude Code login.' }] : []
-  const run: Run = { id, tool, repo, project: basename(repo), branch, worktree, base, task, model, effort, status: 'running', started: new Date().toISOString(), ended: '', ask: '', lines: [...notes, ...bills, ...(opts.interactive ? INTERACTIVE_NOTES : [])], order, seen: '', ...(opts.after ? { after: String(opts.after) } : {}), ...(opts.readOnly ? { check: true } : {}), ...(opts.interactive ? { interactive: true as const } : {}), agent: agent && (agent.scope === 'plugin' ? `plugin/${agent.plugin}:${agent.name}` : `${agent.scope}/${agent.name}`) }
+  const run: Run = { id, tool, repo, project: basename(repo), branch, worktree, base, task, model, effort, status: 'running', started: new Date().toISOString(), ended: '', ask: '', lines: [...notes, ...bills, ...(opts.interactive ? INTERACTIVE_NOTES : [])], order, seen: '', ...(opts.after ? { after: String(opts.after) } : {}), ...(opts.interactive ? { interactive: true as const } : {}), agent: agent && (agent.scope === 'plugin' ? `plugin/${agent.plugin}:${agent.name}` : `${agent.scope}/${agent.name}`) }
+  if (opts.trial) run.trial = true
+  else if (opts.readOnly) run.check = true
   if (opts.draftProfile) run.draftProfile = true
+  if (opts.investigation) run.investigation = opts.investigation
   const live: Live = { run, key: randomBytes(16).toString('hex'), file: join(runsDir(repo), `${id}.json`), saved: 0, quietSince: Date.now(), warned: false, listeners: new Set() }
   runs.set(id, live)
+  live.runtimeTool = opts.runtimeTool
   save(live)
 
   // The agent gets a key that can only ask for approval. Approving needs the page's token, which it isn't given,
   // though any program on this PC can read it from the page, so an agent allowed to run curl could approve itself.
-  const env = { ...process.env, ...(process.env.OMNI_PROXY && { ANTHROPIC_BASE_URL: process.env.OMNI_PROXY }), OMNI_API: api, OMNI_RUN: id, OMNI_ASK_KEY: live.key }
+  const env: NodeJS.ProcessEnv = { ...process.env, ...(process.env.OMNI_PROXY && { ANTHROPIC_BASE_URL: process.env.OMNI_PROXY }), OMNI_API: api, OMNI_RUN: id, OMNI_ASK_KEY: live.key }
+  for (const name of Object.keys(env)) if (/^OMNI_GRAFANA_/i.test(name)) delete env[name]
 
   async function finish(code: number | null, stderr: string) {
     live.answer?.(false)
     const status = live.stopping ? 'stopped' : code === 0 ? 'finished' : 'failed'
     const tail: Line[] = status === 'failed' && stderr.trim() ? [{ kind: 'error', text: short(stderr, 1500) }] : []
     const ended = new Date().toISOString()
+    if (!run.check && !run.order && !run.trial) live.run.result = await resultRevision(run.worktree).catch(() => undefined)
     const claudeAfter = trackClaudePlan ? await claudeLimits(opts.home) : null
     const planUsage = trackClaudePlan && claudePlanUsage({ started: run.started, ended }, claudeBefore, claudeAfter, claudeReadings)
     try {
@@ -428,6 +461,7 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
     const outcome = parseOutcome(said)
     const refused = live.run.lines.some((l) => l.text.startsWith('Refused by your Claude Code permission rules'))
     update(live, { status, ended, ask: '', ...(planUsage && { planUsage }), ...(outcome.length && { outcome }), ...(refused && { refused }) }, ...tail)
+    if (run.trial) return
     void allSessions(opts.home)
       .then((sessions) => {
         if (runs.get(run.id) === live) update(live, { used: findUsed(run, sessions) })
@@ -460,8 +494,16 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
   }
 
   const real = command(tool, model, Boolean(order?.ask || opts.readOnly || researcher), extra)
+  if (opts.trial) {
+    // Only the saved instructions reach the prompt. Never load an agent's hooks or permission mode.
+    if (tool === 'Codex') real[1].splice(1, 0, '--ephemeral', '--ignore-user-config', '--ignore-rules')
+    else real[1].push('--no-session-persistence')
+  }
+  if (tool === 'Claude Code' && opts.investigation && !opts.readOnly)
+    real[1].push('--restricted', '--strict-mcp-config', '--tools', 'Read,Grep,Glob,Edit,Write')
+  if (tool === 'Claude Code' && opts.budget) real[1].push('--max-budget-usd', String(opts.budget))
   const [bin, args] = typeof cmd === 'function' ? cmd(real) : (cmd ?? real)
-  const child = spawn(bin, args, { cwd: opts.cwd ?? worktree, env, windowsHide: true, detached: process.platform !== 'win32' })
+  const child = spawn(bin, args, { cwd: opts.trial ? repo : opts.cwd ?? worktree, env, windowsHide: true, detached: process.platform !== 'win32' })
   live.child = child
   // If the tool never started, writing the task fails too, and the error event already reports why.
   child.stdin.on('error', () => {})
@@ -472,6 +514,18 @@ export async function startRun(repo: string, opts: StartOptions, api: string, cm
     if (trackClaudePlan && line.includes('"rate_limit_event"')) {
       const reading = claudeStreamLimits(line, new Date(live.quietSince).toISOString())
       if (reading) claudeReadings.push(reading)
+    }
+    if (run.trial || (tool === 'Claude Code' && line.includes('"total_cost_usd"'))) {
+      try {
+        const event = JSON.parse(line)
+        if (run.trial && event.type === (tool === 'Codex' ? 'turn.completed' : 'result')) {
+          const u = event.usage
+          const values = [u?.input_tokens, u?.output_tokens, u?.cache_read_input_tokens ?? 0, u?.cache_creation_input_tokens ?? 0]
+          if (values.every((n) => Number.isSafeInteger(n) && n >= 0)) run.trialTokens = values.reduce((a, b) => a + b, 0)
+        }
+        if (event.type === 'result' && Number.isFinite(event.total_cost_usd) && event.total_cost_usd >= 0)
+          live.run.cost = { usd: event.total_cost_usd, kind: 'estimated' }
+      } catch {}
     }
     update(live, {}, ...describe(tool, line))
   })
@@ -502,8 +556,25 @@ function find(id: unknown) {
   return live
 }
 
+function worktreeRun(id: unknown) {
+  const live = find(id)
+  if (live.run.trial) throw new Error('A read-only trial has no worktree.')
+  return live
+}
+
 export const listRuns = () => [...runs.values()].map(({ run }) => ({ ...run, lines: [] })).sort((a, b) => b.started.localeCompare(a.started))
 export const getRun = (id: unknown) => find(id).run
+export function runtimeTool(id: unknown, key: unknown, name: string) {
+  const live = find(id)
+  if (!live.runtimeTool || !active(live.run) || key !== live.key || !key) throw Object.assign(new Error('Runtime tool access denied.'), { status: 403 })
+  return live.runtimeTool(name)
+}
+
+export function recordVerification(id: string, verification: string) {
+  const live = find(id)
+  update(live, { verification })
+  save(live)
+}
 
 export async function runPlanUsage(id: unknown) {
   const live = find(id)
@@ -606,7 +677,8 @@ async function untracked(worktree: string) {
 
 // Your click on Commit and push is the approval, so the push gate isn't asked. The commit leaves review.md out, as the fix task does.
 export async function commitAndPush(id: unknown) {
-  const { run } = find(id)
+  const { run } = worktreeRun(id)
+  if (run.investigation) throw new Error('Review the verified candidate in Observability and merge manually.')
   if (run.order) throw new Error('That run carries out an order. Send it back instead.')
   if (await working(run.repo, run.worktree)) throw new Error('A run is still working in this folder. Stop it first.')
   if (!existsSync(run.worktree)) throw new Error("That run's folder has been removed.")
@@ -614,12 +686,18 @@ export async function commitAndPush(id: unknown) {
   const worker = [...runs.values()].map((l) => l.run).filter((r) => r.worktree === run.worktree && !r.check && !r.order).sort((a, b) => b.started.localeCompare(a.started))[0] ?? run
   const line = worker.task.split('\n').find((l) => l.trim())?.trim().slice(0, 200) ?? 'Work from OmniCodeSpace'
   const as = worker.agent ? ` as ${worker.agent.replace(/^[^/]+\//, '')}` : ''
+  const unchanged = worker.result?.startsWith('tree-') && worker.result === await resultRevision(worker.worktree).catch(() => '')
   // No hooks: a branch can track its own hooks folder, and an agent wrote this branch.
   await git(run.worktree, ...NO_HOOKS, 'add', '-A', '--', '.', ':!review.md')
   // Unstages a review.md the agent or you staged earlier, and keeps the file itself.
   await git(run.worktree, 'reset', '-q', '--', 'review.md')
   const committed = Boolean(await git(run.worktree, 'diff', '--cached', '--name-only'))
   if (committed) await git(run.worktree, ...NO_HOOKS, 'commit', '-q', '-m', line, '-m', `Agent: ${worker.tool}${as}, committed from OmniCodeSpace\nWhy: ${line}`)
+  if (committed && unchanged && !(await git(worker.worktree, 'status', '--porcelain'))) {
+    const live = find(worker.id)
+    update(live, { result: await rev(worker.worktree, 'HEAD') })
+    save(live)
+  }
   const saved = committed ? 'Committed. ' : ''
   if (!(await git(run.repo, 'remote'))) return { committed, pushed: false, note: `${saved}This repo has no remote yet. Add one, then push it once yourself: git push -u origin ${run.branch}` }
   try {
@@ -646,7 +724,7 @@ const CHECK_ROOM = 16_000
 
 // A read-only run in the project's own checkout that reports, finding by finding, whether each one is fixed there now.
 export async function checkRun(id: unknown, api: string, cmd?: Parameters<typeof startRun>[3]) {
-  const { run } = find(id)
+  const { run } = worktreeRun(id)
   if (active(run)) throw new Error('That run is still working.')
   const review = await findings(run)
   if (!review) throw new Error('That run has no review.md to check.')
@@ -656,7 +734,7 @@ export async function checkRun(id: unknown, api: string, cmd?: Parameters<typeof
 }
 
 export async function reviewRun(id: unknown) {
-  const { run } = find(id)
+  const { run } = worktreeRun(id)
   const [commits, status, [tracked, added], merge, report] = await Promise.all([
     git(run.repo, 'log', '--format=%h %s', `${run.base}..${run.branch}`),
     git(run.worktree, 'status', '--short').catch(() => ''),
@@ -673,8 +751,11 @@ export async function runReport(id: unknown): Promise<RunReport> {
   const run = getRun(id)
   if (active(run)) throw new Error('The run is still in progress.')
   const { task, project, branch, tool, status, started, ended, outcome, seen, worktree } = run
-  const review = !run.after && !run.order ? await findings(run, MAX_DIFF + 1) : ''
-  const markdown = review || run.lines.findLast((line) => line.kind === 'say' && line.text?.trim())?.text || ''
+  const review = !run.after && !run.order && !run.trial ? await findings(run, MAX_DIFF + 1) : ''
+  const summary = review || run.lines.findLast((line) => line.kind === 'say' && line.text?.trim())?.text || ''
+  const stale = run.verification && run.result && await resultRevision(worktree).catch(() => '') !== run.result
+  const verification = stale ? 'The worktree changed or is unavailable. Verification expired.' : run.verification
+  const markdown = run.investigation ? `## Runtime verification\n\n${verification || 'Unverified. Treat agent findings as proposals.'}\n\n${summary}` : summary
   const errors = [...new Set(run.lines.filter((line) => line.kind === 'error').map((line) => line.text).filter(Boolean))]
   return {
     task, project, branch, tool, status, started, ended, outcome, seen, worktree,
@@ -709,7 +790,7 @@ async function discardDraft(run: Run, revision: unknown) {
 
 // Normal removal keeps the branch and refuses uncommitted work.
 export async function removeRun(id: unknown, reviewedDraft?: unknown) {
-  const live = find(id)
+  const live = worktreeRun(id)
   const { run } = live
   // Order runs on the same branch share a folder.
   if (await working(run.repo, run.worktree)) throw new Error('A run is still working in this folder. Stop it first.')

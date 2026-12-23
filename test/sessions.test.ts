@@ -6,11 +6,46 @@ import { after, test } from 'node:test'
 import { allSessions, applyEvent, claudeLimits, codexLimits, editedFiles, lastScan, projectOf, readClaude, readCodex, readEvents, sessionsIn, worktreeFor, type Session } from '../server/sessions.ts'
 import type { Event } from '../server/event.ts'
 import { git } from '../server/git.ts'
+import { mcpRows } from '../server/mcp.ts'
+import { mcpTotals, midnight } from '../src/datasets.ts'
 
 const home = mkdtempSync(join(tmpdir(), 'omni-home-'))
 after(() => rmSync(home, { recursive: true, force: true }))
 
 const jsonl = (rows: unknown[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n'
+
+test('MCP usage counts completed calls once by day, without arguments or results', async () => {
+  const timestamp = '2026-11-02T10:00:00Z'
+  const day = midnight(Date.parse(timestamp))
+  const claude = join(home, 'mcp-claude.jsonl')
+  const codex = join(home, 'mcp-codex.jsonl')
+  const call = { type: 'tool_use', id: 'a', name: 'mcp__docs__read', input: { secret: true } }
+  const result = { type: 'tool_result', tool_use_id: 'a', is_error: true, content: 'private' }
+  writeFileSync(claude, jsonl([
+    { type: 'assistant', timestamp, message: { content: [call, { ...call, id: 'b' }, { ...call, id: 'c', name: 'Read' }] } },
+    { type: 'user', timestamp: '2026-11-02T10:00:02Z', message: { content: [result, result, { ...result, tool_use_id: 'c' }] } },
+  ]))
+  const item = { type: 'McpToolCall', id: 'x', server: 'docs', tool: 'read', status: 'completed', duration: { secs: 1, nanos: 250000000 } }
+  const event = (fields: object) => ({ type: 'event_msg', timestamp, payload: { type: 'item_completed', item: { ...item, ...fields } } })
+  writeFileSync(codex, jsonl([
+    event({}), event({}), event({ id: 'y', result: { isError: true, content: 'private' } }),
+    event({ id: 'z', status: 'failed', duration: null, error: 'private' }),
+    event({ id: 'pending', status: 'in_progress' }), event({ id: 'bad', server: null }),
+    { ...event({ id: 'old', tool: 'search' }), timestamp: '2026-10-01T10:00:00Z' },
+  ]))
+  const sessions = [await readClaude(claude), await readCodex(codex)]
+  const rows = mcpRows(sessions, day)
+  assert.deepEqual(rows, [
+    { day, client: 'Claude Code', server: 'docs', tool: 'read', calls: 1, failures: 1, ms: 2000, timed: 1 },
+    { day, client: 'Codex', server: 'docs', tool: 'read', calls: 3, failures: 2, ms: 2500, timed: 2 },
+  ])
+  assert.equal(mcpRows(sessions).length, 3)
+  assert.equal(mcpRows([sessions[0]]).length, 1)
+  assert.deepEqual(mcpTotals(rows, 'server'), [{ server: 'docs', tool: '', calls: 4, failures: 3, ms: 4500, timed: 3 }])
+  assert.equal(mcpTotals(mcpRows(sessions), 'tool').length, 2)
+  writeFileSync(claude, '')
+  assert.deepEqual(mcpRows([await readClaude(claude)]), [])
+})
 const reply = (id: string, timestamp: string) => ({
   type: 'assistant', sessionId: 'claude-1', cwd: 'C:\\Work\\Shop', gitBranch: 'impl/auth', timestamp,
   message: { id, model: 'claude-test', usage: { input_tokens: 10, cache_creation_input_tokens: 5, cache_read_input_tokens: 100, output_tokens: 20 } },

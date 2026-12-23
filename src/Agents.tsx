@@ -4,6 +4,7 @@ import type { Rating } from '../server/ratings.ts'
 import type { Run, Tool } from '../server/runs.ts'
 import { SCOPE, TOOLS, checksFor, fullName, keyOf, pluginWarning, standaloneTools, statsOf, toolOf, versionOf, whereOf, type Activity, type AgentChat, type Stats } from './agents.ts'
 import { Reports } from './Reports.tsx'
+import { useRunStream } from './Runs.tsx'
 import { codingAgents, codingRanking } from './coding-agents.ts'
 import { Suggestions } from './Suggestions.tsx'
 import { LAMP_LABEL, Lamp, ago, button, count, modelName, post, primary, sessionName, useJson } from './ui.tsx'
@@ -255,6 +256,60 @@ function HowItWent({ stats, onOpenRun, onOpenChat }: { stats: Stats; onOpenRun: 
   )
 }
 
+function Trial({ agent, repos, dirty, onOpenRun }: { agent: Agent; repos: Repo[]; dirty: boolean; onOpenRun: (id: string) => void }) {
+  const tools = standaloneTools(agent)
+  const [tool, setTool] = useState(tools[0])
+  const [repo, setRepo] = useState(agent.repo ?? (repos.length === 1 ? repos[0].path : ''))
+  const [question, setQuestion] = useState('')
+  const [id, setId] = useState('')
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
+  const { run, lines, gone } = useRunStream(id)
+  const busy = sending || Boolean(id && !gone && !run?.ended)
+  return <section id="agent-trial" aria-label="Read-only trial" className="overview-surface grid gap-3 p-4 text-sm">
+    <p>Ask one question using the saved instructions. The agent can read the checkout. Normal model usage applies.</p>
+    <form className="grid gap-3" onSubmit={async (event) => {
+      event.preventDefault()
+      if (busy || dirty || !repo || !question.trim()) return
+      setSending(true)
+      setError('')
+      try {
+        const answer = await post<Run>('/api/runs', { agent: whereOf(agent), repo, task: question, tool, trial: true, readOnly: true })
+        setId(answer.id)
+      } catch (e) { setError((e as Error).message) }
+      finally { setSending(false) }
+    }}>
+      <div className="flex flex-wrap gap-3">
+        <label className="grid min-w-0 gap-1 font-medium">Trial project
+          <select className={input} value={repo} disabled={busy || agent.scope === 'project'} onChange={(e) => setRepo(e.target.value)}>
+            <option value="">Pick a project</option>
+            {repos.map((r) => <option key={r.path} value={r.path}>{r.name}</option>)}
+          </select>
+        </label>
+        {tools.length > 1 && <label className="grid gap-1 font-medium">Trial tool
+          <select className={input} disabled={busy} value={tool} onChange={(e) => setTool(e.target.value as Tool)}>
+            {tools.map((t) => <option key={t}>{t}</option>)}
+          </select>
+        </label>}
+      </div>
+      <label className="grid gap-1 font-medium">Question
+        <textarea className={input} rows={3} value={question} disabled={busy} onChange={(e) => setQuestion(e.target.value)} />
+      </label>
+      <button className={`${primary} justify-self-start`} disabled={dirty || busy || !repo || !question.trim()}>{dirty ? 'Save first to try your changes' : busy ? 'Asking…' : 'Ask ' + tool}</button>
+    </form>
+    {(error || gone) && <p role="alert" className="text-stop">{error || 'Trial unavailable. Open Runs to check its status.'}</p>}
+    {run && <>
+      <div aria-live="polite" className="grid gap-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
+        {lines.map((l, i) => (l.kind === 'say' || l.kind === 'error') && <p key={i} className={l.kind === 'error' ? 'text-stop' : ''}>{l.text}</p>)}
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <span role="status">{run.status}{run.ended && (run.trialTokens == null ? ' · Tokens unavailable' : ` · ${count(run.trialTokens)} tokens`)}</span>
+        <button className="underline" onClick={() => onOpenRun(run.id)}>Open full run</button>
+      </div>
+    </>}
+  </section>
+}
+
 function Detail({ agent, agents, repos, models, mark, hasEdits, notice, stats, onChange, onStart, onClone, onInstalled, onOpenRun, onOpenChat }: {
   agent: Agent
   agents: Agent[]
@@ -278,6 +333,8 @@ function Detail({ agent, agents, repos, models, mark, hasEdits, notice, stats, o
   const missing = TOOLS.filter((t) => !versionOf(agent, t))
   const source = agent.claude ?? agent.codex
   const canStart = standaloneTools(agent).length > 0
+  const [trying, setTrying] = useState(false)
+  const dirty = TOOLS.some(hasEdits)
   const launchHint = agent.claude?.launchHint ?? agent.codex?.launchHint
   const [project, setProject] = useState('')
   const defaultIn = agent.defaultIn ?? []
@@ -304,11 +361,13 @@ function Detail({ agent, agents, repos, models, mark, hasEdits, notice, stats, o
       {notice && <p role="status" className="border-2 border-ink p-3 font-semibold">{notice}</p>}
       <div className="flex flex-wrap gap-2">
         {canStart && <button onClick={() => onStart(whereOf(agent))} className={primary}>Start a run</button>}
+        {canStart && <button className={button} aria-expanded={trying} disabled={dirty && !trying} onClick={() => setTrying(!trying)}>{trying ? 'Close trial' : dirty ? 'Save first to try your changes' : 'Try it'}</button>}
         {agent.scope === 'plugin' && <button onClick={() => onClone(agent)} className={button}>Clone</button>}
         {!builtIn && agent.claude && !agent.claude.launchHint && (agent.scope === 'project' ? !defaultIn.length : !defaultIn.includes('')) && (
           <button onClick={() => makeDefault(true)} className={button}>{agent.scope === 'project' ? 'Set as default in this project' : 'Set as default'}</button>
         )}
       </div>
+      {canStart && trying && <Trial agent={agent} repos={repos} dirty={dirty} onOpenRun={onOpenRun} />}
       {!canStart && launchHint && <p className="text-sm text-ink-2">{launchHint}</p>}
       {!builtIn && agent.claude && !agent.claude.launchHint && agent.scope !== 'project' && (
         <div className="flex flex-wrap items-center gap-2">
@@ -501,7 +560,7 @@ function CodingRanking() {
   )
 }
 
-export function AgentsView({ repos, onStart, waiting, onOpenRun, onOpenChat }: { repos: Repo[]; onStart: (agent: Where) => void; waiting: number; onOpenRun: (id: string) => void; onOpenChat: (log: string) => void }) {
+export function AgentsView({ repos, onStart, waiting, onOpenRun, onOpenChat, report }: { repos: Repo[]; onStart: (agent: Where) => void; waiting: number; onOpenRun: (id: string) => void; onOpenChat: (log: string) => void; report?: string }) {
   const [version, setVersion] = useState(0)
   const { data, error } = useJson<Agent[]>(`/api/agents?v=${version}`)
   const { data: models } = useJson<Models>('/api/models')
@@ -509,19 +568,26 @@ export function AgentsView({ repos, onStart, waiting, onOpenRun, onOpenChat }: {
   const { data: runs } = useJson<Run[]>('/api/runs', 15_000)
   const { data: ratings } = useJson<Record<string, Rating>>('/api/ratings', 15_000)
   const [filter, setFilter] = useState('')
-  const [selected, setSelected] = useState('')
+  const [selected, setSelected] = useState(report ? 'reports' : '')
   const [from, setFrom] = useState<Agent>()
   const [notice, setNotice] = useState('')
-  const dirty = useRef(new Set<string>())
+  const [dirty, setDirty] = useState(new Set<string>())
   // Keeps the old list on screen while the one after a change loads.
   const last = useRef<Agent[]>(undefined)
   if (data) last.current = data
   const agents = last.current
 
-  const mark: Mark = (key, on) => void (on ? dirty.current.add(key) : dirty.current.delete(key))
+  const mark: Mark = (key, on) => setDirty((before) => {
+    if (before.has(key) === on) return before
+    const next = new Set(before)
+    if (on) next.add(key)
+    else next.delete(key)
+    return next
+  })
   const go = (next: string, clone?: Agent) => {
-    if (dirty.current.size && !confirm('You have edits that are not saved. Leave without saving them?')) return
-    dirty.current.clear()
+    if (next === selected && (next !== 'new' || clone === from)) return
+    if (dirty.size && !confirm('You have edits that are not saved. Leave without saving them?')) return
+    setDirty(new Set())
     setNotice('')
     setFrom(clone)
     setSelected(next)
@@ -583,20 +649,20 @@ export function AgentsView({ repos, onStart, waiting, onOpenRun, onOpenChat }: {
       </nav>
       <section className="min-w-0 p-5 lg:overflow-y-auto">
         {selected === 'reports' ? (
-          <Reports />
+          <Reports initial={report} />
         ) : selected === 'coding-ranking' ? (
           <CodingRanking />
         ) : selected === 'new' ? (
           <NewAgent key={from ? keyOf(from) : 'blank'} repos={repos} agents={agents} models={models ?? { 'Claude Code': [], Codex: [] }} from={from} mark={mark}
             onCreated={(made, message) => {
-              dirty.current.clear()
+              setDirty(new Set())
               setVersion((v) => v + 1)
               setFrom(undefined)
               setSelected(keyOf(made))
               setNotice(message)
             }} />
         ) : current ? (
-          <Detail key={keyOf(current)} agent={current} agents={agents} repos={repos} models={models ?? { 'Claude Code': [], Codex: [] }} mark={mark} hasEdits={(tool) => dirty.current.has(tool)} notice={notice} stats={stats(current)} onChange={changed} onStart={onStart} onOpenRun={onOpenRun} onOpenChat={onOpenChat}
+          <Detail key={keyOf(current)} agent={current} agents={agents} repos={repos} models={models ?? { 'Claude Code': [], Codex: [] }} mark={mark} hasEdits={(tool) => dirty.has(tool)} notice={notice} stats={stats(current)} onChange={changed} onStart={onStart} onOpenRun={onOpenRun} onOpenChat={onOpenChat}
             onClone={(a) => go('new', a)} onInstalled={(made) => (setVersion((v) => v + 1), setSelected(keyOf(made)), setNotice(made.scope === 'project' ? COPY.project : 'Installed.'))} />
         ) : (
           <p className="text-ink-2">Pick an agent to see or edit it, or make a new one.</p>
