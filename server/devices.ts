@@ -104,26 +104,27 @@ export async function report(folder: string, event: string) {
   // Agents commit in linked worktrees all day, so a device stands where its main checkout does.
   const repo = (await worktrees(folder))[0].path
   let changed = false
-  let tip = ''
-  // A hook and the open app can report at once. The one that loses the ref looks again.
+  // A hook and the open app can report at once. The log is read before the repo, so the one that loses the ref looks again and never records something older.
   for (let tries = 0; tries < 5; tries++) {
+    const parent = await rev(repo, own(name))
     const head = await rev(repo, 'HEAD')
     if (!head) return
-    tip = await rev(repo, own(name))
     const branch = await git(repo, 'branch', '--show-current')
     const target = await targetOf(repo, branch)
-    const base = target && (await git(repo, 'merge-base', 'HEAD', target).catch(() => ''))
-    const unpushed = await count(repo, 'HEAD', '--not', '--remotes=origin')
+    const base = target && (await git(repo, 'merge-base', head, target).catch(() => ''))
+    const unpushed = await count(repo, head, '--not', '--remotes=origin')
     const last = (await readReports(repo, own(name)))[0]?.report
     if (last && last.id === id && last.branch === branch && last.head === head && last.base === base && last.unpushed === unpushed) break
-    const next = await record(repo, { id, branch, head, base, unpushed, event, at: new Date().toISOString() }, tip)
-    if (await git(repo, 'update-ref', own(name), next, tip).then(() => true, () => false)) {
-      tip = next
+    const next = await record(repo, { id, branch, head, base, unpushed, event, at: new Date().toISOString() }, parent)
+    if (await git(repo, 'update-ref', own(name), next, parent).then(() => true, () => false)) {
       changed = true
       break
     }
   }
-  if (!tip || tip === (await rev(repo, fetched(name)))) return
+  const tip = await rev(repo, own(name))
+  if (!tip) return
+  // Another report may have sent it already.
+  if (tip === (await rev(repo, fetched(name)))) return void pushErrors.delete(folder)
   // The open page reports every 30 seconds, so an unreachable GitHub isn't tried each time.
   if (event === 'app' && !changed && Date.now() - (unsent.get(folder) ?? 0) < FETCH_MS) return
   unsent.set(folder, Date.now())

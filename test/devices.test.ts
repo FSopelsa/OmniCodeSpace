@@ -3,6 +3,7 @@ import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { deviceName, devices, forgetDevice, nameDevice, report } from '../server/devices.ts'
 import { git, rev } from '../server/git.ts'
 
@@ -41,7 +42,7 @@ async function seen(repo: string, name: string) {
 }
 
 // Mostly waiting for git, so a few run side by side.
-describe('devices', { concurrency: 4 }, () => {
+describe('devices', { concurrency: 2 }, () => {
   test('two devices on the newest commit are up to date', async () => {
     const { desktop, laptop } = await pair()
     assert.equal(await deviceName(laptop), 'Laptop')
@@ -125,6 +126,26 @@ describe('devices', { concurrency: 4 }, () => {
     await Promise.all([report(desktop, 'commit'), report(desktop, 'app')])
     assert.equal(await git(desktop, 'rev-list', '--count', log('Desktop')), '2')
     assert.equal(await rev(remote, log('Desktop')), await rev(desktop, log('Desktop')))
+  })
+
+  test('a commit made during a report never gives a mixed or outdated log', async () => {
+    const { desktop } = await pair()
+    const work: Promise<unknown>[] = []
+    for (let i = 0; i < 8; i++) {
+      work.push(report(desktop, 'app'))
+      await sleep(i * 15)
+      await commit(desktop, `Commit ${i}`)
+      work.push(report(desktop, 'commit'))
+    }
+    await Promise.all(work)
+    const entries = (await git(desktop, 'log', '--format=%B', log('Desktop'))).split('\n').filter(Boolean).map((l) => JSON.parse(l))
+    for (const e of entries) assert.equal(e.unpushed, Number(await git(desktop, 'rev-list', '--count', `origin/main..${e.head}`)))
+    // Newest first, and history only grows here, so the counts only go down.
+    assert.deepEqual(entries.map((e) => e.unpushed), entries.map((e) => e.unpushed).toSorted((a, b) => b - a))
+    assert.equal(entries[0].head, await rev(desktop, 'HEAD'))
+    // Reports that overtook each other on the way to GitHub leave no error behind.
+    await report(desktop, 'app')
+    assert.equal((await devices(desktop, true)).error, '')
   })
 
   test('a name another device uses is refused, unless replaced', async () => {
