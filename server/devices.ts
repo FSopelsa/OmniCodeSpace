@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { CLI } from './enable.ts'
 import { NO_HOOKS, failure, git, rev, worktrees } from './git.ts'
 
 export type Report = { id: string; branch: string; head: string; base: string; unpushed: number; event: string; at: string }
@@ -184,4 +187,63 @@ export async function forgetDevice(repo: string) {
   for (const ref of [own(name), fetched(name)]) await git(repo, 'update-ref', '-d', ref)
   for (const map of [lastFetch, fetchErrors, unsent, pushErrors]) map.delete(repo)
   return gone
+}
+
+const BLOCK = /# >>> omni device >>>\n[\s\S]*?# <<< omni device <<<\n/
+const block = (lines: string) => `# >>> omni device >>>\n${lines}\n# <<< omni device <<<\n`
+// In the background with nothing attached, so git never waits. Git's own settings for the hook would point the report at a linked worktree.
+const send = (event: string) => `(unset $(git rev-parse --local-env-vars); node "${CLI}" report --event ${event}) </dev/null >/dev/null 2>&1 &`
+const REBASING = '[ -e "$(git rev-parse --git-path rebase-merge)" ] || [ -e "$(git rev-parse --git-path rebase-apply)" ]'
+// git pull names itself to the commands it runs, which tells it from a local merge or rebase.
+const pullOr = (event: string) => `case "$GIT_REFLOG_ACTION" in pull*) omni_event=pull ;; *) omni_event=${event} ;; esac\n${send('$omni_event')}`
+
+const hooks = (): Record<string, string> => ({
+  'post-merge': block(pullOr('merge')),
+  'post-commit': block(`if ! { ${REBASING}; }; then\n  ${send('commit')}\nfi`),
+  // It also runs after an amend, which post-commit already reported.
+  'post-rewrite': block(`if [ "$1" = rebase ]; then\n${pullOr('rebase')}\nfi`),
+  // A commit rebased or picked here was made elsewhere. An empty message has to stay empty, because that is how you cancel a commit.
+  'commit-msg': block(`(
+  { ${REBASING} || [ -e "$(git rev-parse --git-path CHERRY_PICK_HEAD)" ]; } && exit 0
+  name=$(git config --get omni.device) || exit 0
+  sed '/^. -* >8 -*$/,$d' "$1" | git stripspace --strip-comments | grep -q . || exit 0
+  git interpret-trailers --in-place --no-divider --if-exists doNothing --trailer "Device: $name" "$1"
+) || true`),
+})
+// Always the repo's own folder, which all its worktrees share.
+const hooksFolder = async (repo: string) => join(await git(repo, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'hooks')
+// latin1 keeps every byte of someone else's hook as it was.
+const readHook = (file: string) => (existsSync(file) ? readFileSync(file, 'latin1') : '')
+
+export async function turnOnDevice(repo: string, name: string, replace = false) {
+  if (await git(repo, 'config', '--get', 'core.hooksPath').catch(() => '')) throw new Error('This project uses its own hooks folder, so Omni left it alone.')
+  const folder = await hooksFolder(repo)
+  const wanted = Object.entries(hooks())
+  for (const [hook] of wanted) if (/^#!(?!.*\b(ba|da|k|z)?sh\b)/.test(readHook(join(folder, hook)))) throw new Error(`This project's ${hook} hook isn't a shell script, so Omni left it alone.`)
+  await nameDevice(repo, name, replace)
+  mkdirSync(folder, { recursive: true })
+  for (const [hook, lines] of wanted) {
+    const file = join(folder, hook)
+    const isNew = !existsSync(file)
+    // First in the file, so another tool's early exit can't skip it.
+    const [shebang] = /^#!.*\n/.exec(isNew ? '#!/bin/sh\n' : readHook(file)) ?? ['']
+    const rest = readHook(file).slice(isNew ? 0 : shebang.length).replace(BLOCK, '')
+    writeFileSync(file, shebang + Buffer.from(lines).toString('latin1') + rest, 'latin1')
+    if (isNew) chmodSync(file, 0o755)
+  }
+  await report(repo, 'app')
+}
+
+// False means GitHub couldn't be reached, so the last report is still there.
+export async function turnOffDevice(repo: string) {
+  const folder = await hooksFolder(repo)
+  for (const hook of Object.keys(hooks())) {
+    const file = join(folder, hook)
+    const text = readHook(file)
+    const left = text.replace(BLOCK, '')
+    if (left === text) continue
+    if (/^(#!.*\n)?$/.test(left)) rmSync(file)
+    else writeFileSync(file, left, 'latin1')
+  }
+  return forgetDevice(repo)
 }
