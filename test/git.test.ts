@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import { basename, join, relative } from 'node:path'
 import { after, before, test } from 'node:test'
 import { catchup, compareBranches, findRepos, git, markSeen, repoDetail, worktrees } from '../server/git.ts'
 
@@ -145,5 +145,25 @@ test('each branch is counted ahead of and behind main in one call', async () => 
     assert.deepEqual(await compareBranches(dir), { base: '', branches: {} })
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('history says where a commit was made', async () => {
+  const at = join(repo, '..', `${basename(repo)}-origin`)
+  mkdirSync(at)
+  try {
+    await git(at, 'init', '-b', 'main')
+    const madeOn = async (email: string, ...trailers: string[]) => {
+      await git(at, '-c', 'user.name=Test', '-c', `user.email=${email}`, '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-m', 'Work', ...(trailers.length ? ['-m', trailers.join('\n')] : []))
+      return (await repoDetail(at)).commits.find((c) => c.refs.includes('main'))?.madeOn
+    }
+    assert.equal(await madeOn('test@example.com', 'Device: Laptop', 'Why: a reason'), 'on Laptop')
+    assert.equal(await madeOn('noreply@github.com'), "on GitHub's website")
+    assert.equal(await madeOn('noreply@anthropic.com'), 'in a Claude cloud session')
+    assert.equal(await madeOn('noreply@github.com', 'Device: Laptop'), 'on Laptop')
+    assert.equal(await madeOn('test@example.com', 'Device: Laptop', 'Device: Desktop'), 'on Laptop, Desktop')
+    assert.equal(await madeOn('test@example.com'), '')
+  } finally {
+    rmSync(at, { recursive: true, force: true })
   }
 })

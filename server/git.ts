@@ -34,6 +34,8 @@ export type Commit = {
   refs: string[]
   agent: string
   why: string
+  // Reads after "Made ", such as "on Laptop", or '' when unknown.
+  madeOn: string
 }
 
 export type Worktree = { path: string; branch: string; head?: string }
@@ -69,11 +71,14 @@ function seenRef(agent: string) {
   return `refs/omni/seen/${agent}`
 }
 
-const LOG_FORMAT = ['%H', '%P', '%an', '%aI', '%s', '%D', '%(trailers:key=Agent,valueonly,separator=%x2C)', '%(trailers:key=Co-authored-by,valueonly,separator=%x2C)', '%(trailers:key=Why,valueonly,separator=%x20)'].join('%x1f') + '%x1e'
+const LOG_FORMAT = ['%H', '%P', '%an', '%aI', '%s', '%D', '%(trailers:key=Agent,valueonly,separator=%x2C)', '%(trailers:key=Co-authored-by,valueonly,separator=%x2C)', '%(trailers:key=Why,valueonly,separator=%x20)', '%ce', '%(trailers:key=Device,valueonly,separator=%x2C%x20)'].join('%x1f') + '%x1e'
+
+// Who git records as committer when a commit is made away from your own devices. GitHub's includes its merge button.
+const ELSEWHERE: Record<string, string> = { 'noreply@github.com': "on GitHub's website", 'noreply@anthropic.com': 'in a Claude cloud session' }
 
 function parseLog(out: string): Commit[] {
   return out.split('\x1e').map((r) => r.trim()).filter(Boolean).map((record) => {
-    const [sha, parents, author, date, subject, refs, agent, coAuthors, why] = record.split('\x1f')
+    const [sha, parents, author, date, subject, refs, agent, coAuthors, why, committer, device] = record.split('\x1f')
     return {
       sha,
       parents: parents ? parents.split(' ') : [],
@@ -84,6 +89,7 @@ function parseLog(out: string): Commit[] {
       // Commits made with Claude Code or Codex already name the tool in a co-author line.
       agent: agent || coAuthors.split(',').find((c) => BOT.test(c))?.replace(/\s*<.*/, '').trim() || (BOT.test(author) ? author : ''),
       why: why.trim(),
+      madeOn: device ? `on ${device}` : (ELSEWHERE[committer] ?? ''),
     }
   })
 }

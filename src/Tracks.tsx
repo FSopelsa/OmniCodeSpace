@@ -116,6 +116,7 @@ export function Tracks({ commits, sessions, seen, fresh, selected, onSelect, com
       <>
         <p className="text-base font-semibold">{c.subject}</p>
         <p className="text-ink-2"><code className="font-mono font-semibold text-ink">{c.sha.slice(0, 8)}</code> · {c.agent || c.author}, {ago(c.date)}</p>
+        {c.madeOn && <p className="text-ink-2">Made {c.madeOn}</p>}
         {c.why && <p>Why: {c.why}</p>}
         {name && <p className="text-ink-2">On {name}{c.parents.length > 1 && ', a merge'}</p>}
         {base && <p>{inBase.has(c.sha) ? `In ${base}` : `Not in ${base} yet`}</p>}
