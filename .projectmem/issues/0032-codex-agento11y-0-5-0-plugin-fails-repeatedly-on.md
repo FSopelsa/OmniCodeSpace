@@ -1,0 +1,5 @@
+# #0032 Codex Agento11y 0.5.0 plugin fails repeatedly on Windows. The default fallback uses ||, which Windows PowerShell 5.1 rejects. End-of-turn notification failures need a separate check.
+
+- 2026-12-24T11:32:41Z `issue`: Codex Agento11y 0.5.0 plugin fails repeatedly on Windows. The default fallback uses ||, which Windows PowerShell 5.1 rejects. End-of-turn notification failures need a separate check. [agento11y-codex/hooks/hooks.json:9]
+- 2026-12-24T11:36:03Z `attempt`: All seven events passed under Windows PowerShell 5.1 with the direct agento11y codex hook command, synthetic inputs, a temporary user profile and loopback-only destination. (worked)
+- 2026-12-24T11:37:20Z `attempt`: Backed up Agento11y 0.5.0 and set only commandWindows on its seven installed handlers. Fresh hooks/list reads the direct command without errors. All seven passed isolated Windows tests. Codex reports modified until the owner reviews /hooks. The active notifier path exists after the runtime refresh. (partial)

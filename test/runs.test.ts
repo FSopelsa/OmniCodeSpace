@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -13,7 +13,7 @@ import { draftProfile } from '../server/project.ts'
 import { checkQuiet, checkRun, commitAndPush, command, describe, getTerm, interactiveCommand, listRuns, loadRuns, removeRun, reviewRun, startRun, stopRun, watchRun, type Run } from '../server/runs.ts'
 
 const GATE = join(import.meta.dirname, '..', 'server', 'gate.ts')
-const root = mkdtempSync(join(tmpdir(), 'omni-runs-'))
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'omni-runs-')))
 const home = join(root, 'home')
 process.env[process.platform === 'win32' ? 'USERPROFILE' : 'HOME'] = home
 // With HOME moved, git on macOS and Linux finds no name to commit as.

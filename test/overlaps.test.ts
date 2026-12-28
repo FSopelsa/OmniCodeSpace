@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { after, test } from 'node:test'
@@ -7,7 +7,7 @@ import { git } from '../server/git.ts'
 import { overlaps } from '../server/overlaps.ts'
 import { readClaude } from '../server/sessions.ts'
 
-const root = mkdtempSync(join(tmpdir(), 'omni-overlaps-'))
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'omni-overlaps-')))
 after(() => rmSync(root, { recursive: true, force: true }))
 const ident = ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false']
 

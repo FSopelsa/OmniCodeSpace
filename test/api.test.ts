@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,7 +8,7 @@ import type { Bench } from '../server/benchmarks.ts'
 import { git } from '../server/git.ts'
 import type { Run } from '../server/runs.ts'
 
-const root = mkdtempSync(join(tmpdir(), 'omni-root-'))
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'omni-root-')))
 mkdirSync(join(root, 'shop', '.git'), { recursive: true })
 mkdirSync(join(root, 'plain'))
 process.env.OMNI_ROOTS = root
