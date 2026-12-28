@@ -79,7 +79,7 @@ export function Devices({ path, commits }: { path: string; commits: Commit[] }) 
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Desktop" maxLength={30} required className="workspace-input w-40 max-w-full text-sm font-normal" />
           </label>
           <button disabled={busy} className={button}>Turn on</button>
-          <span className="text-ink-2">Shows which commits each of your devices has. The name appears in commits and on GitHub, so it is public in a public repo.</span>
+          <span className="text-ink-2">Shows which commits each of your devices has. In a public repo, this name and the name of the branch you're on become public.</span>
         </form>
       )}
       {(note || data?.error) && <p role="status" className="w-full text-ink-2 [overflow-wrap:anywhere]">{note || data?.error}</p>}

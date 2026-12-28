@@ -199,6 +199,28 @@ describe('devices', { concurrency: 2 }, () => {
     assert.equal((await seen(desktop, 'Desktop')).others.find((o) => o.name === 'Tablet')?.behind, null)
   })
 
+  test('a pushed commit this clone never fetched counts as unknown, not up to date', async () => {
+    const { remote, desktop, laptop } = await pair()
+    await commit(desktop, 'Elsewhere')
+    await git(desktop, 'push', '-q', 'origin', 'HEAD:refs/heads/other')
+    await report(desktop, 'app')
+    await git(remote, 'branch', '-q', '-D', 'other')
+    const d = await seen(laptop, 'Desktop')
+    assert.equal(d.behind, null)
+    assert.deepEqual(d.others, [{ name: 'Laptop', behind: null, unpushed: 0 }])
+    assert.equal((await seen(laptop, 'Laptop')).others[0].behind, null)
+  })
+
+  test('a device can take its name back', async () => {
+    const { remote, desktop, laptop } = await pair()
+    await nameDevice(laptop, 'Desktop', true)
+    await report(laptop, 'app')
+    await nameDevice(desktop, 'Desktop', true)
+    await report(desktop, 'app')
+    assert.equal(await rev(remote, log('Desktop')), await rev(desktop, log('Desktop')))
+    assert.equal((await devices(desktop, true)).error, '')
+  })
+
   test('a malformed report is skipped', async () => {
     const { desktop } = await pair()
     await forge(desktop, 'A', 'not json')

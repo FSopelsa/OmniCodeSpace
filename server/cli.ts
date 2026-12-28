@@ -9,7 +9,8 @@ const USAGE = `Usage, from inside any git repo:
   omni enable --orders          Also take orders from agents elsewhere (see README)
   omni disable                  Undo enable: the hook, the notes, the git config, the device and refs/omni
   omni device <name>            Show where this device stands in Tracks, and name it in its commits.
-                                The name is public in a public repo. --replace takes over a name another device uses
+                                In a public repo, this name and your branch's name become public.
+                                --replace takes over a name another device uses
   omni report --event <event>   Report where this device stands (for git hooks): pull, merge, commit or rebase
   omni catchup --agent <name>   Print what changed since this agent last looked
   omni seen --agent <name>      Record that this agent is now up to date

@@ -261,7 +261,7 @@ Turn it on once per project on each device: type a name above the commit tracks 
 node path/to/OmniCodeSpace/server/cli.ts device Laptop --repo path/to/your/repo
 ```
 
-**The name is public in a public repo**, and it stays in the commits made with it. Omni never uses the computer's own name.
+**In a public repo, the name becomes public**, and it stays in the commits made with it. Reports also make the name of the branch you're on public, even before you push that branch. Omni never uses the computer's own name.
 
 - **Reports.** After a pull, merge, commit or rebase, a git hook sends a small report to a hidden ref on `origin`, `refs/omni/status/<name>`. It runs in the background, so git never waits for it or fails because of it. A report holds the branch, two commit ids, the number of unpushed commits, the event and the time. It has no code, file names, unpushed commit titles, or your name and email. A device's reports form a log of its pulls and commits: `git log --format=%B refs/omni/status/<name>`.
 - **While Tracks is open**, it also reports changes that hooks can't see, such as a push, and fetches the branches and reports from `origin` at most every 5 minutes. It never merges or changes your files.

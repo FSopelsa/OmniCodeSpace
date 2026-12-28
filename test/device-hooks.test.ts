@@ -79,6 +79,22 @@ describe('device hooks', { concurrency: 2 }, () => {
     assert.equal(await body(desktop), 'Add a\n\nDevice: Desktop')
   })
 
+  test('closing the editor cancels a signed-off or template commit too', async () => {
+    const { desktop } = await clones()
+    await turnOnDevice(desktop, 'Desktop')
+    const head = await rev(desktop, 'HEAD')
+    writeFileSync(join(desktop, 'a.txt'), 'a\n')
+    await git(desktop, 'add', '.')
+    for (const args of [['-s'], ['-s', '-v']]) await assert.rejects(git(desktop, '-c', 'core.editor=true', 'commit', ...args), /empty commit message/)
+    const template = join(desktop, '..', 'template.txt')
+    writeFileSync(template, 'Subject\n\n# Say why\nWhy:\n')
+    await git(desktop, 'config', 'commit.template', template)
+    for (const args of [[], ['-s']]) await assert.rejects(git(desktop, '-c', 'core.editor=true', 'commit', ...args), /did not edit the message/)
+    assert.equal(await rev(desktop, 'HEAD'), head)
+    await git(desktop, 'commit', '-q', '-s', '-m', 'Add a')
+    assert.match(await body(desktop), /^Add a\n\nSigned-off-by: .*\nDevice: Desktop$/)
+  })
+
   test('rebased and cherry-picked commits made elsewhere do not gain this device', async () => {
     const { remote, desktop } = await clones()
     await git(desktop, 'switch', '-q', '-c', 'cloud')

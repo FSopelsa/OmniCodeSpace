@@ -78,9 +78,11 @@ export async function nameDevice(repo: string, name: string, replace = false) {
   const taken = (await readReports(repo, 'refs/omni/devices')).find((d) => d.name.toLowerCase() === name.toLowerCase() && d.report.id !== id)
   if (taken && !replace) throw new Error('That name is already used by another device. Choose another.')
   if (current === name && !taken) return
+  // Read first, because forgetting an old name of this device can remove the ref.
+  const tip = taken && (await rev(repo, fetched(taken.name)))
   if (current) await forgetDevice(repo)
   // Replacing continues the old device's log, so its next report is a plain push.
-  if (taken) await git(repo, 'update-ref', own(taken.name), fetched(taken.name))
+  if (taken && tip) await git(repo, 'update-ref', own(taken.name), tip)
   await git(repo, 'config', '--local', 'omni.deviceId', randomUUID())
   await git(repo, 'config', '--local', 'omni.device', taken?.name ?? name)
 }
@@ -146,9 +148,10 @@ export async function devices(repo: string, now = false): Promise<{ name: string
   const lost = sent.some((d) => d.name === name && d.report.id !== id)
   const all = await Promise.all([...mine, ...sent.filter((d) => d.name !== name)].map(async (d) => {
     // A push makes no report, so a commit this clone has says more than the counts reported with it.
+    // Without it, the reported base stands in only when unpushed commits explain why it is missing here.
     const known = await rev(repo, d.report.head)
     const unpushed = known ? await count(repo, known, '--not', '--remotes=origin') : d.report.unpushed
-    return { ...d, report: { ...d.report, unpushed }, known, from: known || (d.report.base && (await rev(repo, d.report.base))) }
+    return { ...d, report: { ...d.report, unpushed }, known, from: known || (unpushed > 0 && d.report.base ? await rev(repo, d.report.base) : '') }
   }))
   const list = await Promise.all(all.map(async (d): Promise<Device> => {
     const target = await targetOf(repo, d.report.branch)
@@ -203,11 +206,15 @@ const hooks = (): Record<string, string> => ({
   'post-commit': block(`if ! { ${REBASING}; }; then\n  ${send('commit')}\nfi`),
   // It also runs after an amend, which post-commit already reported.
   'post-rewrite': block(`if [ "$1" = rebase ]; then\n${pullOr('rebase')}\nfi`),
-  // A commit rebased or picked here was made elsewhere. An empty message has to stay empty, because that is how you cancel a commit.
+  // A commit rebased or picked here was made elsewhere. Closing the editor cancels a commit when the message is empty, only signed off, or an unedited template, so those get no line.
+  // shortcut: a template given with -t can't be seen from a hook, handle it if git ever passes it on.
   'commit-msg': block(`(
   { ${REBASING} || [ -e "$(git rev-parse --git-path CHERRY_PICK_HEAD)" ]; } && exit 0
   name=$(git config --get omni.device) || exit 0
-  sed '/^. -* >8 -*$/,$d' "$1" | git stripspace --strip-comments | grep -q . || exit 0
+  written() { sed -e '/^. -* >8 -*$/,$d' -e '/^Signed-off-by: /d' "$1" | git stripspace --strip-comments; }
+  text=$(written "$1")
+  [ -n "$text" ] || exit 0
+  template=$(git config --type=path --get commit.template) && [ -f "$template" ] && [ "$text" = "$(written "$template")" ] && exit 0
   git interpret-trailers --in-place --no-divider --if-exists doNothing --trailer "Device: $name" "$1"
 ) || true`),
 })
