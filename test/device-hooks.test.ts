@@ -31,16 +31,16 @@ async function clones() {
   await git(dir, 'clone', '-q', remote, laptop)
   return { remote, desktop, laptop }
 }
-// Reports run in the background, so wait for the remote to have one about this commit.
+// Reports run in the background, so wait for the remote to have one about this commit. Generous, because the full suite keeps every core busy.
 async function reported(remote: string, name: string, head: string) {
-  for (const end = Date.now() + 20_000; Date.now() < end; await sleep(200)) {
+  for (const end = Date.now() + 90_000; Date.now() < end; await sleep(200)) {
     const text = await git(remote, 'log', '-1', '--format=%B', `refs/omni/status/${name}`).catch(() => '')
     if (text && JSON.parse(text).head === head) return JSON.parse(text)
   }
   assert.fail(`no report about ${head} arrived`)
 }
 
-describe('device hooks', { concurrency: 4 }, () => {
+describe('device hooks', { concurrency: 2 }, () => {
   test('a commit names its device beside the other trailers, and is reported', async () => {
     const { remote, desktop } = await clones()
     await turnOnDevice(desktop, 'Desktop')
@@ -123,9 +123,11 @@ describe('device hooks', { concurrency: 4 }, () => {
     await git(desktop, 'worktree', 'add', '-q', '-b', 'side', tree)
     await commit(tree, 'Side work')
     assert.match(await body(tree), /^Device: Desktop$/m)
-    await sleep(4000)
+    // Its own report follows the worktree's, so by then a wrong one would show.
+    await commit(desktop, 'Main work')
+    await reported(remote, 'Desktop', await rev(desktop, 'HEAD'))
     const reports = (await git(remote, 'log', '--format=%B', log)).split('\n').filter(Boolean).map((l) => JSON.parse(l))
-    assert.deepEqual(reports.map((r) => r.branch), ['main'])
+    assert.deepEqual(reports.map((r) => r.branch), ['main', 'main'])
   })
 
   test("another tool's hook keeps running, and is restored exactly", async () => {

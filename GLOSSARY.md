@@ -4,6 +4,16 @@ A local app for one developer's repos: the chats and runs of their coding agents
 
 ## Language
 
+### Devices
+
+**Device**:
+One of the owner's computers, under the name its owner typed for a repo.
+_Avoid_: machine, host, PC
+
+**Report**:
+A record of where a **Device** stands in a repo: its branch, commit, unpushed count, and what just happened.
+_Avoid_: status, heartbeat
+
 ### To-do
 
 **To-do list**:
