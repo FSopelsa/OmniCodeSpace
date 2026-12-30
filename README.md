@@ -1,9 +1,6 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme-hero-dark.svg">
-  <img src="docs/readme-hero-light.svg" width="100%" alt="OmniCodeSpace: every coding agent, on one track. Claude Code, Codex, cloud agents and you each run on a line into OmniCodeSpace on your machine, which reads and writes your git repos, the agents' session logs and TODO.md.">
-</picture>
-
 # OmniCodeSpace
+
+![OmniCodeSpace: every coding agent, on one track. Claude Code, Codex, cloud agents and you each run on a line into OmniCodeSpace on your machine, which reads and writes your git repos, the agents' session logs and TODO.md.](docs/readme-hero-light.svg)
 
 A local workspace for coding agents and the people running them, with git as the shared memory. It shows your projects as track diagrams, shows which Claude Code and Codex sessions have worked on them, tells a returning agent what changed since it last looked, and starts agents in their own branches with your approval before they push.
 
