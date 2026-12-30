@@ -16,6 +16,7 @@ import { readDataFiles } from './data-files.ts'
 import { mcpRows } from './mcp.ts'
 import { mcpTotals, midnight, rangeStart } from '../src/datasets.ts'
 import { cards } from './cards.ts'
+import { chat } from './chat.ts'
 import { observability, observe } from './observability/index.ts'
 import { answerRun, askRun, checkRun, commitAndPush, getRun, getTerm, listRuns, loadRuns, removeRun, reviewRun, runPlanUsage, runReport, runtimeTool, seeRun, startRun, stopRun, watchRun } from './runs.ts'
 import { mapActivity, runSessions } from './used.ts'
@@ -398,6 +399,8 @@ async function write(path: string, body: any, req: IncomingMessage) {
       return {}
     case '/devices/off':
       return { gone: await turnOffDevice(await knownRepo(body.repo)) }
+    case '/chat':
+      return chat(body)
     case '/orders/check':
       return checkOrders({ repos: await findRepos(roots()), api: self, now: body.now === true })
     case '/orders/run':
@@ -456,7 +459,9 @@ async function terminalStream(id: string | null, req: IncomingMessage, res: Serv
 // Reads are open to this PC. Writes start agents, so they need the page's token.
 export function api(req: IncomingMessage, res: ServerResponse) {
   const send = (status: number, body: unknown) => {
-    res.writeHead(status, { 'content-type': 'application/json' })
+    // Read from req, because the host check below sends before url exists.
+    const isChat = req.url?.split('?')[0] === '/chat'
+    res.writeHead(status, { 'content-type': 'application/json', ...(isChat && { 'cache-control': 'no-store' }) })
     res.end(JSON.stringify(body))
   }
   // Any web page can aim requests at localhost. The host check stops DNS rebinding, the origin check stops other sites.

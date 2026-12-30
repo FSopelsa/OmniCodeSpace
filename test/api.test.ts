@@ -42,15 +42,19 @@ globalThis.fetch = async (input, init) => {
   return Response.json({ data: [], pagination: { has_more: false } })
 }
 const { api, token } = await import('../server/api.ts')
+const { provider } = await import('../server/chat.ts')
 const { getRun, getTerm, startRun, stopRun } = await import('../server/runs.ts')
 after(() => { globalThis.fetch = realFetch })
 after(() => rmSync(root, { recursive: true, force: true }))
+
+// The headers of the last answer.
+let answered: Record<string, string> = {}
 
 function call(url: string, headers: Record<string, string> = { host: '127.0.0.1:5173' }, method = 'GET', text = '') {
   return new Promise<{ status: number; body: any }>((resolve) => {
     let status = 0
     const res = {
-      writeHead: (code: number) => { status = code },
+      writeHead: (code: number, headers: Record<string, string>) => { status = code; answered = headers },
       end: (text: string) => resolve({ status, body: JSON.parse(text) }),
     }
     // The body, read the way a real request is.
@@ -81,6 +85,30 @@ test('writes need the page token, and other methods are refused', async () => {
 })
 
 const send = (url: string, body: object) => call(url, { host: '127.0.0.1:5173', 'x-omni-token': token }, 'POST', JSON.stringify(body))
+
+test('chat needs the page token, and no answer is cached', async (t) => {
+  const refused = [
+    [403, () => call('/chat', undefined, 'POST', '{"message":"hi"}')],
+    [403, () => call('/chat', { host: 'evil.example', 'x-omni-token': token }, 'POST', '{"message":"hi"}')],
+    [413, () => send('/chat', { message: 'x'.repeat(100_001) })],
+    [400, () => send('/chat', { message: ' ' })],
+    [404, () => send('/chat', { message: 'hi', conversationId: 'unknown' })],
+    [503, () => send('/chat', { message: 'hi' })],
+  ] as const
+  for (const [status, request] of refused) {
+    assert.equal((await request()).status, status)
+    assert.equal(answered['cache-control'], 'no-store')
+  }
+  const ask = t.mock.method(provider, 'ask', async () => 'Hello.')
+  const first = await send('/chat', { message: 'hi' })
+  const { conversationId } = first.body
+  assert.equal(first.status, 200)
+  assert.equal(answered['cache-control'], 'no-store')
+  assert.match(conversationId, /^[0-9a-f-]{36}$/)
+  assert.deepEqual(first.body, { conversationId, reply: 'Hello.' })
+  assert.deepEqual((await send('/chat', { message: 'again', conversationId })).body, first.body)
+  assert.equal((ask.mock.calls[1].arguments as unknown[][])[0].length, 2)
+})
 
 test('Projects reads and edits the selected repo through the local write token', async (t) => {
   const repo = join(root, 'project-api')
