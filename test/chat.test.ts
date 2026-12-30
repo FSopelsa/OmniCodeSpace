@@ -32,6 +32,7 @@ test('a message must be 1 to 2,000 characters after trimming', async (t) => {
   echo(t)
   const chats = newChats()
   for (const message of [undefined, 5, '', '   ', 'x'.repeat(2_001)]) await assert.rejects(chat({ message }, chats), status(400))
+  await assert.rejects(chat(null, chats), status(400))
   await chat({ message: ` ${'x'.repeat(2_000)} ` }, chats)
 })
 

@@ -92,6 +92,7 @@ test('chat needs the page token, and no answer is cached', async (t) => {
     [403, () => call('/chat', { host: 'evil.example', 'x-omni-token': token }, 'POST', '{"message":"hi"}')],
     [413, () => send('/chat', { message: 'x'.repeat(100_001) })],
     [400, () => send('/chat', { message: ' ' })],
+    [400, () => send('/./chat', { message: ' ' })],
     [404, () => send('/chat', { message: 'hi', conversationId: 'unknown' })],
     [503, () => send('/chat', { message: 'hi' })],
   ] as const

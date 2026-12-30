@@ -446,16 +446,14 @@ async function terminalStream(id: string | null, req: IncomingMessage, res: Serv
 
 // Reads are open to this PC. Writes start agents, so they need the page's token.
 export function api(req: IncomingMessage, res: ServerResponse) {
+  const url = new URL(req.url ?? '/', 'http://localhost')
   const send = (status: number, body: unknown) => {
-    // Read from req, because the host check below sends before url exists.
-    const isChat = req.url?.split('?')[0] === '/chat'
-    res.writeHead(status, { 'content-type': 'application/json', ...(isChat && { 'cache-control': 'no-store' }) })
+    res.writeHead(status, { 'content-type': 'application/json', ...(url.pathname === '/chat' && { 'cache-control': 'no-store' }) })
     res.end(JSON.stringify(body))
   }
   // Any web page can aim requests at localhost. The host check stops DNS rebinding, the origin check stops other sites.
   const { host = '', origin } = req.headers
   if (!LOCAL_HOST.test(host) || (origin && new URL(origin).host !== host)) return send(403, { error: 'Only this PC can use this API.' })
-  const url = new URL(req.url ?? '/', 'http://localhost')
   const done = (work: Promise<unknown>) => work.then((body) => send(200, body)).catch((e) => send(e.status ?? 400, { error: e.message }))
   if (req.method === 'POST') return done(readBody(req).then((body) => write(url.pathname, body, req)))
   if (req.method !== 'GET') return send(405, { error: 'Only GET and POST are used here.' })

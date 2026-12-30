@@ -24,7 +24,7 @@ export const provider = {
 const fail = (status: number, message: string) => Object.assign(new Error(message), { status })
 
 export async function chat(body: any, chats = shared) {
-  const message = typeof body.message === 'string' ? body.message.trim() : ''
+  const message = typeof body?.message === 'string' ? body.message.trim() : ''
   if (!message || message.length > 2_000) throw fail(400, 'Write a message of 1 to 2,000 characters.')
 
   // No await from here until the turn is reserved, so two sends can't both pass the checks.
