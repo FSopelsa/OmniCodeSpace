@@ -59,6 +59,7 @@
 55. [x] To-do: warn when the last fetch brought changes to the shared list (docs/PLAN.md, shared list step 6)
 56. [x] To-do: add a source comment to the shared list without changing the source (docs/PLAN.md, shared list step 5)
 57. [ ] Implement [AI chat in OmniCodeSpace](docs/ai-chat-plan.md) with short-term conversation history, Retry and New chat
+58. [x] Add an optional Solar System workspace view with a rotatable camera, project and session details, and links to Classic Map and Roster.
 
 ## Suggested
 

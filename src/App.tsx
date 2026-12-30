@@ -17,6 +17,7 @@ import { ExplainView } from './Explain.tsx'
 import { Observability, OpenObservability } from './Observability.tsx'
 import { ProjectsView } from './Projects.tsx'
 import { MapView } from './Map.tsx'
+import { SolarSystem } from './SolarSystem.tsx'
 import { useOrders } from './Orders.tsx'
 import { Roster } from './Roster.tsx'
 import { StartDialog, type StartRequest } from './Runs.tsx'
@@ -395,6 +396,7 @@ export function App() {
   const [path, setPath] = useState<string>()
   const [view, setView] = useState<keyof typeof VIEWS>('tracks')
   const [mapWorktree, setMapWorktree] = useState<string>()
+  const [solar, setSolar] = useState(false)
   const [run, setRun] = useState<string>()
   const [revision, setRevision] = useState<string>()
   const [report, setReport] = useState<string>()
@@ -413,8 +415,11 @@ export function App() {
   const waiting = orders.data?.orders.filter((o) => o.state === 'open' || o.state === 'ready').length ?? 0
   // The header watches chats and runs too, so notifications come from any tab. Only fetched while they're on.
   const notify = useNotifySetting()
-  const chats = useJson<{ sessions: RosterSession[] }>(notify.on ? '/api/roster' : null, 15_000).data
-  const runs = useJson<Run[]>(notify.on ? '/api/runs' : null, 15_000).data
+  const inSpace = view === 'map' && solar && !STATIC
+  const roster = useJson<{ sessions: RosterSession[] }>(notify.on || inSpace ? '/api/roster' : null, 15_000)
+  const activity = useJson<Run[]>(notify.on || inSpace ? '/api/runs' : null, 15_000)
+  const chats = roster.data
+  const runs = activity.data
   useNotify(
     notify.on,
     { chats: chats && chatAlerts(chats.sessions), runs: runs && runAlerts(runs), orders: orders.data && orderAlerts(orders.data.orders), cards: cards && cardAlerts(cards) },
@@ -515,6 +520,7 @@ export function App() {
       {view === 'roster' ? <Roster selected={run} onSelect={setRun} focus={focus} onWorktree={(repo, worktree) => {
         setPath(repo)
         setMapWorktree(worktree)
+            setSolar(false)
         setView('map')
       }} orders={orders} /> : view === 'agents' ? <AgentsView report={report} repos={repos} waiting={reports} onStart={(agent) => onStart({ agent })}
         onOpenRun={(id) => (setRun(id), setView('roster'))} onOpenChat={(chat) => (setFocus({ chat, at: Date.now() }), setView('roster'))} /> : (
@@ -550,7 +556,17 @@ export function App() {
           </details>}
         </nav>
         {!current ? <div />
-          : view === 'map' ? <MapView key={`${current}:${mapWorktree ?? ''}`} path={current} initialWorktree={mapWorktree} />
+          : view === 'map' ? <div className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)]">
+            {!STATIC && <div className="flex gap-2 px-4 pt-3" role="group" aria-label="Map style">
+              {['Classic Map', 'Solar System'].map((label, i) => <button key={label} aria-pressed={solar === !!i}
+                className={solar === !!i ? primary : button} onClick={() => setSolar(!!i)}>{label}</button>)}
+            </div>}
+            {inSpace ? <SolarSystem repos={repos} current={current} pick={pickProject} sessions={chats?.sessions} runs={runs}
+              orders={orders.data?.orders} error={roster.error || activity.error || orders.error}
+              classic={(tree) => { setMapWorktree(tree); setSolar(false) }}
+              open={(id, chat) => { setRun(id); setFocus(chat ? { chat, at: Date.now() } : undefined); setView('roster') }} />
+              : <MapView key={`${current}:${mapWorktree ?? ''}`} path={current} initialWorktree={mapWorktree} />}
+          </div>
           : view === 'todo' ? <TodoView key={current} path={current} />
           : view === 'data' ? <DataView key={current} path={current} />
           : view === 'observability' ? <Observability key={current} path={current} initial={revision} open={(target, id) => {

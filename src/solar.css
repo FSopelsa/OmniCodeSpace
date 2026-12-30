@@ -1,0 +1,38 @@
+.solar { grid-template-columns: minmax(0, 1fr) clamp(230px, 20vw, 320px); }
+.sky {
+  position: relative; overflow: hidden; min-height: 430px; border-radius: 14px;
+  color: #dceaff; background: radial-gradient(ellipse at 38% 38%, color-mix(in srgb, var(--color-a1) 18%, #111d32), transparent 68%), #060b17;
+}
+.sky svg { position: absolute; inset: 54px 0 42px; width: 100%; height: calc(100% - 96px); touch-action: none; cursor: grab; }
+.sky svg:active { cursor: grabbing; }
+.sky button { padding: .38rem .65rem; border-radius: 7px; background: #19253c; font-size: .85rem; font-weight: 600; }
+.sky button:hover:enabled { background: #33476c; }
+.sky button:disabled { opacity: .8; }
+.sky text { fill: #eef6ff; font-size: 19px; font-weight: 650; text-anchor: middle; paint-order: stroke; stroke: #081226; stroke-width: 5px; }
+.sky [role=button] { cursor: pointer; }
+.sky [role=button]:is(:focus-visible,:hover) .rim { stroke: white; stroke-opacity: 1; stroke-width: 3; }
+.sky .pending { stroke-dasharray: 4 9; opacity: .7; }
+.sky .signal { stroke-width: 3; stroke-dasharray: 4 22; animation: signal 1.4s linear infinite; }
+.sky .moon { animation: satellite 16s linear infinite; }
+.sky .pulse { animation: beacon 2s ease-in-out infinite alternate; }
+.sky[data-paused=true] * { animation-play-state: paused; }
+@keyframes signal { to { stroke-dashoffset: -52; } }
+@keyframes satellite { to { transform: rotate(360deg); } }
+@keyframes beacon { to { opacity: .25; } }
+@media (max-width: 1050px) {
+  .solar { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(440px, 65vh) auto; }
+  .solar aside { overflow: visible; }
+}
+
+.sky-tools, .sky-footer {
+  position: absolute; inset-inline: 16px; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 6px; z-index: 1;
+}
+.sky-tools { top: 16px; }
+.sky-footer { bottom: 16px; font-size: 13px; }
+.sky-tools > div { display: flex; gap: 4px; }
+.sky text { pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .sky[data-paused=false] svg { animation: approach .42s ease-out; }
+}
+@keyframes approach { from { opacity: .25; transform: scale(.78); } }
