@@ -5,6 +5,7 @@ import { readdir } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { catchup, findRepos, history, repoDetail, repoSummary, worktrees } from './git.ts'
+import { devices, report, turnOffDevice, turnOnDevice } from './devices.ts'
 import { ORDER_BRANCH, checkOrders, dismissOrder, runOrder, sendOrder } from './orders.ts'
 import { eventsOn, guessLogin, install, installEvents, installedOwner, readState, removeEvents, skip, turnOff, turnOn } from './everywhere.ts'
 import { schedules } from './schedules.ts'
@@ -243,6 +244,12 @@ export async function route(url: URL) {
       return project(await knownRepo(path))
     case '/todo':
       return todoView(await knownRepo(path))
+    case '/devices': {
+      const repo = await knownRepo(path)
+      // A push has no hook, so an open page reports it.
+      await report(repo, 'app')
+      return devices(repo)
+    }
     case '/project/drafts': {
       const repo = await knownRepo(path)
       await loadRuns([repo])
@@ -386,6 +393,11 @@ async function write(path: string, body: any, req: IncomingMessage) {
       return removeEvents()
     case '/everywhere/setup':
       return install(String(body.owner ?? ''))
+    case '/devices/on':
+      await turnOnDevice(await knownRepo(body.repo), String(body.name ?? ''))
+      return {}
+    case '/devices/off':
+      return { gone: await turnOffDevice(await knownRepo(body.repo)) }
     case '/orders/check':
       return checkOrders({ repos: await findRepos(roots()), api: self, now: body.now === true })
     case '/orders/run':

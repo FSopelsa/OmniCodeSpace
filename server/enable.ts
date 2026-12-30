@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { deviceName, turnOffDevice } from './devices.ts'
 import { git } from './git.ts'
 
 export const CLI = join(import.meta.dirname, 'cli.ts').replaceAll('\\', '/')
@@ -130,7 +131,7 @@ function removeNotes(repo: string, name: string, kept: string[], created: boolea
   return true
 }
 
-// Undoes enable in one repo: the hook, the notes, the git config and every ref under refs/omni. Text you edited stays.
+// Undoes enable in one repo: the hook, the notes, the git config, the device and every ref under refs/omni. Text you edited stays.
 export async function disable(folder: string) {
   const repo = await git(folder, 'rev-parse', '--show-toplevel')
   const changed: string[] = []
@@ -164,6 +165,11 @@ export async function disable(folder: string) {
   for (const key of ['alias.omni', 'omni.orders', CREATED]) {
     if (await git(repo, 'config', '--local', '--unset', key).then(() => true, () => false)) changed.push(`git config ${key}`)
   }
+
+  // Before the refs go, because they say which report on GitHub is this device's.
+  const device = await deviceName(repo)
+  const gone = await turnOffDevice(repo)
+  if (device) changed.push(gone ? `device ${device}` : `device ${device} (GitHub couldn't be reached, so its last report is still there)`)
 
   const refs = (await git(repo, 'for-each-ref', '--format=%(refname)', 'refs/omni/')).split('\n').filter(Boolean)
   if (refs.length) {

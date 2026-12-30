@@ -10,7 +10,7 @@ const at = (day: number, h: number, m = 0) => new Date(2026, 10, day, h, m).toIS
 const session = (over: Partial<Session>): Session => ({
   tool: 'Claude Code', id: 'a', log: 'a.jsonl', title: '', model: '', effort: '', cwd: '', branch: '', last: at(3, 12), spans: [], tokens: { input: 0, cached: 0, output: 0 }, agent: '', parent: '', turnOver: false, ...over,
 })
-const commit = (date: string, agent: string): Commit => ({ sha: date, parents: [], author: 'Felix', date, subject: '', refs: [], agent, why: '' })
+const commit = (date: string, agent: string): Commit => ({ sha: date, parents: [], author: 'Felix', date, subject: '', refs: [], agent, why: '', madeOn: '' })
 
 test('sums tokens per day and tool, from the start of the range', () => {
   const rows = tokensByDay([

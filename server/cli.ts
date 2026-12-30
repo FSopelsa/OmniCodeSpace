@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util'
+import { report, turnOnDevice } from './devices.ts'
 import { disable, enable } from './enable.ts'
 import { check, install, skip } from './everywhere.ts'
 import { arrive, catchup, markSeen } from './git.ts'
@@ -6,7 +7,11 @@ import { arrive, catchup, markSeen } from './git.ts'
 const USAGE = `Usage, from inside any git repo:
   omni enable                   Catch up Claude Code and Codex automatically in this repo
   omni enable --orders          Also take orders from agents elsewhere (see README)
-  omni disable                  Undo enable: the hook, the notes, the git config and refs/omni
+  omni disable                  Undo enable: the hook, the notes, the git config, the device and refs/omni
+  omni device <name>            Show where this device stands in Tracks, and name it in its commits.
+                                In a public repo, this name and your branch's name become public.
+                                --replace takes over a name another device uses
+  omni report --event <event>   Report where this device stands (for git hooks): pull, merge, commit or rebase
   omni catchup --agent <name>   Print what changed since this agent last looked
   omni seen --agent <name>      Record that this agent is now up to date
   omni arrive --agent <name>    Print any news, then record the agent as up to date
@@ -18,12 +23,12 @@ Add --repo <path> to point at another repo.`
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { agent: { type: 'string' }, repo: { type: 'string' }, orders: { type: 'boolean' }, owner: { type: 'string' } },
+  options: { agent: { type: 'string' }, repo: { type: 'string' }, orders: { type: 'boolean' }, owner: { type: 'string' }, event: { type: 'string' }, replace: { type: 'boolean' } },
 })
-const [command] = positionals
+const [command, name] = positionals
 const repo = values.repo ?? process.cwd()
 
-if (command === 'setup' ? !values.owner : command !== 'enable' && command !== 'disable' && (!values.agent || !['catchup', 'seen', 'arrive', 'hook', 'auto'].includes(command))) {
+if (command === 'setup' ? !values.owner : command === 'device' ? !name : command === 'report' ? !['pull', 'merge', 'commit', 'rebase'].includes(values.event ?? '') : command !== 'enable' && command !== 'disable' && (!values.agent || !['catchup', 'seen', 'arrive', 'hook', 'auto'].includes(command))) {
   console.error(USAGE)
   process.exit(2)
 }
@@ -48,6 +53,11 @@ try {
     console.log(changed.length ? `Turned off catch-up in ${root}, changing: ${changed.join(', ')}` : `Catch-up was already off in ${root}.`)
     if (kept.length) console.log(`Left alone because you edited them: ${kept.join(', ')}`)
     console.log("New sessions won't turn it back on. omni enable, or Turn on with orders in the app, turns it on again.")
+  } else if (command === 'device') {
+    await turnOnDevice(repo, name, values.replace)
+    console.log(`This device is now ${name} here. Tracks shows where it stands, and new commits end with "Device: ${name}".`)
+  } else if (command === 'report') {
+    await report(repo, values.event!)
   } else if (command === 'hook') {
     const { session_id, cwd, source, prompt_cache_likely_expired, estimated_cache_write_usd } = await hookInput()
     const brief = await arrive(cwd ?? repo, agent, { id: session_id, source })

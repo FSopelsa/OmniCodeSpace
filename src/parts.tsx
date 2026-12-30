@@ -16,9 +16,9 @@ export function CommitLine({ commits, head }: { commits?: Commit[]; head: string
   )
 }
 
-export type HoverTarget = { id: string; node: SVGElement }
+export type HoverTarget = { id: string; node: SVGElement | HTMLElement }
 
-// The diagram part under the pointer, found by its data-node id. Escape hides its card.
+// The part under the pointer, found by its data-node id. Escape hides its card.
 export function useHover() {
   const [target, setTarget] = useState<HoverTarget>()
   useEffect(() => {
@@ -30,14 +30,14 @@ export function useHover() {
     return () => window.removeEventListener('keydown', dismiss)
   }, [target])
   const show = (from: EventTarget) => {
-    const node = from instanceof Element && from.closest<SVGElement>('[data-node]')
+    const node = from instanceof Element && from.closest<SVGElement | HTMLElement>('[data-node]')
     setTarget(node && node.dataset.node ? { node, id: node.dataset.node } : undefined)
   }
   return { target, show, hide: () => setTarget(undefined) }
 }
 
 // A card beside the hovered part, on its left when the right would run off screen.
-export function HoverCard({ id, node, children }: { id: string; node: SVGElement; children: ReactNode }) {
+export function HoverCard({ id, node, children }: { id: string; node: HoverTarget['node']; children: ReactNode }) {
   const card = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const box = card.current!

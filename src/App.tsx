@@ -12,6 +12,7 @@ import { NotifySwitch, useNotify, useNotifySetting } from './Notify.tsx'
 import { needsYou } from './Reports.tsx'
 import type { Focus, RosterSession } from './roster.ts'
 import { DataView } from './Data.tsx'
+import { Devices } from './Devices.tsx'
 import { ExplainView } from './Explain.tsx'
 import { Observability, OpenObservability } from './Observability.tsx'
 import { ProjectsView } from './Projects.tsx'
@@ -326,6 +327,7 @@ function RepoView({ path, override, onState, initial }: { path: string; override
             <h2 id="commit-tracks" className="font-semibold">Commit tracks</h2>
             {brief?.shas.length ? <span className="flex items-center gap-2 text-xs text-ink-2"><i className="size-3 rounded-sm border border-wait bg-since" aria-hidden="true" /> Since last visit</span> : null}
           </div>
+          {!STATIC && repo.commits.length > 0 && <Devices path={repo.path} commits={repo.commits} />}
           {repo.commits.length === 0 ? (
             <p className="p-5 text-ink-2">This repo has no commits yet. Tracks appear after the first commit.</p>
           ) : (

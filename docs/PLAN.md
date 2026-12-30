@@ -593,7 +593,7 @@ Asked for on 2026-12-02, after comparing with Herdr: tell me on the desktop when
 ### Later, if it earns it
 
 13. **Move to ACP** for richer control and more LLMs, once the CLI adapters feel limiting.
-14. **Other machines.** Each machine pushes `refs/omni/status/<machine>`, so all of them appear in the tree with no server. Herdr's saved machines already show agents live over SSH, if that need ever comes up (see "Herdr (reference)"). This step is for status that travels through git, such as cloud sessions.
+14. **Other machines.** Built so far (2026-12-28): each device's commits and how it stands against GitHub and the other devices, in Tracks. See `docs/superpowers/specs/2026-12-28-devices-design.md`. Live agent status is not built. Each machine pushes `refs/omni/status/<machine>`, so all of them appear in the tree with no server. Herdr's saved machines already show agents live over SSH, if that need ever comes up (see "Herdr (reference)"). This step is for status that travels through git, such as cloud sessions.
 15. **Package it** (decision 4).
 16. **Optional integrations:** Entire checkpoints, Beads tasks.
 17. **Herdr glue,** only if you start using Herdr: its lamps in the Roster, starting a run or an order in a Herdr pane, reading a pane's last lines to catch errors such as a refused connection, and a small Herdr plugin. See "Herdr (reference)".

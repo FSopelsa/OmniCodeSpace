@@ -37,6 +37,7 @@ A local workspace for coding agents and the people running them, with git as the
 - **Reports:** one card per run branch, with how many review findings are fixed, whether the fixes are merged, Fix these findings, and Commit and push.
 - **Start an agent:** runs Claude Code or Codex on a task in a new branch and folder, streams its output, can stop it, waits for your click before Claude Code pushes, and shows the branch for review.
 - **Orders:** takes tasks that agents elsewhere push as git branches, runs them after your click, and sends a report back on the same branch. Read-only questions about another project start by themselves.
+- **Devices:** which commits your desktop, laptop and other computers have, whether one is behind GitHub or another device, and where each commit was made.
 - **To-do:** one shared list per project in `TODO.md`, for people and agents alike, plus the `TODO` and `FIXME` comments in its code. After an edit, it reminds you to commit and push the list.
 - **Data:** charts of one project's work, from git and the tools' logs: uncached tokens per day by tool, agent-minutes by hour of the week, and commits per week by who made them. If you use the [ponytail](https://github.com/DietrichGebert/ponytail) plugin, it also shows each task's cost, turns, agent time, tokens, reuse and test result from ponytail's band file. Pick a range from 7 days to all time, and open any chart as a table of the same numbers.
 - **Projects:** one project's profile from `.omni/project.md` (title, status, summary and what sets it apart), with its to-do items, and start an agent on a task. Edits save back to the repo.
@@ -86,7 +87,7 @@ To turn it off again:
 node path/to/OmniCodeSpace/server/cli.ts disable --repo path/to/your/repo
 ```
 
-This removes the hook, the alias, the orders setting, every ref under `refs/omni/` and the notes `enable` added. A note you edited stays, and the command names it. It also marks the repo `skipped` in its git config, so the automatic turn-on described below leaves it off. `enable`, or **Turn on with orders** in the app, turns it on again.
+This removes the hook, the alias, the orders setting, [this device](#your-devices), every ref under `refs/omni/` and the notes `enable` added. A note you edited stays, and the command names it. It also marks the repo `skipped` in its git config, so the automatic turn-on described below leaves it off. `enable`, or **Turn on with orders** in the app, turns it on again.
 
 ### Turning repos on by default
 
@@ -251,6 +252,27 @@ Omni-Status: open
 
 **Leftovers.** Merging an order branch brings its `order.md` and `report.md` along. Order folders stay until you use **Remove folder** in the run's review. To drop an order for good, delete its branch on the remote.
 
+## Your devices
+
+Tracks can show which commits each of your devices has, such as a desktop and a laptop, and whether one is behind GitHub or another device. Hover a device, or move to it with the keyboard, for its branch and commit, its last pull or commit, and the titles of the commits it lacks. Hovering a commit says where it was made.
+
+Turn it on once per project on each device: type a name above the commit tracks and choose **Turn on**, or run:
+
+```bash
+node path/to/OmniCodeSpace/server/cli.ts device Laptop --repo path/to/your/repo
+```
+
+**In a public repo, the name becomes public**, and it stays in the commits made with it. Reports also make the name of the branch you're on public, even before you push that branch. Omni never uses the computer's own name.
+
+- **Reports.** After a pull, merge, commit or rebase, a git hook sends a small report to a hidden ref on `origin`, `refs/omni/status/<name>`. It runs in the background, so git never waits for it or fails because of it. A report holds the branch, two commit ids, the number of unpushed commits, the event and the time. It has no code, file names, unpushed commit titles, or your name and email. A device's reports form a log of its pulls and commits: `git log --format=%B refs/omni/status/<name>`.
+- **While Tracks is open**, it also reports changes that hooks can't see, such as a push, and fetches the branches and reports from `origin` at most every 5 minutes. It never merges or changes your files.
+- **Made on.** New commits end with a `Device:` line. Commits made on GitHub's website, including its merge button, and in Claude cloud sessions are recognised by their committer, also the older ones. Other commits show nothing.
+- **Your own hooks** keep running. Omni adds a marked block to `post-merge`, `post-commit`, `post-rewrite` and `commit-msg`. It leaves a project alone if that project sets `core.hooksPath` or has one of these hooks in another language than shell.
+- **One name per device.** To reuse a name, for example after reinstalling a laptop, add `--replace` to the command.
+- **Linked worktrees** share their project's device. A device stands where its main checkout is.
+
+**Turn off** in the row removes the hooks, the name and this device's reports, here and on `origin`. `disable` does that too. `Device:` lines in existing commits stay.
+
 ## The to-do list
 
 Each project has one to-do list, `TODO.md` at its root, shared through git like any other file. Each item is a GitHub task-list line:
@@ -279,7 +301,7 @@ Each project has one to-do list, `TODO.md` at its root, shared through git like 
   - `~/.omni/ratings.json` stores dated stars by run ID, along with project, agent, tool, model, effort, token use and run status and timing.
 - The Data tab reads ponytail's per-project CSV files in `~/.config/ponytail/band/`, if they exist, and shows their task names, which ponytail takes from your prompts. It never writes there.
 - To show what agents can touch, the app reads Claude Code's and Codex's settings files. MCP servers appear by name only. Their commands, arguments and environment values, where keys often live, never reach the browser.
-- The Agents tab writes agent files in `~/.claude/agents/`, `~/.codex/agents/`, a project's `.claude/agents/` and `.codex/agents/`, and the plugin agent you save. **Commit and push** on a report card commits and pushes that run's branch. The web app also writes when you start an agent: it adds a branch and a worktree folder, and runs the tool there. The To-do tab writes `TODO.md`, and commits and pushes it when you click. In repos with orders turned on, it also fetches order branches from `origin`, starts questions, commits each order's `report.md`, and pushes an order branch when you click Send back. The repo buttons run `enable` or `disable` and commit the notes, and **Set up on this PC** edits the two user-level files named above. The command line writes too: `enable` makes the changes listed above, and `seen`, `arrive` and `hook` move refs under `refs/omni/`.
+- The Agents tab writes agent files in `~/.claude/agents/`, `~/.codex/agents/`, a project's `.claude/agents/` and `.codex/agents/`, and the plugin agent you save. **Commit and push** on a report card commits and pushes that run's branch. The web app also writes when you start an agent: it adds a branch and a worktree folder, and runs the tool there. The To-do tab writes `TODO.md`, and commits and pushes it when you click. In repos with orders turned on, it also fetches order branches from `origin`, starts questions, commits each order's `report.md`, and pushes an order branch when you click Send back. In projects where you named this device, it fetches `origin` and pushes this device's reports to `refs/omni/status/`. The repo buttons run `enable` or `disable` and commit the notes, and **Set up on this PC** edits the two user-level files named above. The command line writes too: `enable` makes the changes listed above, and `seen`, `arrive` and `hook` move refs under `refs/omni/`, and `device` adds the hooks described under [Your devices](#your-devices).
 - Once you've run setup, every Claude Code session start runs `omni auto`. In a repo of yours that is off, it changes the repo's local git config, adds the notes to `AGENTS.md` and `CLAUDE.md`, writes `.claude/settings.local.json`, adds a line to `.git/info/exclude`, and commits the notes on the checked-out branch without running the repo's git hooks. Repos you left out, repos cloned from someone else and linked worktrees are not touched.
 - Setup (`omni setup`, or **Set up on this PC**) edits `~/.claude/settings.json` and `~/.codex/AGENTS.md`. While setup isn't done, the app also asks GitHub's CLI (`gh`), if it's installed, for your GitHub login, which sends a request to GitHub.
 - Remote URLs are shown without any login they contain.
@@ -312,6 +334,7 @@ GitHub Actions runs both on Windows and Linux for each push and pull request ([`
 - `server/stack.ts`: what a project is built with, and its remotes.
 - `server/runs.ts`: starts, streams, stops and reviews agent runs. `server/gate.ts` is the hook that holds a push for your approval.
 - `server/orders.ts`: fetches, lists, runs and sends back orders and questions from other agents.
+- `server/devices.ts`: names this device, reports where it stands, compares it with GitHub and the other devices, and adds the git hooks.
 - `server/todo.ts`: reads and edits `TODO.md`, finds to-do comments in the code, and commits and pushes the list.
 - `server/project.ts`: reads and saves a project's `.omni/project.md` profile and its to-do list, and refuses links and paths outside the repo.
 - `server/flows.ts`: reads the Explain examples, and reads the code they point to from the checkout each time.

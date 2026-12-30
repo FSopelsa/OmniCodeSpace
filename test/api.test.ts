@@ -527,6 +527,27 @@ test('POST /runs with interactive true starts an interactive run', async () => {
   }
 })
 
+test('a device is turned on, shown and turned off through the local write token', async (t) => {
+  const [repo, remote] = [join(root, 'device-api'), join(root, 'device-api.git')]
+  await git(root, 'init', '-q', '--bare', '-b', 'main', remote)
+  await git(root, 'init', '-q', '-b', 'main', repo)
+  await git(repo, 'remote', 'add', 'origin', remote)
+  t.after(() => [repo, remote].forEach((dir) => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })))
+  await git(repo, '-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'First')
+  await git(repo, 'push', '-q', '-u', 'origin', 'main')
+  const url = '/devices?' + new URLSearchParams({ path: repo })
+  assert.deepEqual((await call(url)).body, { name: '', error: '', devices: [] })
+  assert.equal((await call('/devices/on', undefined, 'POST', JSON.stringify({ repo, name: 'Desktop' }))).status, 403)
+  assert.equal((await send('/devices/on', { repo: join(root, 'plain'), name: 'Desktop' })).status, 404)
+  assert.equal((await send('/devices/on', { repo, name: 'Desktop' })).status, 200)
+  // A push has no hook, so reading the page is what reports it.
+  await git(repo, '-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'core.hooksPath=/dev/null', 'commit', '-q', '--allow-empty', '-m', 'Second')
+  const { body } = await call(url)
+  assert.deepEqual([body.name, body.error, body.devices[0].report.unpushed], ['Desktop', '', 1])
+  assert.deepEqual((await send('/devices/off', { repo })).body, { gone: true })
+  assert.equal((await call(url)).body.name, '')
+})
+
 test('templates are gone', async () => {
   assert.equal((await call('/templates')).status, 404)
 })
