@@ -9,7 +9,7 @@ import type { Where } from '../server/agents.ts'
 import { cards } from '../server/cards.ts'
 import { rateRun } from '../server/ratings.ts'
 import { git, rev } from '../server/git.ts'
-import { draftProfile } from '../server/project.ts'
+import { draftProfile, draftSuggestions, draftTasks, importSuggestions } from '../server/project.ts'
 import { checkQuiet, checkRun, commitAndPush, command, describe, getTerm, interactiveCommand, listRuns, loadRuns, removeRun, reviewRun, startRun, stopRun, watchRun, type Run } from '../server/runs.ts'
 
 const GATE = join(import.meta.dirname, '..', 'server', 'gate.ts')
@@ -634,6 +634,26 @@ test('only an unchanged reviewed draft can discard its files and local branch', 
   assert.match(readFileSync(join(repo, '.omni/project.md'), 'utf8'), /Shop/)
 })
 
+test('task suggestions work without a TODO.md, and a run that suggests none says so', async () => {
+  const project = join(root, 'suggest')
+  mkdirSync(project)
+  await git(project, 'init', '-q', '-b', 'main')
+  await commit(project, 'a.txt', 'a\n')
+  const start = (todo: string) => startRun(project, { tool: 'Codex', task: 'Suggest', draftProfile: true, async onEnd(done) {
+    if (todo) writeFileSync(join(done.worktree, 'TODO.md'), todo)
+    return draftTasks(project)(done)
+  } }, address(), fake('quick'))
+  const none = await until((await start('')).id, (r) => r.status === 'finished')
+  assert.equal(none.draftRevision, undefined)
+  assert.match(none.lines.at(-1)!.text, /suggested no new tasks/)
+  const run = await until((await start('## Suggested\n- [ ] First\n- [ ] Second\n')).id, (r) => r.status === 'finished')
+  const [draft] = await draftSuggestions(project, [run])
+  assert.deepEqual(await importSuggestions(project, run, { ...draft, lines: [draft.items[0].line] }), { added: 1 })
+  assert.match(readFileSync(join(project, 'TODO.md'), 'utf8'), /## Suggested\n+- \[ \] First\n$/)
+  await removeRun(run.id, run.draftRevision)
+  assert.ok(!existsSync(run.worktree))
+})
+
 test("a finished run's folder can be removed, never with uncommitted work, and its branch stays", async () => {
   const hung = await startRun(repo, { tool: 'Claude Code', task: 'busy' }, address(), fake('hang'))
   await assert.rejects(removeRun(hung.id), /Stop it first/)
@@ -782,6 +802,25 @@ test('commit and push commits the worktree and pushes the branch', async () => {
   } finally {
     for (const hook of ['pre-commit', 'pre-push']) rmSync(join(repo, '.git', 'hooks', hook), { force: true })
   }
+})
+
+test('a run that only changed docs asks for approval until its branch is pushed', async () => {
+  const run = await finished('Update the docs')
+  const docs = async () => (await reviewRun(run.id)).docs
+  assert.deepEqual(await docs(), [])
+  writeFileSync(join(run.worktree, 'GUIDE.md'), 'guide\n')
+  writeFileSync(join(run.worktree, 'review.md'), 'the report\n')
+  assert.deepEqual(await docs(), ['GUIDE.md'])
+  // One other file, and it is ordinary work.
+  writeFileSync(join(run.worktree, 'code.js'), 'x\n')
+  assert.deepEqual(await docs(), [])
+  rmSync(join(run.worktree, 'code.js'))
+  // Committed by the agent, it still has to be pushed.
+  await git(run.worktree, 'add', 'GUIDE.md')
+  await git(run.worktree, 'commit', '-q', '-m', 'Guide')
+  assert.deepEqual(await docs(), ['GUIDE.md'])
+  assert.equal((await commitAndPush(run.id)).pushed, true)
+  assert.deepEqual(await docs(), [])
 })
 
 test('a rejected push keeps the commit and says to pull first', async () => {

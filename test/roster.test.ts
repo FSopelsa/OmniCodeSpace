@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { schedules } from '../server/schedules.ts'
-import { dayRows, pendingFocus, preview, type RosterSession } from '../src/roster.ts'
+import { byProject, dayRows, pendingFocus, preview, type RosterSession } from '../src/roster.ts'
 import { describe, nextTime, timesOn } from '../src/rrule.ts'
 
 const home = mkdtempSync(join(tmpdir(), 'omni-roster-'))
@@ -43,6 +43,11 @@ test('finds Codex automations and skips folders without a rule', async () => {
 
 const session = (over: Partial<RosterSession>): RosterSession => ({
   tool: 'Claude Code', id: 'x', log: '', title: '', model: '', effort: '', cwd: '', branch: '', last: '', spans: [], tokens: { input: 0, cached: 0, output: 0 }, agent: '', parent: '', turnOver: false, project: 'shop', ...over,
+})
+
+test('runs group by project name and keep their order within it', () => {
+  const run = (id: string, project: string) => ({ id, project })
+  assert.deepEqual(byProject([run('1', 'web'), run('2', 'shop'), run('3', 'web')]).map(([name, runs]) => [name, runs.map((r) => r.id)]), [['shop', ['2']], ['web', ['1', '3']]])
 })
 
 test("today's rows group by agent and project, and clip work to the day", () => {

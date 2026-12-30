@@ -27,6 +27,7 @@ Ten more to-dos, asked 2026-12-11 (branch `claude/todo-ten`, not pushed):
 ## Next
 _Queued, but not started._
 
+- [ ] [AI chat in OmniCodeSpace](../docs/ai-chat-plan.md) follows Flight Desk's conversation flow with short-lived memory, retry and a fresh chat from any local view.
 - [ ] Terminal view in the page: built. Still to check with the owner: a real Codex interactive run, and Esc then Tab in a real run (`TODO.md` #3)
 - [ ] Needs the owner: a Windows toast after granting browser permission (#26), local models through Ollama and OpenCode (`docs/PLAN.md` step 10), a cloud session ordering a local agent on GitHub (step 11)
 

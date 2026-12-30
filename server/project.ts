@@ -88,7 +88,7 @@ export async function saveProject(repo: string, fields: Record<string, unknown>)
   return project(repo)
 }
 
-// Draft with an agent: the run writes the profile in its own worktree, and this copies it into the checkout when the run ends.
+// Fill in with an agent: the run writes the profile in its own worktree, and this copies it into the checkout when the run ends.
 // shortcut: the hook lives in server memory, so a server restart mid-run skips the copy; copy by hand from the run's folder then.
 export async function draftProfile(repo: string) {
   const path = safe(repo, PROFILE)
@@ -96,7 +96,7 @@ export async function draftProfile(repo: string) {
   return async (run: { status: string; worktree: string; base: string }) => {
     if (run.status !== 'finished') return
     const drafted = safe(run.worktree, PROFILE)
-    if (!existsSync(drafted)) return
+    if (!existsSync(drafted)) throw new Error(`The agent didn't write ${PROFILE}, so the profile is unchanged.`)
     const text = readFileSync(drafted, 'utf8')
     if (text.length > MAX_PROFILE) throw new Error('The drafted project profile is too large.')
     // An agent that left the file alone would otherwise put the committed copy over your unsaved edits.
@@ -112,6 +112,13 @@ export async function draftProfile(repo: string) {
     }
     return stamp
   }
+}
+
+// Suggest tasks: the suggestions stay in the run's TODO.md until the owner picks some.
+export const draftTasks = (repo: string) => async (run: Run) => {
+  if (run.status !== 'finished') return
+  if (!(await draftSuggestions(repo, [run])).length) throw new Error('The agent suggested no new tasks.')
+  return draftRevision(run.worktree)
 }
 
 export function draftRevision(folder: string) {

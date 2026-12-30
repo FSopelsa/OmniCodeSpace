@@ -1,7 +1,7 @@
-import { createReadStream, existsSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync } from 'node:fs'
 import { open, readdir, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { eventsFile, type Event } from './event.ts'
 import type { Worktree } from './git.ts'
@@ -326,8 +326,25 @@ export function projectPathOf(cwd: string, repos: string[]) {
   return repos.find((r) => under(dir, normal(r)))
 }
 
+// The repo a worktree outside the known projects stems from. Its .git file names that repo, and once the folder is gone
+// the usual worktree folders still do: <repo>.worktrees, <repo>/.worktrees and <repo>/.claude/worktrees.
+function worktreeHome(cwd: string) {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    const git = join(dir, '.git')
+    if (existsSync(git)) {
+      try {
+        const main = /^gitdir: (.+)[\\/]\.git[\\/]worktrees[\\/]/.exec(readFileSync(git, 'utf8'))?.[1]
+        if (main) return resolve(dir, main)
+      } catch {} // A folder, so a checkout of its own.
+      break
+    }
+    if (dir === dirname(dir)) break
+  }
+  return /^(.+?)(?:[\\/]?\.worktrees|[\\/]\.claude[\\/]worktrees)[\\/]/.exec(cwd)?.[1]
+}
+
 export function projectOf(cwd: string, repos: string[]) {
-  return basename(projectPathOf(cwd, repos) ?? cwd)
+  return basename(projectPathOf(cwd, repos) ?? worktreeHome(cwd) ?? cwd)
 }
 
 export function worktreeFor(cwd: string, trees: Worktree[]) {

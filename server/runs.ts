@@ -25,6 +25,7 @@ export type Run = {
   worktree: string
   base: string
   task: string
+  // A profile or task suggestions drafted from the Projects page.
   draftProfile?: true
   draftRevision?: string
   model: string
@@ -675,6 +676,25 @@ async function untracked(worktree: string) {
   return diffs.filter(Boolean).join('\n')
 }
 
+const DOC = /\.(md|mdx|markdown|rst|adoc)$/i
+
+// The files a docs-only run still has to commit or push, for you to approve. Empty when it changed anything else or nothing is left to do.
+// Profile and task drafts are shared from the checkout they are copied into, not from their own branch.
+async function docsToApprove(run: Run) {
+  if (run.order || run.investigation || run.draftProfile) return []
+  const [changed, added, status, remote] = await Promise.all([
+    // --no-renames, so a code file renamed to .md still shows up as code.
+    git(run.worktree, 'diff', '--name-only', '--no-renames', '-z', run.base),
+    git(run.worktree, 'ls-files', '-z', '--others', '--exclude-standard'),
+    git(run.worktree, 'status', '--porcelain', '--', '.', ':!review.md'),
+    git(run.repo, 'remote'),
+  ])
+  const files = [...new Set(`${changed}\0${added}`.split('\0').filter((f) => f && f !== 'review.md'))]
+  if (!files.every((f) => DOC.test(f))) return []
+  const unpushed = remote ? Number(await git(run.repo, 'rev-list', '--count', `${run.base}..${run.branch}`, '--not', '--remotes')) : 0
+  return status || unpushed ? files : []
+}
+
 // Your click on Commit and push is the approval, so the push gate isn't asked. The commit leaves review.md out, as the fix task does.
 export async function commitAndPush(id: unknown) {
   const { run } = worktreeRun(id)
@@ -735,16 +755,17 @@ export async function checkRun(id: unknown, api: string, cmd?: Parameters<typeof
 
 export async function reviewRun(id: unknown) {
   const { run } = worktreeRun(id)
-  const [commits, status, [tracked, added], merge, report] = await Promise.all([
+  const [commits, status, [tracked, added], merge, report, docs] = await Promise.all([
     git(run.repo, 'log', '--format=%h %s', `${run.base}..${run.branch}`),
     git(run.worktree, 'status', '--short').catch(() => ''),
     // New files only go in when the tracked diff leaves room, since the rest is cut anyway.
     git(run.worktree, 'diff', '--no-ext-diff', '--no-color', '--stat', '--patch', run.base).catch(() => '').then(async (t) => [t, t.length < MAX_DIFF ? await untracked(run.worktree) : '']),
     mergeCheck(run),
     findings(run, MAX_DIFF),
+    docsToApprove(run).catch(() => []),
   ])
   const diff = [tracked, added].filter(Boolean).join('\n')
-  return { commits: commits ? commits.split('\n') : [], uncommitted: status ? status.split('\n') : [], diff: diff.length > MAX_DIFF ? `${diff.slice(0, MAX_DIFF)}\n\nCut short. Run git diff ${run.base.slice(0, 7)} in the worktree for the rest, and git status for new files.` : diff, merge, findings: report }
+  return { commits: commits ? commits.split('\n') : [], uncommitted: status ? status.split('\n') : [], diff: diff.length > MAX_DIFF ? `${diff.slice(0, MAX_DIFF)}\n\nCut short. Run git diff ${run.base.slice(0, 7)} in the worktree for the rest, and git status for new files.` : diff, merge, findings: report, docs }
 }
 
 export async function runReport(id: unknown): Promise<RunReport> {

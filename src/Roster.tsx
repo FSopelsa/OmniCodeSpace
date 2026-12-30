@@ -1,6 +1,6 @@
 import { useEffect, useRef, type CSSProperties } from 'react'
 import type { Schedule } from '../server/schedules.ts'
-import { dayRows, pendingFocus, preview, type Focus, type RosterSession, type Row } from './roster.ts'
+import { byProject, dayRows, pendingFocus, preview, type Focus, type RosterSession, type Row } from './roster.ts'
 import { describe, nextTime } from './rrule.ts'
 import { NeedsYou, type useOrders } from './Orders.tsx'
 import { RunList, RunPanel } from './Runs.tsx'
@@ -126,8 +126,8 @@ function Card({ row, chat }: { row: Row; chat?: string }) {
   const models = [...new Set(row.sessions.map(modelName).filter(Boolean))]
   return (
     <li className="min-w-0 border-t border-rule py-3">
-      <b className="break-words font-semibold">{row.name}</b>
-      <p className="break-words text-sm text-ink-2">{row.tool} in {row.project} · {row.sessions.length} {row.sessions.length === 1 ? 'chat' : 'chats'} · {ago(latest.last)}</p>
+      <b className="break-words font-semibold"><span aria-hidden="true">🤖 </span>{row.name}</b>
+      <p className="break-words text-sm text-ink-2">{row.tool} · {row.sessions.length} {row.sessions.length === 1 ? 'chat' : 'chats'} · {ago(latest.last)}</p>
       {models.length > 0 && <p className="break-words text-sm text-ink-2">{models.join(' · ')}</p>}
       <ul className="mt-2 space-y-1.5 text-sm">
         {preview(row.sessions, chat).map((s) => {
@@ -206,7 +206,12 @@ export function Roster({ selected, onSelect, onWorktree, orders, focus }: { sele
         <h2 className="text-lg font-semibold">This PC <span className="text-sm font-normal text-ink-2">{data.host}, {working.length === 1 ? '1 agent' : `${working.length} agents`} at work today</span></h2>
         {working.length === 0 && <p className="mt-1 text-ink-2">Nothing has run on this PC today yet.</p>}
         {data.logs.unread > 0 && <p className="mt-1 text-ink-2">{data.logs.unread} of {data.logs.files} session logs couldn't be read. Claude Code or Codex may have changed their log format, so some chats may be missing.</p>}
-        <ul className="mt-2 grid gap-x-8 sm:grid-cols-2 xl:grid-cols-3">{working.map((r) => <Card key={r.key} row={r} chat={chat} />)}</ul>
+        {byProject(working).map(([project, group]) => (
+          <div key={project} className="mt-4">
+            <h3 className="mb-1 break-words font-semibold">{project}</h3>
+            <ul className="grid gap-x-8 sm:grid-cols-2 xl:grid-cols-3">{group.map((r) => <Card key={r.key} row={r} chat={chat} />)}</ul>
+          </div>
+        ))}
       </section>
 
       <RunList selected={selected} onSelect={onSelect} />

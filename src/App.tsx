@@ -500,7 +500,6 @@ export function App() {
           agent={starting.agent}
           initialTask={starting.task}
           baseRef={starting.baseRef}
-          draftProfile={starting.draftProfile}
           onClose={() => onStart(undefined)}
           onStarted={(started) => {
             onStart(undefined)
@@ -558,7 +557,7 @@ export function App() {
             if (target === 'agents') setReport(id)
             setView(target)
           }} />
-          : view === 'projects' ? <ProjectsView key={current} path={current} onStart={onStart} />
+          : view === 'projects' ? <ProjectsView key={current} path={current} onStart={onStart} onOpenRun={(id) => (setRun(id), setView('roster'))} />
           : view === 'explain' ? <ExplainView key={current} path={current} onStart={onStart} />
           : <RepoView key={current} path={current} initial={revision} override={turned[current]} onState={(s) => setTurned((all) => ({ ...all, [current]: s }))} />}
       </div>

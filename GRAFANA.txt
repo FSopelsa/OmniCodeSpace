@@ -1,0 +1,48 @@
+## 1. Find your Grafana credentials
+
+Open Grafana Cloud Portal (https://grafana.com/auth/sign-in/) and select your existing stack.
+
+Under Prometheus, click Details.
+
+Copy these two values.
+
+| Variable | Grafana field | Example |
+|---|---|---|
+| OMNI_GRAFANA_ENDPOINT | Query endpoint URL | https://prometheus-prod-01.grafana.net/api/prom |
+| OMNI_GRAFANA_INSTANCE | User | 1234567 |
+
+Use your actual values. Grafana documentation (https://grafana.com/docs/grafana-cloud/send-data/metrics/metrics-prometheus/query-http-api/)
+
+## 2. Create a read-only token
+
+Inside your Grafana stack:
+
+1. Open Administration → Users and access → Cloud access policies.
+2. Click Create access policy.
+3. Name it OmniCodeSpace.
+4. Select only metrics:read.
+5. Click Create.
+6. Click Add token, then Create.
+7. Copy and save the generated token securely.
+
+This is your OMNI_GRAFANA_TOKEN. Grafana only displays it once. Official instructions (https://grafana.com/docs/grafana-cloud/platform/security-and-account-management/security-and-access/authentication-and-permissions/access-policies/create-access-policies/)
+
+## 3. Start OmniCodeSpace
+
+Stop your existing server with Ctrl+C.
+
+Open CMD and paste this entire command:
+
+cd /d "C:\Users\F\IdeaProjects\OmniCodeSpace" && powershell.exe -NoProfile -Command "$env:OMNI_GRAFANA_ENDPOINT=Read-Host 'Query URL'; $env:OMNI_GRAFANA_INSTANCE=Read-Host 'Metrics instance ID'; $env:OMNI_GRAFANA_TOKEN=[Net.NetworkCredential]::new('',(Read-Host 'Read token' -AsSecureString)).Password; npm.cmd run dev"
+
+It prompts you for all three values, masks the token and starts the server.
+
+## 4. Test the connection
+
+Open OmniCodeSpace and navigate to Observability → Settings → Test connection.
+
+Expected result: Connected to Grafana Cloud Metrics.
+
+I verified the CMD command's credential prompts using dummy values. Live connectivity remains unverified.
+
+These settings are temporary. Repeat step 3 whenever you restart the server. Never paste your token into this chat.

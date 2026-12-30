@@ -138,6 +138,15 @@ test('names the project a session belonged to, including worktrees this app star
   assert.equal(projectOf('C:\\Work\\Shop.worktrees\\add-login-3f2a', repos), 'Shop')
   assert.equal(projectOf('C:\\Work\\Shop-web', repos), 'Shop-web')
   assert.equal(projectOf('C:\\Elsewhere\\Tool', repos), 'Tool')
+  // Removed worktrees of a copy outside the known projects.
+  for (const dir of ['Tool.worktrees\\fix-3f2a', 'Tool\\.worktrees\\fix\\src', 'Tool\\.claude\\worktrees\\fix']) assert.equal(projectOf(`C:\\Elsewhere\\${dir}`, repos), 'Tool')
+})
+
+test('names the project of a worktree kept anywhere, from its .git file', () => {
+  const tree = join(home, 'anywhere', 'fix-3f2a')
+  mkdirSync(join(tree, 'src'), { recursive: true })
+  writeFileSync(join(tree, '.git'), `gitdir: ${join(home, 'Tool').replaceAll('\\', '/')}/.git/worktrees/fix-3f2a\n`)
+  assert.equal(projectOf(join(tree, 'src'), []), 'Tool')
 })
 
 test('matches session folders to the most specific known worktree', () => {

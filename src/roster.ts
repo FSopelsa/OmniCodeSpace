@@ -32,6 +32,13 @@ export function dayRows(sessions: RosterSession[], schedules: Schedule[], day: D
   return [...busy, ...planned]
 }
 
+// Projects by name, so groups keep their place between polls. Items keep their order within a project.
+export function byProject<T extends { project: string }>(items: T[]): [string, T[]][] {
+  const groups = new Map<string, T[]>()
+  for (const item of items) groups.set(item.project, [...(groups.get(item.project) ?? []), item])
+  return [...groups].sort(([a], [b]) => a.localeCompare(b))
+}
+
 // A chat notification click. at tells two clicks on the same chat apart, so each one scrolls.
 export type Focus = { chat: string; at: number }
 

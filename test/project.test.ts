@@ -57,6 +57,10 @@ test('a drafted profile is copied from the run worktree unless the checkout chan
   await (await draftProfile(repo))(run)
   assert.equal((await project(repo)).title, 'Mine')
 
+  // Not written at all: the run says so instead of ending quietly.
+  rmSync(join(worktree, '.omni/project.md'))
+  await assert.rejects((await draftProfile(repo))(run), /didn't write \.omni\/project\.md/)
+
   // Drafted: the fields land in the checkout.
   const end = await draftProfile(repo)
   writeFileSync(join(worktree, '.omni/project.md'), draft)

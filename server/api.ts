@@ -3,13 +3,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { existsSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
-import { basename, delimiter, join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { catchup, findRepos, history, repoDetail, repoSummary, worktrees } from './git.ts'
 import { ORDER_BRANCH, checkOrders, dismissOrder, runOrder, sendOrder } from './orders.ts'
 import { eventsOn, guessLogin, install, installEvents, installedOwner, readState, removeEvents, skip, turnOff, turnOn } from './everywhere.ts'
 import { schedules } from './schedules.ts'
 import { overlaps } from './overlaps.ts'
-import { allSessions, claudeLimits, codexLimits, lastScan, projectPathOf, sessionsIn, worktreeFor } from './sessions.ts'
+import { allSessions, claudeLimits, codexLimits, lastScan, projectOf, projectPathOf, sessionsIn, worktreeFor } from './sessions.ts'
 import { readBand } from './band.ts'
 import { readDataFiles } from './data-files.ts'
 import { mcpRows } from './mcp.ts'
@@ -23,7 +23,7 @@ import { createAgent, deleteAgent, findAgent, installAgent, listAgents, markDefa
 import { candidates, readBench, refresh, type Bench, type SourceData } from './benchmarks.ts'
 import { defaultWeights, rank, readWeights, saveWeights, type WeightsEntry } from './suggest.ts'
 import { defaults, readJson, setup } from './setup.ts'
-import { draftProfile, draftSuggestions, importSuggestions, project, saveProject, shareProject } from './project.ts'
+import { draftProfile, draftSuggestions, draftTasks, importSuggestions, project, saveProject, shareProject } from './project.ts'
 import { remotes, stack } from './stack.ts'
 import { changeTodo, readTodo, shareTodo } from './todo.ts'
 import { listFlows, readFlow } from './flows.ts'
@@ -207,7 +207,7 @@ export async function route(url: URL) {
         host: hostname(),
         sessions: located.map(({ session, repo }) => {
           const worktree = session.asking && repo ? worktreeFor(session.cwd, trees.get(repo) ?? []) : undefined
-          return { ...session, project: basename(repo ?? session.cwd), ...(repo && worktree && { worktree: { ...worktree, repo } }) }
+          return { ...session, project: projectOf(session.cwd, repos), ...(repo && worktree && { worktree: { ...worktree, repo } }) }
         }),
         schedules: await schedules(),
         logs: lastScan,
@@ -260,7 +260,7 @@ export async function route(url: URL) {
       const own = runSessions(listRuns(), sessions)
       return sessions.filter((s) => s.agent && !s.headless && !own.has(s)).map((s) => {
         const repo = projectPathOf(s.cwd, repos)
-        return { ...s, spans: [], project: basename(repo ?? s.cwd), ...(repo && { repo }) }
+        return { ...s, spans: [], project: projectOf(s.cwd, repos), ...(repo && { repo }) }
       })
     }
     case '/models':
@@ -316,7 +316,7 @@ async function write(path: string, body: any, req: IncomingMessage) {
         return startRun(repo, { tool: body.tool, task: body.task, agent: await where(body.agent), trial: true, readOnly: true }, self)
       }
       // The page names an agent by scope, repo or plugin, and name. Only a listed agent's file is read.
-      return startRun(repo, { tool: body.tool, task: body.task, model: body.model, effort: body.effort, baseRef: body.baseRef, agent: body.agent ? await where(body.agent) : undefined, after: body.after, interactive: body.interactive === true, ...(body.draftProfile === true && { draftProfile: true, onEnd: await draftProfile(repo) }) }, self)
+      return startRun(repo, { tool: body.tool, task: body.task, model: body.model, effort: body.effort, baseRef: body.baseRef, agent: body.agent ? await where(body.agent) : undefined, after: body.after, interactive: body.interactive === true, ...(body.draftProfile === true && { draftProfile: true, onEnd: await draftProfile(repo) }), ...(body.draftTasks === true && { draftProfile: true, onEnd: draftTasks(repo) }) }, self)
     }
     case '/agents/save':
       return saveAgent(await where(body), body.tool, body.fields ?? {}, { create: body.create === true, stamp: String(body.stamp ?? '') })

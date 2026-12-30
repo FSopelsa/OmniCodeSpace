@@ -4,26 +4,31 @@ import type { Agent, Where } from '../server/agents.ts'
 import type { Order } from '../server/orders.ts'
 import type { Rating } from '../server/ratings.ts'
 import type { Line, Run, Tool } from '../server/runs.ts'
+import type { project } from '../server/project.ts'
 import type { PlanUsage } from '../server/used.ts'
 import { OUTCOME_ASK } from '../server/outcome.ts'
 import { SCOPE, TOOLS, fullName, keyOf, standaloneTools, toolOf, versionOf, whereOf } from './agents.ts'
 import { RunReportReader } from './ReportReader.tsx'
 import { PANEL_DEFAULT, PANEL_MIN, panelMax } from './panel-width.ts'
+import { byProject } from './roster.ts'
 import { confirmRunRemoval } from './run-actions.ts'
 import { DraftTasks } from './Projects.tsx'
+import { Reminder } from './Todo.tsx'
 import { RunTerminal } from './Terminal.tsx'
 import { Lamp, ago, button, clock, modelName, post, primary, useJson } from './ui.tsx'
 
 type Repo = { name: string; path: string }
-export type StartRequest = { repo?: string; task?: string; agent?: Where; baseRef?: string; draftProfile?: true }
-type Review = { commits: string[]; uncommitted: string[]; diff: string; merge: { into: string; conflicts: string[] } | null; findings: string }
+export type StartRequest = { repo?: string; task?: string; agent?: Where; baseRef?: string }
+type Review = { commits: string[]; uncommitted: string[]; diff: string; merge: { into: string; conflicts: string[] } | null; findings: string; docs: string[] }
 
 const STATUS: Record<Run['status'], string> = { running: 'Working', waiting: 'Waiting for you', finished: 'Finished', failed: 'Failed', stopped: 'Stopped' }
 const lampOf = (run: Run) => (run.status === 'waiting' ? 'wait' : run.status === 'running' ? 'run' : 'off')
 const code = 'font-mono text-code'
+// The agent without its scope, or the tool when the run works as no particular agent.
+const agentName = (run: Run) => (run.agent ?? run.template)?.replace(/^[^/]+\//, '') || run.tool
 
 // With an order, the project and the task come from the order. With after, the run carries on in that run's folder.
-export function StartDialog({ repos, current, order, after, agent, initialTask = '', baseRef, draftProfile, onClose, onStarted }: { repos: Repo[]; current?: string; order?: Order; after?: Run; agent?: Where; initialTask?: string; baseRef?: string; draftProfile?: true; onClose: () => void; onStarted: (run: Run) => void }) {
+export function StartDialog({ repos, current, order, after, agent, initialTask = '', baseRef, onClose, onStarted }: { repos: Repo[]; current?: string; order?: Order; after?: Run; agent?: Where; initialTask?: string; baseRef?: string; onClose: () => void; onStarted: (run: Run) => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const [repo, setRepo] = useState(order?.repo ?? after?.repo ?? current ?? repos[0]?.path ?? '')
   // A fix starts with Claude Code, not the reviewer's tool: the bug fixer commits, and Codex can't.
@@ -74,7 +79,7 @@ export function StartDialog({ repos, current, order, after, agent, initialTask =
     setBusy(true)
     setError('')
     try {
-      onStarted(await (order ? post<Run>('/api/orders/run', { repo, branch: order.branch, sha: order.sha, tool, model }) : post<Run>('/api/runs', { repo, tool, model, effort, task, agent: chosen && whereOf(chosen), after: after?.id, interactive, baseRef, draftProfile })))
+      onStarted(await (order ? post<Run>('/api/orders/run', { repo, branch: order.branch, sha: order.sha, tool, model }) : post<Run>('/api/runs', { repo, tool, model, effort, task, agent: chosen && whereOf(chosen), after: after?.id, interactive, baseRef })))
     } catch (err) {
       setError((err as Error).message)
       setBusy(false)
@@ -182,22 +187,25 @@ export function RunList({ selected, onSelect }: { selected?: string; onSelect: (
   const isActive = (r: Run) => r.status === 'running' || r.status === 'waiting'
   const active = runs.filter(isActive)
   const history = runs.filter((r) => !isActive(r))
-  const list = (items: Run[]) => (
+  const list = (items: Run[]) => byProject(items).map(([project, group]) => (
+    <div key={project} className="mt-3">
+      <h3 className="mb-1 break-words font-semibold">{project}</h3>
       <ul className="grid gap-x-8 sm:grid-cols-2 xl:grid-cols-3">
-        {items.map((r) => (
+        {group.map((r) => (
           <li key={r.id} className="border-t border-rule">
             <button onClick={() => onSelect(r.id)} aria-current={r.id === selected} className={`flex w-full items-baseline gap-2 py-3 text-left ${r.id === selected ? 'bg-panel' : ''}`}>
               <Lamp state={lampOf(r)} />
               <span className="min-w-0">
                 <b className="block truncate font-semibold">{r.task}</b>
-                <span className="block break-words text-ink-2">{r.tool} in {r.project}{r.trial ? ' · Read-only trial' : <>, on <span className={code}>{r.branch}</span></>}</span>
+                <span className="block break-words text-ink-2"><span aria-hidden="true">🤖 </span><span className="font-semibold text-ink">{agentName(r)}</span>{agentName(r) !== r.tool && ` · ${r.tool}`}{r.trial ? ' · Read-only trial' : <>, on <span className={code}>{r.branch}</span></>}</span>
                 <span className="block text-ink-2">{STATUS[r.status]}, started {ago(r.started)}</span>
               </span>
             </button>
           </li>
         ))}
       </ul>
-  )
+    </div>
+  ))
   return (
     <section className="px-5 pb-4 sm:px-7" aria-label="Started from here">
       <h2 className="text-lg font-semibold">Started from here</h2>
@@ -292,6 +300,23 @@ export function useRunStream(id: string) {
   return { run: run?.id === id ? run : undefined, lines, gone }
 }
 
+// The drafted profile is already in the checkout, so approving it shares that file, as Projects does.
+function ProfileShare({ repo }: { repo: string }) {
+  const [version, refresh] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const { data } = useJson<Awaited<ReturnType<typeof project>>>(`/api/project?path=${encodeURIComponent(repo)}&v=${version}`, 5000)
+  const share = () => {
+    setBusy(true)
+    setError('')
+    post('/api/project/share', { repo }).catch((e) => setError(e.message)).finally(() => (setBusy(false), refresh((v) => v + 1)))
+  }
+  return <>
+    {data?.share && <Reminder list={{ file: '.omni/project.md', share: data.share }} busy={busy} onShare={share} />}
+    {error && <p role="alert" className="mt-2 text-sm font-semibold text-stop">{error}</p>}
+  </>
+}
+
 export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg' }: { id: string; onClose: () => void; onSent?: () => void; onOpen?: (id: string) => void; width?: number; onWidth?: (w: number) => void; at?: 'lg' | 'xl' }) {
   const observe = useContext(OpenObservability)
   const panel = useRef<HTMLElement>(null)
@@ -300,6 +325,9 @@ export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg
   const [error, setError] = useState('')
   const [sent, setSent] = useState('')
   const [reading, setReading] = useState(false)
+  const [pushing, setPushing] = useState(false)
+  const [pushed, setPushed] = useState('')
+  const [version, setVersion] = useState(0)
   const end = useRef<HTMLLIElement>(null)
   const over = run && ['finished', 'failed', 'stopped'].includes(run.status)
   useEffect(() => {
@@ -309,9 +337,13 @@ export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg
   useEffect(() => {
     if (over && run?.seen === '') post('/api/runs/seen', { id }).catch(() => {})
   }, [over])
-  const { data: review } = useJson<Review>(over && !run.trial ? `/api/runs/review?id=${encodeURIComponent(id)}` : null)
+  const { data: review } = useJson<Review>(over && !run.trial ? `/api/runs/review?id=${encodeURIComponent(id)}&v=${version}` : null)
   const { data: usage, error: usageError } = useJson<PlanUsage | null>(over && !run.trial ? `/api/runs/usage?id=${encodeURIComponent(id)}` : null)
   const act = (path: string, body: object) => post(path, { id, ...body }).catch((e) => setError(e.message))
+  const approve = () => {
+    setPushing(true)
+    post<{ note: string }>('/api/runs/push', { id }).then((r) => setPushed(r.note), (e) => setPushed(e.message)).finally(() => (setPushing(false), setVersion((v) => v + 1)))
+  }
   const send = (r: Run) => post('/api/orders/send', { repo: r.repo, branch: r.branch }).then(() => (setSent('Sent.'), onSent?.()), (e) => setSent(e.message))
 
   if (gone) return <aside className="border-t border-rule p-5 lg:border-t-0 lg:border-l">This run is no longer listed. Its branch is still there.</aside>
@@ -382,8 +414,18 @@ export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg
       {review && (
         <>
           <h3 className="mt-4 font-semibold">Review</h3>
-          <p className="text-sm text-ink-2">{review.commits.length === 1 ? '1 commit on the branch' : `${review.commits.length || 'No'} commits on the branch`}{review.uncommitted.length > 0 && `, ${review.uncommitted.length} files not committed`}. {run.draftProfile ? 'Review the profile and keep any suggestions you want before removing this draft.' : run.order ? 'Send back pushes this branch to origin.' : "Merge or push it yourself once you're happy."}</p>
+          <p className="text-sm text-ink-2">{review.commits.length === 1 ? '1 commit on the branch' : `${review.commits.length || 'No'} commits on the branch`}{review.uncommitted.length > 0 && `, ${review.uncommitted.length} files not committed`}. {run.draftProfile ? 'Review the result and keep any suggestions you want before removing this draft.' : run.order ? 'Send back pushes this branch to origin.' : review.docs.length ? 'Only docs changed.' : "Merge or push it yourself once you're happy."}</p>
           {run.draftProfile && run.status === 'finished' && <DraftTasks key={id} repo={run.repo} runId={id} />}
+          {run.draftProfile && !run.agent && run.status === 'finished' && <ProfileShare repo={run.repo} />}
+          {review.docs.length > 0 && (
+            <div className="mt-3 border-2 border-wait p-3">
+              <p className="font-semibold">Approve these docs changes?</p>
+              <ul className={`${code} mt-1 break-all`}>{review.docs.map((f) => <li key={f}>{f}</li>)}</ul>
+              <p className="mt-1 text-sm text-ink-2">Read them under Commits and changes. Approving commits what's left and pushes {run.branch}. It doesn't merge the branch.</p>
+              <button onClick={approve} disabled={pushing} className={`${primary} mt-2`}>Commit and push</button>
+            </div>
+          )}
+          {pushed && <p role="status" className="mt-2 text-sm">{pushed}</p>}
           {review.merge && (
             <p className={`mt-1 text-sm ${review.merge.conflicts.length ? 'font-semibold' : ''}`}>
               {review.merge.conflicts.length ? `Conflicts with ${review.merge.into} in: ${review.merge.conflicts.join(', ')}. Merge it yourself and decide each one.` : `Merges cleanly into ${review.merge.into}.`}
@@ -405,7 +447,7 @@ export function RunPanel({ id, onClose, onSent, onOpen, width, onWidth, at = 'lg
             </div>
           )}
           {(review.commits.length > 0 || review.uncommitted.length > 0 || review.diff) && (
-            <details className="mt-2">
+            <details className="mt-2" open={review.docs.length > 0 || undefined}>
               <summary className="cursor-pointer rounded-sm font-semibold">Commits and changes</summary>
               <ul className={`${code} mt-1 break-words`}>{review.commits.map((c) => <li key={c}>{c}</li>)}</ul>
               {review.uncommitted.length > 0 && <ul className={`${code} mt-1 break-words text-ink-2`}>{review.uncommitted.map((c) => <li key={c}>{c}</li>)}</ul>}
